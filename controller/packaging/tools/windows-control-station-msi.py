@@ -21,10 +21,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 WINSW_VERSION = "2.12.0"
 WINSW_X64_SHA256 = "05b82d46ad331cc16bdc00de5c6332c1ef818df8ceefcd49c726553209b3a0da"
 WIX_TOOLSET_VERSION = "5.0.2"
-BUNDLED_PYTHON_VERSION = "3.12.10"
-BUNDLED_PYTHON_SOURCE = "CPython full distribution from actions/setup-python@v5 (3.12.10 x64)"
-BUNDLED_NODE_VERSION = "22.23.0"
-BUNDLED_NODE_ARCHIVE_SHA256 = "425a5bd68cc95e8eb16bcccd0a75081b48983fc6a26f67126bd4d6c7198231e8"
+RUNTIME_PLATFORM = "windows-x86_64"
 UPGRADE_CODE = "3A273357-8467-4C07-A06E-B40F8D1531E7"
 SERVICE_MANAGER = "PlasmaManager"
 WIX_UTIL_EXTENSION = "WixToolset.Util.wixext"  # the workflow installs the version of WiX itself
@@ -51,6 +48,10 @@ def _release_tool(repo_root: Path):
 
 def _runtime_tool(repo_root: Path):
     return _load(repo_root / "controller" / "packaging" / "tools" / "control-station-runtime.py", "plasma_windows_runtime")
+
+
+def _runtimes_tool():
+    return _load(Path(__file__).resolve().parent / "product-runtimes.py", "plasma_product_runtimes")
 
 
 def normalize_architecture(machine: str) -> str:
@@ -111,14 +112,19 @@ def _require_file(root: Path, relative: str, label: str) -> Path:
     return path
 
 
-def _stage_bundled_runtimes(*, release_root: Path, python_runtime_dir: Path, node_runtime_dir: Path) -> str:
-    python_runtime_dir = python_runtime_dir.resolve()
-    node_runtime_dir = node_runtime_dir.resolve()
-    if not python_runtime_dir.is_dir():
-        raise WindowsInstallerError(f"bundled Python runtime directory is missing: {python_runtime_dir}")
-    if not node_runtime_dir.is_dir():
-        raise WindowsInstallerError(f"bundled Node.js runtime directory is missing: {node_runtime_dir}")
+def _stage_bundled_runtimes(*, release_root: Path, runtime_archives: Path) -> tuple[str, dict]:
+    """Stage both runtimes from the locked archives, unpacked here and nowhere else."""
+    tool = _runtimes_tool()
+    with tempfile.TemporaryDirectory(prefix="plasma-windows-runtimes-") as temporary:
+        unpacked = Path(temporary) / "runtimes"
+        try:
+            records = tool.fetch(RUNTIME_PLATFORM, unpacked, runtime_archives)
+        except (tool.RuntimeLockError, OSError) as exc:
+            raise WindowsInstallerError(f"locked runtimes are unavailable: {exc}") from exc
+        return _stage_unpacked(release_root, unpacked / "python", unpacked / "node"), records
 
+
+def _stage_unpacked(release_root: Path, python_runtime_dir: Path, node_runtime_dir: Path) -> str:
     for relative in ("python.exe", "python3.dll", "python312.dll", "LICENSE.txt",
                      "Lib/venv/__init__.py", "Lib/ensurepip/__init__.py"):
         _require_file(python_runtime_dir, relative, "full bundled Python runtime file")
@@ -162,7 +168,7 @@ def _stage_bundled_runtimes(*, release_root: Path, python_runtime_dir: Path, nod
 def stage_payload(
     *, repo_root: Path, runtime_dir: Path, staging_root: Path, version: str,
     release_id: str, source_release: Mapping[str, object], winsw_exe: Path,
-    python_runtime_dir: Path, node_runtime_dir: Path,
+    runtime_archives: Path,
 ) -> tuple[Path, Path]:
     if staging_root.exists():
         raise WindowsInstallerError(f"refusing to overwrite staging root: {staging_root}")
@@ -170,10 +176,9 @@ def stage_payload(
     release_root = staging_root / "release"
     bin_dir = release_root / "bin"
     shutil.copytree(runtime_dir, release_root / "runtime")
-    python_payload_sha256 = _stage_bundled_runtimes(
+    python_payload_sha256, runtimes = _stage_bundled_runtimes(
         release_root=release_root,
-        python_runtime_dir=python_runtime_dir,
-        node_runtime_dir=node_runtime_dir,
+        runtime_archives=runtime_archives,
     )
     bin_dir.mkdir()
     packaging = repo_root / "controller" / "packaging" / "windows"
@@ -187,6 +192,7 @@ def stage_payload(
     licenses = release_root / "THIRD_PARTY_LICENSES"
     licenses.mkdir()
     shutil.copy2(packaging / "LICENSE-WINSW.txt", licenses / "WinSW.txt")
+    shutil.copy2(repo_root / "controller/packaging/licenses/python-components.txt", licenses / "Python-components.txt")
     installer_manifest = {
         "schema_version": 2,
         "product": "plasma",
@@ -202,17 +208,19 @@ def stage_payload(
         "runtime_ownership": "bundled",
         "bundled_runtimes": {
             "python": {
-                "version": BUNDLED_PYTHON_VERSION,
+                "version": runtimes["python"]["version"],
                 "executable": r"host-runtime\python\python.exe",
-                "source": BUNDLED_PYTHON_SOURCE,
+                "source": runtimes["python"]["url"],
+                "archive_sha256": runtimes["python"]["archive_sha256"],
                 "payload_sha256": python_payload_sha256,
                 "manager_venv": r"manager-venv\Scripts\python.exe",
                 "license": r"host-runtime\python\LICENSE.txt",
             },
             "node": {
-                "version": BUNDLED_NODE_VERSION,
+                "version": runtimes["node"]["version"],
                 "executable": r"host-runtime\node\node.exe",
-                "archive_sha256": BUNDLED_NODE_ARCHIVE_SHA256,
+                "source": runtimes["node"]["url"],
+                "archive_sha256": runtimes["node"]["archive_sha256"],
                 "license": r"host-runtime\node\LICENSE.txt",
             },
         },
@@ -330,7 +338,7 @@ def generate_wix_source(
 
 def build_msi(
     *, repo_root: Path, release_artifact: Path, winsw_exe: Path,
-    python_runtime_dir: Path, node_runtime_dir: Path, output_dir: Path,
+    runtime_archives: Path, output_dir: Path,
     wix: str = "wix", system: str | None = None, machine: str | None = None,
 ) -> Path:
     if (platform.system() if system is None else system) != "Windows":
@@ -353,11 +361,12 @@ def build_msi(
         release_root, seed = stage_payload(
             repo_root=repo_root.resolve(), runtime_dir=canonical / "runtime", staging_root=work / "stage",
             version=version, release_id=identity, source_release=manifest, winsw_exe=winsw_exe.resolve(),
-            python_runtime_dir=python_runtime_dir.resolve(), node_runtime_dir=node_runtime_dir.resolve(),
+            runtime_archives=runtime_archives.resolve(),
         )
         staged_python = release_root / "host-runtime" / "python" / "python.exe"
+        version_info = tuple(int(part) for part in _runtimes_tool().load_lock()["python"]["version"].split("."))
         subprocess.run([str(staged_python), "-I", "-B", "-c",
-                        "import sys, venv, ensurepip; assert sys.version_info[:3] == (3, 12, 10); assert ensurepip.version()"],
+                        f"import sys, venv, ensurepip; assert sys.version_info[:3] == {version_info}; assert ensurepip.version()"],
                        check=True)
         subprocess.run([str(staged_python), "-I", "-B", str(release_root / "runtime/manager/prepare-venv.py"),
                         "probe-release", "--runtime", str(release_root / "runtime")], check=True)
@@ -383,8 +392,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build the unsigned Plasma Windows Control Station MSI pilot")
     parser.add_argument("--release-artifact", required=True, type=Path)
     parser.add_argument("--winsw-exe", required=True, type=Path)
-    parser.add_argument("--python-runtime-dir", required=True, type=Path)
-    parser.add_argument("--node-runtime-dir", required=True, type=Path)
+    parser.add_argument("--runtime-archives", required=True, type=Path,
+                        help="copy of the locked archives, made by product-runtimes.py archive")
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument("--wix", default="wix")
     parser.add_argument("--repo-root", type=Path, default=REPO_ROOT)
@@ -394,8 +403,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             repo_root=args.repo_root,
             release_artifact=args.release_artifact,
             winsw_exe=args.winsw_exe,
-            python_runtime_dir=args.python_runtime_dir,
-            node_runtime_dir=args.node_runtime_dir,
+            runtime_archives=args.runtime_archives,
             output_dir=args.output_dir,
             wix=args.wix,
         ))

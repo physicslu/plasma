@@ -14,6 +14,24 @@ Every delivered PLASMA product manages its own runtimes. A user never installs, 
 
 A source checkout is a development environment. `requires-python` in `pyproject.toml` and `plasmactl local-control-station` describe that environment, not a delivered product.
 
+## Runtime lock
+
+`release/product-runtimes.json` has the version, address and SHA-256 of the Python and Node.js for each platform.
+
+- **Python:** `python-build-standalone` (Astral). python.org offers no Windows or macOS installer for the security releases of 3.12.
+- **Node.js:** the official archives of nodejs.org. Only `node` and its license ship, not npm.
+- **Licenses:** `controller/packaging/licenses/python-components.txt` has the licenses of the libraries in the Python.
+- **Use:** Windows takes both from this lock. macOS and Linux do not bring their runtimes yet. The PPU keeps its own locked Python (`scripts/build-z2-python-runtime.sh`).
+
+```bash
+python controller/packaging/tools/product-runtimes.py archive --output COPY     # own copy of all archives
+python controller/packaging/tools/product-runtimes.py archive --platform windows-x86_64 --output COPY
+```
+
+A package builder takes only this copy (`--runtime-archives COPY`). It checks the SHA-256 of each archive and unpacks it itself, into the package. It accepts no unpacked runtime, because files on a disk do not prove where they come from. The build needs no network. Limits: the hash proves the bytes of the lock, not the publisher; there is no SBOM and no signature of the package yet.
+
+To update: change version, address and SHA-256 (from the publisher's `SHA256SUMS` and `SHASUMS256.txt`), the license file, and the `node-version` of the packaging workflows. Then make a new own copy.
+
 ## Dependency locks
 
 | Lock | Content |
@@ -43,6 +61,6 @@ Then give `ci-constraints.txt` the same versions. A test compares them.
 
 ## Open
 
-- Pinned Python and Node.js runtimes for macOS and Linux; a Python source with security updates for Windows.
-- An offline Linux x86_64 package.
+- macOS and Linux packages that bring the locked runtimes. An offline Linux x86_64 package.
+- The Linux Python has a `_dbm` module with Berkeley DB (Sleepycat license, asks for source code). PLASMA does not use it; remove it before a Linux package ships.
 - SBOM, vulnerability scan and dependency alerts; signing (separate decision).
