@@ -83,6 +83,16 @@ def _digest(path: Path) -> str:
                        duration_ms=round((time.monotonic() - started) * 1000, 3))
 
 
+def _own_folder(path: Path | str) -> bool:
+    """A real folder: no symlink and, on Windows, no reparse point. A junction
+    is a folder for ``is_dir`` and ``lstat``, but it leads somewhere else."""
+    try:
+        info = os.lstat(path)
+    except (OSError, ValueError):
+        return False
+    return stat.S_ISDIR(info.st_mode) and not getattr(info, "st_file_attributes", 0) & 0x400
+
+
 def _root(product_root: Path) -> tuple[Path, Path, Path]:
     if not isinstance(product_root, Path) or not product_root.is_absolute():
         raise AssetSetError("ASSET_SET_ROOT_INVALID")
@@ -90,7 +100,7 @@ def _root(product_root: Path) -> tuple[Path, Path, Path]:
     staged = root / "staged"
     active = root / "active.json"
     for directory in (product_root, root, staged):
-        if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
+        if os.path.lexists(directory) and not _own_folder(directory):
             raise AssetSetError("ASSET_SET_ROOT_UNTRUSTED")
     if active.is_symlink():
         raise AssetSetError("ASSET_SET_ACTIVE_SYMLINK_DENIED")
@@ -119,19 +129,12 @@ def _declared_file(target: Path, package_id: str, entry: Any, parents: set[str])
     # Reject symlinked intermediate directories BEFORE reading any
     # content; a leaf-only symlink check would be insufficient.
     # One lstat for each folder, on plain text: the list does this for 100 Sets.
-    # Windows reports a junction as a folder with the reparse attribute 0x400.
     parent = str(target)
     for part in name.split("/")[:-1]:
         parent += "/" + part
         if parent in parents:
             continue
-        try:
-            info = os.lstat(parent)
-            folder = (stat.S_ISDIR(info.st_mode)
-                      and not getattr(info, "st_file_attributes", 0) & 0x400)
-        except (OSError, ValueError):
-            folder = False
-        if not folder:
+        if not _own_folder(parent):
             raise AssetSetError("ASSET_SET_PARENT_UNTRUSTED")
         parents.add(parent)
     return target / name
@@ -147,7 +150,7 @@ def verify_staged(product_root: Path, asset_set_sha256: str, *, _proofs: dict | 
         raise AssetSetError("ASSET_SET_SHA_INVALID")
     _assets, staged, _active = _root(product_root)
     target = staged / asset_set_sha256
-    if target.is_symlink() or not target.is_dir():
+    if not _own_folder(target):
         raise AssetSetError("ASSET_SET_NOT_STAGED")
     # Inventory passes a fresh per-request dictionary. Cache only a successful
     # full proof with unchanged filesystem identity; no programming caller uses it.
@@ -754,15 +757,15 @@ def prune_staged(product_root: Path, *, runtime_quiesced: bool = False,
     record = _active_record(active)
     current, previous = record["asset_set_sha256"], record["previous_asset_set_sha256"]
     if previous is not None and (type(previous) is not str or not HEX64.fullmatch(previous)
-                                 or (staged / previous).is_symlink() or not (staged / previous).is_dir()):
+                                 or not _own_folder(staged / previous)):
         raise AssetSetError("ASSET_SET_ACTIVE_RECORD_INVALID")
     kept = {current, previous, *(entry["asset_set_sha256"] for entry in FPGA_LIBRARY)}
     stored = sorted((path.stat().st_mtime_ns, path.name) for path in staged.iterdir()
-                    if HEX64.fullmatch(path.name) and path.is_dir() and not path.is_symlink())
+                    if HEX64.fullmatch(path.name) and _own_folder(path))
     excess = max(0, len(stored) - limit)
     removed = [name for _age, name in stored if name not in kept][:excess]
     unfinished = [path for path in staged.iterdir()
-                  if UNFINISHED_REMOVAL.fullmatch(path.name) and path.is_dir() and not path.is_symlink()]
+                  if UNFINISHED_REMOVAL.fullmatch(path.name) and _own_folder(path)]
     if not removed and not unfinished:
         return []
     verify_staged(product_root, current)
@@ -770,9 +773,11 @@ def prune_staged(product_root: Path, *, runtime_quiesced: bool = False,
         # The name goes first: an interrupted removal is never half a Set.
         unfinished.append((staged / name).rename(staged / f".{name}.removed"))
     for path in unfinished:
-        if sys.platform == "win32":  # a read-only file cannot be deleted there
-            for item in path.rglob("*"):
-                item.chmod(0o600)
+        if sys.platform == "win32":  # nothing read-only can be deleted there
+            for folder, folders, files in os.walk(path):
+                folders[:] = [name for name in folders if _own_folder(os.path.join(folder, name))]
+                for name in folders + files:
+                    os.chmod(os.path.join(folder, name), 0o600)
         shutil.rmtree(path)
     return removed
 
@@ -843,7 +848,7 @@ def fpga_library(product_root: Path, *, verify: Collection[str | None] | None = 
     if not staged.is_dir():
         return entries
     for candidate in sorted(staged.iterdir()):
-        if not HEX64.fullmatch(candidate.name) or candidate.is_symlink() or not candidate.is_dir():
+        if not HEX64.fullmatch(candidate.name) or not _own_folder(candidate):
             continue
         verified = verify is None or candidate.name in verify
         try:
