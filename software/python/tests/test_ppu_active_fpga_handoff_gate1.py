@@ -7,6 +7,7 @@ import os
 import shutil
 from contextlib import nullcontext
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -530,6 +531,11 @@ BAD_MANIFESTS = {
     "another-package": lambda r, m, p, e: (_outside(r, r / "payload/packages/other/image.json"),
                                            e.update(path="payload/packages/other/image.json")),
     "linked-folder": _linked,
+    # A separator on Windows only, but refused everywhere, as at the admission.
+    "backslash-parent": lambda r, m, p, e: (
+        _outside(r, r / "payload/packages/other/image.json"),
+        e.update(path="payload/packages/custom-swd/..\\other\\image.json")),
+    "backslash-inside": lambda r, m, p, e: e.update(path="payload/packages/custom-swd/fpga\\image.json"),
     "image-outside": lambda r, m, p, e: next(
         f for f in p["files"] if f["path"].endswith(".bin")).update(path="/etc/swd.bin"),
     "path-type": lambda r, m, p, e: e.update(path=7),
@@ -558,6 +564,36 @@ def test_the_list_reads_nothing_outside_a_stored_set(tmp_path, monkeypatch, kind
     assert [path for path in read if bad in str(path) or "outside" in str(path)] == [root / "manifest.json"]
     with pytest.raises(assets.AssetSetError):                      # every use still refuses it, as before
         assets.verify_staged(product, bad)
+
+
+@pytest.mark.parametrize("name", ["..\\other\\image.json", "fpga\\link\\image.json", "fpga\\image.json"])
+def test_a_backslash_is_refused_before_any_file_is_touched(tmp_path, monkeypatch, name):
+    """The stored Manifest follows the path rule of the admission."""
+    contract = load("ppu_path_contract", "ppu_unified_deployment.py")
+    good, bad = "payload/packages/x/fpga/image.json", "payload/packages/x/" + name
+    assert contract._safe_relative_path(good) and not contract._safe_relative_path(bad)
+    monkeypatch.setattr(assets.os, "lstat", lambda path: pytest.fail(f"touched {path}"))
+    with pytest.raises(assets.AssetSetError, match="ASSET_SET_FILE_DESCRIPTOR_INVALID"):
+        assets._declared_file(tmp_path, "x", {"path": bad, "sha256": "0" * 64, "size": 1}, set())
+
+
+def test_a_reparse_point_is_no_folder_of_a_set(tmp_path, monkeypatch):
+    """Only the attribute is simulated here. The native Windows test is
+    test_a_stored_manifest_never_leads_out_of_its_set."""
+    co, sha, *_ = fixture(tmp_path)
+    product, lstat = co.paths.product_root, os.lstat
+    assert len(assets.fpga_library(product, verify=())) == 1
+
+    def junction(path):
+        info = lstat(path)
+        if not str(path).endswith("custom-swd/fpga"):
+            return info
+        return SimpleNamespace(st_mode=info.st_mode, st_file_attributes=0x410)
+
+    monkeypatch.setattr(assets.os, "lstat", junction)
+    assert assets.fpga_library(product, verify=()) == []
+    with pytest.raises(assets.AssetSetError, match="ASSET_SET_PARENT_UNTRUSTED"):
+        assets.verify_staged(product, sha)
 
 
 def test_a_manifest_nested_too_deep_costs_only_its_own_set(tmp_path):

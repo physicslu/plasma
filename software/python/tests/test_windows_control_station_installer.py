@@ -722,6 +722,75 @@ finally:
     assert lock.read_bytes() == b"protected-state"
 
 
+@pytest.mark.parametrize(("declared", "stored", "link"), [
+    ("fpga/image.json", "SET/fpga/image.json", None),
+    ("../other/image.json", "SET/../other/image.json", None),
+    ("..\\other\\image.json", "SET/../other/image.json", None),
+    ("..\\..\\..\\..\\..\\outside\\image.json", "outside/image.json", None),
+    (".. /other/image.json", "SET/../other/image.json", None),
+    (".../other/image.json", "SET/../other/image.json", None),
+    ("fpga/link/image.json", "outside/image.json", "symlink"),
+    ("fpga\\link\\image.json", "outside/image.json", "symlink"),
+    ("fpga/link/image.json", "outside/image.json", "junction"),
+    ("fpga\\link\\image.json", "outside/image.json", "junction"),
+])
+def test_a_stored_manifest_never_leads_out_of_its_set(tmp_path, monkeypatch, declared, stored, link):
+    """#2050: real files under the path rules of the system that runs this test."""
+    import os
+    import subprocess
+    if link == "junction" and sys.platform != "win32":
+        pytest.skip("requires native Windows junctions")
+    spec = importlib.util.spec_from_file_location("native_asset_set", REPO_ROOT / "scripts/ppu_asset_set.py")
+    assert spec and spec.loader
+    assets = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(assets)
+    sha = lambda data: hashlib.sha256(data).hexdigest()  # noqa: E731
+    name, prefix = "a" * 64, "payload/packages/image/"
+    target = tmp_path / "assets/staged" / name
+    package = target / prefix
+    (package / "fpga").mkdir(parents=True)
+    image = json.dumps({
+        "schema": "plasma.fpga.image.v1", "image_id": "image", "firmware_name": "i.bin",
+        "firmware_sha256": sha(b"bin"), "board_id": "board", "fpga_part": "part",
+        "recovery_name": "base.bin", "recovery_sha256": "0" * 64, "abi_version": 5}).encode()
+    place = package / stored[4:] if stored.startswith("SET/") else tmp_path / "assets" / stored
+    place = Path(os.path.normpath(place))
+    place.parent.mkdir(parents=True, exist_ok=True)
+    files = {"fpga/i.bin": b"bin", "fpga/i.hwh": b"hwh", declared: image}
+    for path, data in ((package / "fpga/i.bin", b"bin"), (package / "fpga/i.hwh", b"hwh"), (place, image)):
+        path.write_bytes(data)
+    if link == "symlink":
+        (package / "fpga/link").symlink_to(place.parent, target_is_directory=True)
+    elif link == "junction":
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(package / "fpga/link"), str(place.parent)],
+                       check=True, capture_output=True, timeout=10)
+    manifest = json.dumps({
+        "schema": assets.BUNDLE, "name": "bundle", "actions": ["install", "verify"],
+        "target": {"board": "board", "fpga_part": "part"},
+        "packages": [{"id": "image", "kind": "fpga-image", "version": "1", "requires": [], "files": [
+            {"path": prefix + path, "sha256": sha(data), "size": len(data), "executable": False}
+            for path, data in files.items()]}]}).encode()
+    (target / "manifest.json").write_bytes(manifest)
+    (target / "b3-install.json").write_text(json.dumps({
+        "schema": "plasma.ppu.b3-install.v1", "archive_sha256": name, "manifest_sha256": sha(manifest),
+        "bundle_name": "bundle", "bundle_version": "1", "files_verified": 3}))
+    read = []
+    for reader in ("_json_file", "_digest"):
+        real = getattr(assets, reader)
+        monkeypatch.setattr(assets, reader, lambda path, _real=real, **kw: (
+            read.append(os.path.realpath(path)), _real(path, **kw))[1])
+    listed = assets.fpga_library(tmp_path, verify=())
+    if declared == "fpga/image.json":
+        assert [entry["image_id"] for entry in listed] == ["image"]
+        assert assets.verify_staged(tmp_path, name)["state"] == "VERIFIED"
+        assert os.path.realpath(place) in read
+        return
+    assert listed == []
+    with pytest.raises(assets.AssetSetError, match="DESCRIPTOR_INVALID|PARENT_UNTRUSTED"):
+        assets.verify_staged(tmp_path, name)
+    assert os.path.realpath(place) not in read
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="requires native Windows journal ACLs")
 def test_native_b3_reconciles_private_coordinator_journal(tmp_path, monkeypatch):
     import os
