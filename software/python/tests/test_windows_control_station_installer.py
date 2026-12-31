@@ -622,6 +622,7 @@ def test_windows_mock_runtime_pipe_keeps_connection_lease_and_denies_package_act
             config=SimpleNamespace(sites=[SimpleNamespace(interface="mock")]),
             acquire_asset_set_quiesce=gate.acquire_held,
             release_runtime_quiesce=gate.release,
+            end_retention=lambda: None,
         )
         control = RuntimeControlServer(manager, None, mock_windows_instance=instance)
         await control.start()

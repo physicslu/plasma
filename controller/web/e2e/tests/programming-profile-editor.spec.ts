@@ -190,7 +190,14 @@ test("the user decides about pacing and the BSY check; the risk is shown before 
   await editor.getByLabel("Programming pacing us").fill("70");
   await expect(risk("PACING_BELOW_MANUFACTURER_PROGRAM_TIME")).toHaveCount(0);
   await expect(risk("BUSY_CHECK_OFF")).toContainText("waits by time");
+  // 64 KiB are 32,768 Flash writes: a hint only, the Manager checks the file.
+  const time = editor.locator("[data-pacing-time]");
+  await editor.getByLabel("Programming pacing us").fill("5493");
+  await expect(time).toHaveCount(0);
+  await editor.getByLabel("Programming pacing us").fill("5494");
+  await expect(time).toContainText("at least 181 s, but one Job has 180 s");
   const save = editor.locator('[data-profile-action="save"]');
+  await expect(save).toBeEnabled();
   for (const wrong of ["1000001", "80.5", "-1"]) {
     await editor.getByLabel("Programming pacing us").fill(wrong);
     await expect(save).toBeDisabled();
@@ -201,6 +208,12 @@ test("the user decides about pacing and the BSY check; the risk is shown before 
   await expect(risk("PACING_BELOW_MANUFACTURER_PROGRAM_TIME")).toHaveCount(0);
   await editor.getByText("All timing parameters").click();
   await expect(editor.getByLabel("Timing parameters").locator('[data-parameter-state="READ_ONLY"]')).toHaveCount(1);
+  const parameter = (name: string) => editor.getByLabel("Timing parameters").getByRole("row").filter({ hasText: name });
+  await expect(parameter("programming_pacing_us")).toContainText("80 us");
+  await expect(parameter("job_timeout")).toContainText("SYSTEM_MANAGED");
+  await expect(parameter("job_timeout")).toContainText("180 s");
+  await expect(parameter("hardware_watchdog")).toContainText("NOT_IMPLEMENTED");
+  await expect(editor.getByText("Job Timeout 180 s")).toBeVisible();
   await save.click();
   await expect(job.locator("[data-programming-profile-summary]")).toContainText("Pacing 80 µs · BSY OFF");
 

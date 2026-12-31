@@ -649,28 +649,41 @@ def _reaches_the_network(*prefix: str) -> bool:
 
 
 @contextlib.contextmanager
-def _no_network() -> Iterator[None]:
-    """The firewall of macOS refuses everything that leaves this Mac, for every account; loopback stays."""
+def _no_network(what: str) -> Iterator[None]:
+    """The firewall of macOS refuses everything that leaves this Mac, for every account; loopback stays.
+
+    One short window for each action: a CI host that is away for long is lost, with its log.
+    """
     if not (_reaches_the_network() and _reaches_the_network("sudo")):
         raise InstallerAcceptanceError("this Mac has no network: blocking it would prove nothing")
-    # If this test hangs, the CI host gets its network back.
-    subprocess.Popen(["sudo", "/bin/sh", "-c", "sleep 1200; /sbin/pfctl -d"],
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8") as rules:
-        rules.write("set skip on lo0\nblock return out quick all\n")
-        rules.flush()
-        _run(["sudo", "/sbin/pfctl", "-E", "-f", rules.name])
-    try:
-        _run(["sudo", "/sbin/pfctl", "-F", "states"])
-        if _reaches_the_network() or _reaches_the_network("sudo"):
-            raise InstallerAcceptanceError("the firewall does not block the network")
-        print("macOS firewall denies the network to operator and root: PASS", flush=True)
-        yield
-        if _reaches_the_network() or _reaches_the_network("sudo"):
-            raise InstallerAcceptanceError("the network came back during the test")
-    finally:
-        _run(["sudo", "/sbin/pfctl", "-f", "/etc/pf.conf"], check=False)
-        _run(["sudo", "/sbin/pfctl", "-d"], check=False)
+    print(f"network off: {what}", flush=True)
+    time.sleep(5)  # the CI host sends this line first
+    began = time.monotonic()
+    with tempfile.TemporaryDirectory() as folder:
+        rules, window = Path(folder) / "rules", Path(folder) / "window"
+        # Only the renewal of the address of this Mac may pass.
+        rules.write_text("set skip on lo0\npass out quick proto udp from any port 68 to any port 67\nblock return out quick all\n")
+        window.touch()
+        # If the action hangs, the network comes back, and the check below fails.
+        subprocess.Popen(["sudo", "/bin/sh", "-c", f"sleep 300; [ ! -e '{window}' ] || /sbin/pfctl -d"],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        try:
+            _run(["sudo", "/sbin/pfctl", "-E", "-f", str(rules)])
+            _run(["sudo", "/sbin/pfctl", "-F", "states"])
+            if _reaches_the_network() or _reaches_the_network("sudo"):
+                raise InstallerAcceptanceError("the firewall does not block the network")
+            yield
+            if _reaches_the_network() or _reaches_the_network("sudo"):
+                raise InstallerAcceptanceError(f"the network came back during the test: {what}")
+        finally:
+            window.unlink()
+            _run(["sudo", "/sbin/pfctl", "-f", "/etc/pf.conf"], check=False)
+            _run(["sudo", "/sbin/pfctl", "-d"], check=False)
+    print(f"isolated macOS {what}, {time.monotonic() - began:.0f} s without a network: PASS", flush=True)
+    deadline = time.monotonic() + 60
+    while not _reaches_the_network() and time.monotonic() < deadline:
+        time.sleep(1)
+    time.sleep(20)  # the CI host connects again
 
 
 def _usable_host_runtimes() -> list[str]:
@@ -690,10 +703,11 @@ def _no_host_runtimes() -> Iterator[None]:
     if not _usable_host_runtimes():
         raise InstallerAcceptanceError("this Mac has no runtimes: taking them away would prove nothing")
     developer = _run(["/usr/bin/xcode-select", "-p"]).stdout.strip()
-    tools = Path("/Library/Developer/CommandLineTools")  # /usr/bin/python3 starts the Python of these tools
+    # /usr/bin/python3 starts the Python of these tools, or else the one of an Xcode.
+    tools = Path("/Library/Developer/CommandLineTools")
     home, cache = Path.home(), Path(os.environ["RUNNER_TOOL_CACHE"])
     places = [*(cache / name for name in ("Python", "PyPy", "node")), home / ".nvm", home / ".pyenv", tools,
-              Path("/opt/homebrew"), Path("/Library/Frameworks/Python.framework"),
+              *sorted(Path("/Applications").glob("Xcode*.app")), Path("/opt/homebrew"), Path("/Library/Frameworks/Python.framework"),
               *(path for name in ("python*", "node*") for path in Path("/usr/local/bin").glob(name))]
     hidden = []
     try:
@@ -738,42 +752,42 @@ def run_isolated_acceptance(pkg: Path, earlier: Path, failure: Path, candidate_s
         _browser_fetch(release / "host-runtime/node/bin/node")
         _assert_own_runtimes(release, {name: _service_pid(f"com.plasma.{name}") for name in ("manager", "console")}, {})
 
-    with _no_host_runtimes(), _no_network():
-        install(earlier)
-        old = current.resolve(strict=True)
-        works(old)
+    with _no_host_runtimes():
+        with _no_network("installation and start"):
+            install(earlier)
+            old = current.resolve(strict=True)
+            works(old)
+        with _no_network("Mock Batch"):
+            _mock_action("start", "running")
+            _mock_batch()
+            _mock_action("stop", "stopped")
         preserved = _snapshot_mutable_state(mutable)
-        _mock_action("start", "running")
-        _mock_batch()
-        _mock_action("stop", "stopped")
-        preserved["state/manager-registry.json"] = _snapshot_mutable_state(mutable)["state/manager-registry.json"]
-        print("isolated macOS install, start and Mock Batch: PASS", flush=True)
 
-        install(failure, check=False)
-        if current.resolve(strict=True) != old:
-            raise InstallerAcceptanceError("the failed upgrade did not bring the earlier release back")
-        works(old)
-        _verify_upgrade_state(mutable, preserved)
-        log = _run(["sudo", "/usr/bin/tail", "-n", "500", "/var/log/install.log"], check=False).stdout
-        if "PLASMA_ROLLBACK_TEST_AFTER_PREPARE" not in log or "previous activation restored" not in log:
-            raise InstallerAcceptanceError("the rollback left no record")
-        print("isolated macOS failed upgrade -> automatic rollback: PASS", flush=True)
+        with _no_network("failed upgrade with automatic rollback"):
+            install(failure, check=False)
+            if current.resolve(strict=True) != old:
+                raise InstallerAcceptanceError("the failed upgrade did not bring the earlier release back")
+            works(old)
+            _verify_upgrade_state(mutable, preserved)
+            log = _run(["sudo", "/usr/bin/tail", "-n", "500", "/var/log/install.log"], check=False).stdout
+            if "PLASMA_ROLLBACK_TEST_AFTER_PREPARE" not in log or "previous activation restored" not in log:
+                raise InstallerAcceptanceError("the rollback left no record")
 
-        install(pkg)
-        new = current.resolve(strict=True)
-        _assert_release_source(new, "macos-installer.json", candidate_sha)
-        if new == old:
-            raise InstallerAcceptanceError("the upgrade did not switch the release")
-        works(new)
-        _verify_upgrade_state(mutable, preserved)
-        _run([str(new / "bin/service-control.sh"), "restart"], timeout=60)
-        works(new)
-        print("isolated macOS upgrade and restart: PASS", flush=True)
+        with _no_network("upgrade and restart"):
+            install(pkg)
+            new = current.resolve(strict=True)
+            _assert_release_source(new, "macos-installer.json", candidate_sha)
+            if new == old:
+                raise InstallerAcceptanceError("the upgrade did not switch the release")
+            works(new)
+            _verify_upgrade_state(mutable, preserved)
+            _run([str(new / "bin/service-control.sh"), "restart"], timeout=60)
+            works(new)
 
-        _run(["sudo", str(new / "bin/uninstall-pilot.sh"), "--user", getpass.getuser()], timeout=90)
-        if current.exists() or current.is_symlink() or _mock_processes() or _snapshot_mutable_state(mutable) != preserved:
-            raise InstallerAcceptanceError("the uninstall left the product or changed operator data")
-        print("isolated macOS uninstall: PASS", flush=True)
+        with _no_network("uninstall"):
+            _run(["sudo", str(new / "bin/uninstall-pilot.sh"), "--user", getpass.getuser()], timeout=90)
+            if current.exists() or current.is_symlink() or _mock_processes() or _snapshot_mutable_state(mutable) != preserved:
+                raise InstallerAcceptanceError("the uninstall left the product or changed operator data")
     shutil.rmtree(mutable, ignore_errors=True)
     shutil.rmtree(home / "Library/Logs/Plasma", ignore_errors=True)
 
