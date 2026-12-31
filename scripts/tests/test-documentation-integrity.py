@@ -68,10 +68,34 @@ def validate_headings_and_links(markdown: list[Path]) -> list[str]:
 
 def github_anchor(heading: str) -> str:
     """Approximate GitHub heading slugs for ordinary Markdown headings."""
-    heading = re.sub(r"\\s+#+\\s*$", "", heading).strip().lower()
-    heading = re.sub(r"<[^>]+>", "", heading)
-    heading = re.sub(r"[^\\w\\- ]", "", heading, flags=re.UNICODE)
-    return re.sub(r"\\s+", "-", heading)
+    heading = re.sub(r"\s+#+\s*$", "", heading).strip().lower()
+    heading = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", heading)
+    # A tag is dropped, but ``<name>`` inside a code span is text.
+    heading = "".join(part if index % 2 else re.sub(r"<[^>]+>", "", part)
+                      for index, part in enumerate(heading.split("`")))
+    # Every space counts: "A & B" is "a--b".
+    return re.sub(r"[^\w\- ]", "", heading).replace(" ", "-")
+
+
+def markdown_anchors(text: str) -> set[str]:
+    """The heading anchors of one document; a ``#`` in a code block is none."""
+    anchors: set[str] = set()
+    duplicates: dict[str, int] = {}
+    fence = ""
+    for line in text.splitlines():
+        mark = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
+        if mark and not fence:
+            fence = mark.group(1)
+        elif mark and mark.group(1).startswith(fence) and not mark.group(2).strip():
+            fence = ""
+        elif not fence and (heading := re.match(r"^ {0,3}#{1,6}\s+(.+)$", line)):
+            slug = github_anchor(heading.group(1))
+            anchor = slug
+            while anchor in anchors:  # also taken by a heading "Gate 1" before
+                duplicates[slug] = duplicates.get(slug, 0) + 1
+                anchor = f"{slug}-{duplicates[slug]}"
+            anchors.add(anchor)
+    return anchors
 
 
 def validate_core_contract_anchors() -> list[str]:
@@ -97,16 +121,7 @@ def validate_core_contract_anchors() -> list[str]:
             target_path = (source.parent / target).resolve() if target else source
             if not target_path.is_file() or target_path.suffix.lower() != ".md":
                 continue
-            anchors: set[str] = set()
-            duplicates: dict[str, int] = {}
-            for line in target_path.read_text(encoding="utf-8").splitlines():
-                heading = re.match(r"^#{1,6}\\s+(.+)$", line)
-                if heading:
-                    slug = github_anchor(heading.group(1))
-                    count = duplicates.get(slug, 0)
-                    duplicates[slug] = count + 1
-                    anchors.add(slug if count == 0 else f"{slug}-{count}")
-            if fragment not in anchors:
+            if fragment not in markdown_anchors(target_path.read_text(encoding="utf-8")):
                 errors.append(
                     f"{source.relative_to(ROOT)}: missing Markdown anchor: {destination}"
                 )
