@@ -79,7 +79,7 @@ function equipment(e) {
 function show(r) {
   const e = r.equipment, parts = [];
   const verdict = r.alive ? "RUNNING" : r.verdict ?? (e ? "NOT JUDGED: it did not end. Go on with it" : "REFUSED");
-  const why = [...(r.broken ?? []), ...(r.not_ended ?? []), ...(r.stops ?? []).map(stop => stop.why),
+  const why = [...(r.broken ?? []), ...(r.not_proved ?? []), ...(r.not_ended ?? []), ...(r.stops ?? []).map(stop => stop.why),
     ...(r.faults_that_never_came ?? []).map(kind => `planned, but never done: ${kind}`)];
   parts.push(h("h2", {}, r.name ?? r.run.run, ": ", h("span", { id: "verdict" }, verdict)));
   parts.push(...why.map(text => h("p", { className: "bad" }, text)));
