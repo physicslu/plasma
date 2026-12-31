@@ -247,7 +247,7 @@ def _mock_batch() -> None:
     records = _request_json(f"{url}/cycles?limit={MOCK_CYCLES}", timeout=30)[1]
     if batch.get("outcome") != "PASS" or any(u.get("outcome") != "PASS" for u in batch["units"]):
         raise InstallerAcceptanceError(f"Mock Batch did not pass: {json.dumps(batch)[:3000]}")
-    print(f"macOS built-in Mock Batch 8 Sites x {MOCK_CYCLES} Cycles, Stop refused meanwhile: PASS "
+    print(f"Built-in Mock Batch 8 Sites x {MOCK_CYCLES} Cycles, Stop refused meanwhile: PASS "
           f"{json.dumps({k: v for k, v in records.items() if not isinstance(v, (list, dict))})}", flush=True)
 
 

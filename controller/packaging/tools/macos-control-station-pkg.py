@@ -110,37 +110,12 @@ def verify_release_input(
 def _stage_bundled_runtimes(
     *, release_root: Path, architecture: str, python_runtime_dir: Path, node_runtime_dir: Path,
 ) -> dict[str, dict]:
-    """Ship the locked Python and Node.js, without the parts PLASMA does not run."""
-    # Only the locked archives may ship, not a runtime that the build host has.
     tool = _runtimes_tool()
     try:
-        records = {name: tool.verify_runtime(directory, name, f"macos-{architecture}")
-                   for name, directory in (("python", python_runtime_dir), ("node", node_runtime_dir))}
+        return tool.stage_unix_runtimes(f"macos-{architecture}", python_runtime_dir, node_runtime_dir,
+                                        release_root / "host-runtime")
     except tool.RuntimeLockError as exc:
         raise MacOSInstallerError(str(exc)) from exc
-    library = python_runtime_dir / "lib" / "python3.12"
-    for required in (python_runtime_dir / "bin/python3.12", library / "venv/__init__.py", library / "LICENSE.txt",
-                     node_runtime_dir / "bin/node", node_runtime_dir / "LICENSE"):
-        if not required.is_file():
-            raise MacOSInstallerError(f"bundled runtime file is missing: {required}")
-    if not list((library / "ensurepip/_bundled").glob("pip-*.whl")):
-        raise MacOSInstallerError("bundled Python is missing its offline pip wheel")
-
-    python_target = release_root / "host-runtime" / "python"
-    node_target = release_root / "host-runtime" / "node"
-    for target in (python_target, node_target):
-        (target / "bin").mkdir(parents=True)
-    # The interpreter links only to macOS itself; libpython and Tcl/Tk stay out.
-    shutil.copy2(python_runtime_dir / "bin/python3.12", python_target / "bin/python3.12")
-    shutil.copytree(library, python_target / "lib/python3.12", symlinks=True,
-                    ignore=shutil.ignore_patterns("site-packages", "__pycache__", "*.pyc", "tkinter",
-                                                  "idlelib", "turtledemo", "turtle.py", "_tkinter.*"))
-    (python_target / "lib/python3.12/site-packages").mkdir()
-    shutil.copy2(node_runtime_dir / "bin/node", node_target / "bin/node")
-    shutil.copy2(node_runtime_dir / "LICENSE", node_target / "LICENSE")
-    for program in (python_target / "bin/python3.12", node_target / "bin/node"):
-        program.chmod(0o755)
-    return records
 
 
 def stage_payload(
@@ -216,17 +191,7 @@ def stage_payload(
         "built_in_mock": {"ppus": 1, "sites": 8, "starts_by_itself": False},
         "runtime_ownership": "bundled",
         "minimum_macos": MINIMUM_MACOS,
-        "bundled_runtimes": {
-            name: {
-                "version": runtimes[name]["version"],
-                "executable": f"host-runtime/{name}/{executable}",
-                "source": runtimes[name]["url"],
-                "archive_sha256": runtimes[name]["archive_sha256"],
-                "license": f"host-runtime/{name}/{license_file}",
-            }
-            for name, executable, license_file in (
-                ("python", "bin/python3.12", "lib/python3.12/LICENSE.txt"), ("node", "bin/node", "LICENSE"))
-        },
+        "bundled_runtimes": runtimes,
         "source_release": source_summary,
         "signed": False,
         "notarized": False,

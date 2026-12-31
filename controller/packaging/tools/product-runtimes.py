@@ -56,6 +56,38 @@ def verify_runtime(directory: Path, name: str, platform: str) -> dict:
     return expected
 
 
+def stage_unix_runtimes(platform: str, python: Path, node: Path, target: Path) -> dict[str, dict]:
+    """Copy what PLASMA runs of both locked runtimes; return their manifest entries."""
+    # Only the locked archives may ship, not a runtime that the build host has.
+    records = {name: verify_runtime(directory, name, platform) for name, directory in (("python", python), ("node", node))}
+    library = python / "lib/python3.12"
+    for required in (python / "bin/python3.12", library / "venv/__init__.py", library / "LICENSE.txt",
+                     node / "bin/node", node / "LICENSE"):
+        if not required.is_file():
+            raise RuntimeLockError(f"bundled runtime file is missing: {required}")
+    if not list((library / "ensurepip/_bundled").glob("pip-*.whl")):
+        raise RuntimeLockError("bundled Python is missing its offline pip wheel")
+    for name in RUNTIMES:
+        (target / name / "bin").mkdir(parents=True)
+    # The interpreter needs only libraries of the system. Left out: libpython,
+    # Tcl/Tk, and the Linux modules with Berkeley DB (license) and ncurses.
+    shutil.copy2(python / "bin/python3.12", target / "python/bin/python3.12")
+    leave_out = ["site-packages", "__pycache__", "*.pyc", "tkinter", "idlelib", "turtledemo", "turtle.py", "_tkinter.*"]
+    if platform.startswith("linux-"):
+        leave_out += ["_dbm.*", "_curses.*", "_curses_panel.*", "readline.*"]
+    shutil.copytree(library, target / "python/lib/python3.12", symlinks=True, ignore=shutil.ignore_patterns(*leave_out))
+    (target / "python/lib/python3.12/site-packages").mkdir()
+    shutil.copy2(node / "bin/node", target / "node/bin/node")
+    shutil.copy2(node / "LICENSE", target / "node/LICENSE")
+    for program in ("python/bin/python3.12", "node/bin/node"):
+        (target / program).chmod(0o755)
+    return {name: {"version": records[name]["version"], "executable": f"host-runtime/{name}/{program}",
+                   "source": records[name]["url"], "archive_sha256": records[name]["archive_sha256"],
+                   "license": f"host-runtime/{name}/{license_file}"}
+            for name, program, license_file in (("python", "bin/python3.12", "lib/python3.12/LICENSE.txt"),
+                                                ("node", "bin/node", "LICENSE"))}
+
+
 def _archive_name(url: str) -> str:
     return unquote(urlsplit(url).path.rsplit("/", 1)[1])
 

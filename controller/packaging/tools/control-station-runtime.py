@@ -642,12 +642,11 @@ def _build_wheel_runtime(repo_root: Path, output_dir: Path, wheelhouse: Path,
     launcher = _manager_entrypoint()
     (manager / "run-manager.py").write_text(launcher, encoding="utf-8")
     platform_name, architecture = host_target()
-    if platform_name in ("windows", "macos"):
-        spec = importlib.util.spec_from_file_location("plasma_mock_control_plane_packaging", repo_root / "scripts" / "ppu-runtime.py")
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = module
-        spec.loader.exec_module(module)
-        module.stage_control_plane(repo_root, manager / "mock-control-plane")
+    spec = importlib.util.spec_from_file_location("plasma_mock_control_plane_packaging", repo_root / "scripts" / "ppu-runtime.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    module.stage_control_plane(repo_root, manager / "mock-control-plane")
     manifest = _runtime_manifest(
         node_requirement=node_requirement, python_requirement=python_requirement,
         pyyaml_version="",

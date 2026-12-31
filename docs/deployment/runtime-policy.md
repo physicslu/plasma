@@ -21,7 +21,7 @@ A source checkout is a development environment. `requires-python` in `pyproject.
 - **Python:** `python-build-standalone` (Astral). python.org offers no Windows or macOS installer for the security releases of 3.12.
 - **Node.js:** the official archives of nodejs.org. Only `node` and its license ship, not npm.
 - **Licenses:** `controller/packaging/licenses/python-components.txt` has the licenses of the libraries in the Python.
-- **Use:** Windows and macOS take both from this lock. Linux does not bring its runtimes yet. The PPU keeps its own locked Python (`scripts/build-z2-python-runtime.sh`).
+- **Use:** The Windows, macOS and Linux packages take both from this lock. `plasmactl local-control-station` builds from source on the computer and is not a delivered product. The PPU keeps its own locked Python (`scripts/build-z2-python-runtime.sh`).
 
 ```bash
 python controller/packaging/tools/product-runtimes.py fetch --platform windows-x86_64 --output DIR
@@ -60,7 +60,5 @@ Then give `ci-constraints.txt` the same versions. A test compares them.
 
 ## Open
 
-- An offline Linux x86_64 package that brings the locked runtimes.
 - The macOS package for Intel Macs: only Apple silicon is tested in CI.
-- The Linux Python has a `_dbm` module with Berkeley DB (Sleepycat license, asks for source code). PLASMA does not use it; remove it before a Linux package ships.
 - SBOM, vulnerability scan and dependency alerts; signing (separate decision).
