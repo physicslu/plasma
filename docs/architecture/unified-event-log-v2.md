@@ -148,6 +148,19 @@ is `OUTCOME_UNKNOWN`: "not found" never means "did not run". An answer that
 arrived but is unusable (HTTP 5xx, malformed admissions) stays
 `OUTCOME_UNKNOWN` without a lookup.
 
+### B3 or FPGA switch without an answer (#1918)
+
+A Bundle activation (B3) and an FPGA switch are sent once too. Without a usable
+answer, the step `B3_SUBMIT` or `FPGA_SWITCH_SUBMIT` gets the result
+`UNANSWERED`, and the Manager reads the deployment record of the PPU, only by
+authenticated reads. The record is this request (`FOUND`) only if it names the
+same admission or plan transaction and the same authorized content; the PPU
+starts at most one transaction for each of them. It is then judged like an
+answered one. While the record is still the admission or plan itself, it is read
+again for the poll interval plus four request timeouts. Any other record, a
+refused credential or the end of that time is
+`..._SUBMISSION_OUTCOME_UNKNOWN_DO_NOT_RESUBMIT`, and nothing is sent again.
+
 ## 4. Cycle settlement (CR07)
 
 Only `CYCLE.SETTLED` changes a Site's Cycle counters; `RUN.RESULT` is one

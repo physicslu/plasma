@@ -375,20 +375,6 @@ def test_the_ppus_refusal_of_b3_is_a_known_result(ppu):
     assert batch["resource_activation"]["z2"]["steps"][-1]["code"] == "B3_INSTALL_POLICY_INVALID"
 
 
-def test_a_lost_b3_answer_stays_unknown(ppu, monkeypatch):
-    submit = ppu.manager.start_deployment
-
-    def lost(alias, body):
-        answer = submit(alias, body)
-        if "mode" in body:
-            raise TimeoutError("B3 answer lost")
-        return answer
-
-    monkeypatch.setattr(ppu.manager, "start_deployment", lost)
-    assert_blocked(ppu, ppu.run("A"), "B3_SUBMISSION_OUTCOME_UNKNOWN_DO_NOT_RESUBMIT",
-                   "TARGET_TRANSACTION_UNKNOWN")
-
-
 @pytest.fixture
 def waiting(ppu, monkeypatch):
     """Fail chosen Manager reads while it waits for one submitted transaction."""
@@ -528,3 +514,225 @@ def test_a_damaged_bundle_with_an_unproven_active_set_keeps_the_ppu_in_recovery(
     assert ppu.run("A")["units"][0]["outcome"] == "BLOCKED"
     assert _recovery_step(ppu) == "RECOVERY"
     assert service._deployment_api_record(ppu.paths)["state"] == "recovery_required"
+
+
+# --------------------------------------------- a lost answer of B3 or the switch (#1918)
+KINDS = {"b3": ("mode", "admission_transaction_id"),
+         "switch": ("plan_transaction_id", "plan_transaction_id")}
+
+
+def lose(ppu, monkeypatch, kind, *, deliver="now"):
+    """The one B3 (or switch) request gets no answer. ``deliver``: it reaches the
+    PPU before the loss, only with the second read of the record, or never."""
+    submit, read, sent, reads = ppu.manager.start_deployment, ppu.manager.deployment_record, [], []
+
+    def start(alias, body):
+        if KINDS[kind][0] not in body:
+            return submit(alias, body)
+        sent.append(body)
+        if deliver == "now":
+            submit(alias, body)
+        raise TimeoutError("answer lost")
+
+    def record(alias):
+        if sent:
+            reads.append(alias)
+            if deliver == "late" and len(reads) == 2:
+                submit(alias, sent[0])
+        return read(alias)
+
+    monkeypatch.setattr(ppu.manager, "start_deployment", start)
+    monkeypatch.setattr(ppu.manager, "deployment_record", record)
+    return sent, reads
+
+
+def submit_steps(batch, kind):
+    name = {"b3": "B3_SUBMIT", "switch": "FPGA_SWITCH_SUBMIT"}[kind]
+    return [s["result"] for s in batch["resource_activation"]["z2"]["steps"] if s["step"] == name]
+
+
+@pytest.mark.parametrize("deliver", ["now", "late"])
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_lost_answer_is_found_and_the_batch_goes_on(ppu, monkeypatch, kind, deliver):
+    sent, _reads = lose(ppu, monkeypatch, kind, deliver=deliver)
+    batch = ppu.run("A")
+    assert batch["outcome"] == "PASS", batch
+    assert submit_steps(batch, kind) == ["UNANSWERED", "FOUND"]
+    assert len(sent) == 1 and len(ppu.loads) == 1 and len(ppu.jobs) == 1
+    assert ppu.active() == ppu.bundles["A"].archive_sha256
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_request_that_never_arrived_stays_unknown_and_is_not_sent_again(ppu, monkeypatch, kind):
+    now = [0.0]
+    monkeypatch.setattr(ppu.workflow, "monotonic", lambda: now[0])
+    monkeypatch.setattr(ppu.workflow, "sleep", lambda _s: now.__setitem__(0, now[0] + 1.0))
+    sent, reads = lose(ppu, monkeypatch, kind, deliver="never")
+    prefix = {"b3": "B3", "switch": "FPGA_SWITCH"}[kind]
+    batch = ppu.run("A")
+    assert_blocked(ppu, batch, f"{prefix}_SUBMISSION_OUTCOME_UNKNOWN_DO_NOT_RESUBMIT",
+                   "TARGET_TRANSACTION_UNKNOWN")
+    assert submit_steps(batch, kind) == ["UNANSWERED"]
+    # The age limit of a read: poll interval 0 + 4 request timeouts of 5 s.
+    assert len(sent) == 1 and len(reads) == 21 and ppu.loads == []
+
+
+@pytest.mark.parametrize("fault, reason, domain", [
+    ({"result": "fpga_load_denied", "code": "HARDWARE_CONSUMER"},
+     "FPGA_SWITCH_FAILED", "TARGET_NOT_READY"),
+    ({"result": "recovery_required", "code": "DOWNLOAD_UNCERTAIN"},
+     "FPGA_SWITCH_STATE_RECOVERY_REQUIRED", "TARGET_TRANSACTION_UNKNOWN")])
+def test_a_found_switch_ends_as_one_with_an_answer(ppu, monkeypatch, fault, reason, domain):
+    ppu.root_result = fault
+    sent, _reads = lose(ppu, monkeypatch, "switch")
+    assert_blocked(ppu, ppu.run("A"), reason, domain)
+    assert len(sent) == 1
+
+
+def test_a_found_activation_that_failed_is_a_failure(ppu, monkeypatch):
+    ppu.busy = True                             # the Coordinator refuses the quiesce
+    sent, _reads = lose(ppu, monkeypatch, "b3")
+    batch = ppu.run("A")
+    [unit] = batch["units"]
+    assert unit["outcome"] == "BLOCKED" and unit["reason"].startswith("ADMISSION_B3_"), batch
+    assert "SUBMISSION" not in unit["reason"] and submit_steps(batch, "b3") == ["UNANSWERED", "FOUND"]
+    assert len(sent) == 1 and ppu.jobs == []
+
+
+@pytest.mark.parametrize("kind, field, value", [
+    ("b3", "transaction_id", None), ("b3", "upload_id", "0" * 32),
+    ("b3", "admission_transaction_id", "0" * 32), ("b3", "mode", "stage_only"),
+    ("b3", "fpga_load", True), ("b3", "fpga_load", 0), ("b3", "owner_authorization", None),
+    ("b3", "status", "DENIED"), ("b3", "action", "bundle.install"), ("b3", "subject_sha256", "0" * 64),
+    ("switch", "transaction_id", 7), ("switch", "kind", "bundle"),
+    ("switch", "plan_transaction_id", "0" * 32), ("switch", "owner_authorization", {}),
+    ("switch", "action", "bundle.activate"), ("switch", "subject_sha256", "0" * 64)])
+def test_a_record_that_differs_in_one_field_is_never_adopted(ppu, monkeypatch, kind, field, value):
+    sent, _reads = lose(ppu, monkeypatch, kind)
+    read = ppu.manager.deployment_record
+
+    def changed(alias):
+        record = read(alias)
+        if sent:
+            if field in ("status", "action", "subject_sha256"):
+                record["owner_authorization"] = {**record["owner_authorization"], field: value}
+            else:
+                record[field] = value
+        return record
+
+    monkeypatch.setattr(ppu.manager, "deployment_record", changed)
+    prefix = {"b3": "B3", "switch": "FPGA_SWITCH"}[kind]
+    batch = ppu.run("A")
+    _await(lambda: not ppu.server.deployment_thread.is_alive())
+    assert_blocked(ppu, batch, f"{prefix}_SUBMISSION_OUTCOME_UNKNOWN_DO_NOT_RESUBMIT",
+                   "TARGET_TRANSACTION_UNKNOWN")
+    assert submit_steps(batch, kind) == ["UNANSWERED"] and len(sent) == 1
+
+
+@pytest.mark.parametrize("error, found", [
+    (manager_bootstrap.BootstrapManagerError("no answer"), True),
+    (manager_bootstrap.BootstrapCredentialError("refused"), False), (ValueError("bad"), False)])
+def test_a_read_that_fails_is_read_again_but_a_refused_credential_is_not(
+        ppu, monkeypatch, error, found):
+    sent, reads = lose(ppu, monkeypatch, "b3")
+    read = ppu.manager.deployment_record
+
+    def failing(alias):
+        record = read(alias)
+        if len(reads) in (1, 2):
+            raise error
+        return record
+
+    monkeypatch.setattr(ppu.manager, "deployment_record", failing)
+    batch = ppu.run("A")
+    _await(lambda: not ppu.server.deployment_thread.is_alive())
+    assert (batch["outcome"] == "PASS") is found, batch
+    assert submit_steps(batch, "b3") == ["UNANSWERED"] + ["FOUND"] * found
+    assert len(sent) == 1 and (found or len(reads) == 1)
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_ppu_starts_a_named_admission_or_plan_only_once(ppu, monkeypatch, kind):
+    """Why one match is enough: the same request again is refused by the PPU."""
+    submit, again = ppu.manager.start_deployment, []
+
+    def twice(alias, body):
+        answer = submit(alias, body)
+        if KINDS[kind][0] in body:
+            _await(lambda: not ppu.server.deployment_thread.is_alive())
+            with pytest.raises(manager_bootstrap.BootstrapRequestRefused) as refused:
+                submit(alias, body)
+            again.append(refused.value.code)
+        return answer
+
+    monkeypatch.setattr(ppu.manager, "start_deployment", twice)
+    assert ppu.run("A")["outcome"] == "PASS"
+    assert len(again) == 1 and len(ppu.loads) == 1
+
+
+@pytest.mark.parametrize("worker", ["finished", "interrupted"])
+def test_a_bootstrap_restart_during_the_search_is_judged_by_its_record(ppu, monkeypatch, worker):
+    sent, reads = lose(ppu, monkeypatch, "b3")
+    read, install, old, cut = ppu.manager.deployment_record, ppu.server.bundle_install_runner, ppu.server, threading.Event()
+    installs = []
+
+    def runner(*args):
+        installs.append(args[1])
+        if worker == "interrupted":
+            cut.wait(20)
+            raise RuntimeError("this process is gone")
+        return install(*args)
+
+    old.bundle_install_runner = runner
+
+    def restarting(alias):
+        if len(reads) == 0 and sent:
+            _await(lambda: installs and (worker == "interrupted" or not old.deployment_thread.is_alive()))
+            old.shutdown()
+            old.server_close()
+        elif len(reads) == 2:
+            ppu.server = service.BootstrapHTTPServer(old.server_address, paths=ppu.paths, base_module=bootstrap)
+            ppu_operation_state.idle(ppu.server)
+            ppu.server.bundle_install_runner, ppu.server.fpga_resolve_runner = runner, ppu.resolve
+            ppu.thread = threading.Thread(target=ppu.server.serve_forever, daemon=True)
+            ppu.thread.start()
+        return read(alias)
+
+    monkeypatch.setattr(ppu.manager, "deployment_record", restarting)
+    try:
+        batch = ppu.run("A")
+        assert ppu.server is not old and len(sent) == len(installs) == 1
+        assert submit_steps(batch, "b3") == ["UNANSWERED", "FOUND"], batch
+        if worker == "finished":
+            assert batch["outcome"] == "PASS" and len(ppu.jobs) == 1, batch
+        else:
+            assert_blocked(ppu, batch, "B3_STATE_RECOVERY_REQUIRED", "TARGET_TRANSACTION_UNKNOWN")
+    finally:
+        cut.set()
+        old.deployment_thread.join(10)
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_manager_that_dies_during_the_search_sends_nothing_after_its_restart(ppu, monkeypatch, kind):
+    class Died(BaseException):
+        pass
+
+    sent, _reads = lose(ppu, monkeypatch, kind)
+    read = ppu.manager.deployment_record
+
+    def dying(alias):
+        if sent:
+            raise Died
+        return read(alias)
+
+    monkeypatch.setattr(ppu.manager, "deployment_record", dying)
+    with pytest.raises(Died):
+        ppu.run("A")
+    _await(lambda: not ppu.server.deployment_thread.is_alive())
+    monkeypatch.setattr(ppu.manager, "deployment_record", read)
+    [batch_id] = ppu.batches._batches
+    again = ProgrammingBatchCoordinator(ppu.workflow, journal_path=ppu.tmp / "batches.json",
+                                        sleep=lambda _s: None, spawn=lambda target: target(), poll_interval_s=0.0)
+    batch = again.status_batch(batch_id)["batch"]
+    assert batch["state"] == "finished" and batch["outcome"] != "PASS", batch
+    assert len(sent) == 1 and ppu.jobs == [] and ppu.gateway.reservation_calls == []
