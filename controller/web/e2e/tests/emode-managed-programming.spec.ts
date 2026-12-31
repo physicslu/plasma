@@ -1097,12 +1097,12 @@ test("a HEX file programmed without Verify never shows a plain PASS", async ({ p
   await job.getByLabel("Engineering Programming Image file").setInputFiles(hexFile);
   for (const operation of ["erase", "verify"]) await job.locator(`[data-programming-job-operation="${operation}"]`).uncheck();
   await confirmProgrammingStart(start);
-  await expect(workspace.locator("[data-result=PASS]")).toHaveText("PASS — NOT VERIFIED");
+  await expect(workspace.locator("[data-result=PASS]")).toHaveText("PASS — VERIFY NOT_PERFORMED");
   await page.getByRole("button", { name: "View receipt", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "View receipt" });
   await dialog.getByRole("combobox").selectOption("0");
-  await expect(dialog.getByTestId("run-outcome")).toHaveText("PASS — NOT VERIFIED");
-  await expect(dialog.getByTestId("receipt-readback")).toHaveText("NOT VERIFIED");
+  await expect(dialog.getByTestId("run-outcome")).toHaveText("PASS — VERIFY NOT_PERFORMED");
+  await expect(dialog.getByTestId("receipt-readback")).toHaveText("NOT_PERFORMED");
   await expect(dialog.getByTestId("receipt-bytes")).toContainText("0 / 101");
 });
 

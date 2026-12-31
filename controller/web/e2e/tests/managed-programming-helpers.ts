@@ -258,6 +258,8 @@ export async function mockManager(page: Page, options: {
   receiptBatchReadStatus?: 403 | 500;
   /** Programming Profile v2: a save answers 409 (another client saved first). */
   profileConflict?: boolean;
+  /** The Provider offers pacing and the BSY check (#2052). */
+  programmingSettings?: boolean;
 } = {}) {
   const ppus = options.ppus ?? [Z2];
   const counters: Counters = { plans: [], starts: [], downloads: [], batches: [], stops: [], jobs: [], polls: 0, acks: 0, issued: [], reconciles: [], voids: [], requests: [], mutations: [], operatorEvents: [],
@@ -346,7 +348,16 @@ export async function mockManager(page: Page, options: {
       backends: { eeprom: "UNSUPPORTED", otp: "UNSUPPORTED", option_bytes: "UNSUPPORTED" } },
     provider_settings: { swd_clock_hz: { type: "integer", unit: "Hz", minimum: 1000, maximum: 12_500_000,
       multiple_of: 1000, default: null, provider_range: { minimum: 1000, maximum: 12_500_000 },
-      manufacturer_limit: null, route_value: null, editable: true } },
+      manufacturer_limit: null, route_value: null, editable: true },
+      ...(options.programmingSettings ? {
+        programming_pacing_us: { type: "integer", unit: "us", minimum: 0, maximum: 1_000_000, multiple_of: 1, default: 0,
+          route_value: null, manufacturer_reference: { program_time_us: { min: 40, typical: 52.5, max: 70 },
+            conditions: "16-bit programming, TA -40 to +105 C", source: "ST DS5319 Rev 20, Table 28" } },
+        busy_check_enable: { type: "boolean", default: true, route_value: null } } : {}) },
+    parameters: options.programmingSettings ? [{ name: "programming_pacing_us", state: "CONFIGURABLE" },
+      { name: "wait_retry_limit", state: "READ_ONLY", value: 64, unit: "retries" },
+      { name: "hardware_watchdog", state: "NOT_SUPPORTED" }]
+      : [{ name: "programming_pacing_us", state: "PROVIDER_MANAGED" }],
     read_only_settings: { target_config: r.target_config, timeout: "PROVIDER_DEFAULT" },
     completion: { policies: ["NO_RESET", "RESET_HALT", "RESET_RUN"], default: "NO_RESET", route_permitted: ["NO_RESET"] },
     power_sources: { external: "SUPPORTED", ppu: "UNSUPPORTED", fixture: "UNSUPPORTED" },
@@ -376,6 +387,13 @@ export async function mockManager(page: Page, options: {
     },
     constraints: constraintsOf(r), electrical,
   });
+  const effectiveOf = (settings: Record<string, unknown>) => {
+    const pacing = Number(settings.programming_pacing_us ?? 0);
+    if (!("programming_pacing_us" in settings || "busy_check_enable" in settings)) return null;
+    const check = settings.busy_check_enable !== false || pacing === 0;
+    return { pacing_us: pacing, busy_check: check, risks: check ? [] : ["BUSY_CHECK_OFF",
+      ...(pacing < 70 ? ["PACING_BELOW_MANUFACTURER_PROGRAM_TIME"] : [])] };
+  };
   const profileSha = (document: unknown) => createHash("sha256").update(JSON.stringify(document)).digest("hex");
   await page.route(/\/api\/manager\/programming\/profiles(\/[0-9a-f]{32})?(\?|$)/, async (r: Route) => {
     const url = new URL(r.request().url());
@@ -397,7 +415,8 @@ export async function mockManager(page: Page, options: {
       const profileId = id ?? hex32(0xa0000 + userProfiles.size + 1);
       const saved = { ...builtinOf(base), kind: "user", profile_id: profileId,
         display_name: body.display_name, revision: current ? Number(current.revision) + 1 : 1,
-        profile: body.profile, snapshot_sha256: profileSha(body.profile) };
+        profile: body.profile, snapshot_sha256: profileSha(body.profile),
+        effective_programming: effectiveOf(body.profile.provider.settings) };
       userProfiles.set(profileId, saved);
       return r.fulfill(json({ ok: true, profile: saved }, id ? 200 : 201));
     }
@@ -461,10 +480,10 @@ export async function mockManager(page: Page, options: {
     await r.fulfill(json({ ok: false, error: { code: "programming_route_retired", message: "retired" } }, 410));
   });
 
-  /** What the Manager adds to a PASS of a HEX file. */
+  /** What the Manager adds to a PASS. */
   function resultNote(operations: string[] | null) {
     return [options.truncation ? "TRUNCATED" : null,
-      options.hexSections && !operations?.includes("verify") ? "NOT VERIFIED" : null].filter(Boolean).join(", ") || null;
+      operations?.includes("program") && !operations.includes("verify") ? "VERIFY NOT_PERFORMED" : null].filter(Boolean).join(", ") || null;
   }
 
   function runRecord(runId: string) {

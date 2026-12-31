@@ -536,9 +536,9 @@ def with_settings(route, clock=5_000_000, **settings):
     ({"busy_check_enable": False}, (0, True), []),
     ({"programming_pacing_us": 80}, (80, True), []),
     ({"programming_pacing_us": 80, "busy_check_enable": False}, (80, False),
-     ["BUSY_CHECK_OFF_ENGINEERING_ONLY"]),
+     ["BUSY_CHECK_OFF"]),
     ({"programming_pacing_us": 69, "busy_check_enable": False}, (69, False),
-     ["BUSY_CHECK_OFF_ENGINEERING_ONLY", "PACING_BELOW_MANUFACTURER_PROGRAM_TIME"]),
+     ["BUSY_CHECK_OFF", "PACING_BELOW_MANUFACTURER_PROGRAM_TIME"]),
     ({"programming_pacing_us": 1_000_000, "busy_check_enable": True}, (1_000_000, True), [])])
 def test_bundle_and_worker_agree_on_the_effective_settings(settings, effective, risks):
     from plasma_opf import profile_v2
@@ -559,6 +559,30 @@ def test_a_profile_with_a_malformed_setting_is_not_saved(settings):
     from plasma_opf import profile_v2
     with pytest.raises(profile_v2.ProfileV2Error, match="PROVIDER_SETTING_INVALID"):
         with_settings(native_route(), **settings)
+
+
+def test_the_shown_timing_parameters_are_the_ones_in_the_code():
+    from plasma_opf import profile_v2
+    rows = {row["name"]: row for row in profile_v2.profile_constraints(native_route())["parameters"]}
+    official = bundle_v3.parse_route(json.loads(
+        (ROOT / "data/opf/programming-routes/z2-site2-stm32f103c8t6-operations.json").read_text()))
+    other = {row["name"]: row for row in profile_v2.profile_constraints(official)["parameters"]}
+    # The 17 parameters of the timing policy and the BSY check.
+    assert set(rows) == set(other) and len(rows) == 18
+    assert {name for name, row in rows.items() if row["state"] == "CONFIGURABLE"} == {
+        "swd_clock_hz", "programming_pacing_us", "busy_check_enable"}
+    assert {name for name, row in other.items() if row["state"] == "CONFIGURABLE"} == {"swd_clock_hz"}
+    assert other["programming_pacing_us"]["state"] == "PROVIDER_MANAGED"
+    program = (C_ROOT / "stm32f1/plasma_stm32f1.c").read_text()
+    core = (C_ROOT / "swd/plasma_swd_fifo_core.h").read_text()
+    value = {name: row.get("value") for name, row in rows.items()}
+    assert f"PLASMA_SWD_WAIT_RETRIES {value['wait_retry_limit']}u" in core
+    assert f"PLASMA_SWD_IDLE_DEFAULT {value['idle_clocks']}u" in core
+    assert f'flash_ready({value["program_unit_timeout"]}, "FLASH_PROGRAM_ERROR")' in program
+    assert f'flash_ready({value["page_erase_timeout"]}, "FLASH_ERASE_ERROR")' in program
+    # 1,000,000 cycles of the 100 MHz bus clock.
+    assert value["transaction_timeout"] == 10 and "timeout_q <= 32'd1000000;" in (
+        ROOT / "pl/rtl/swd/plasma_swd_site_axi_lite.sv").read_text()
 
 
 def test_only_this_provider_offers_the_settings_and_old_resources_keep_their_identity():

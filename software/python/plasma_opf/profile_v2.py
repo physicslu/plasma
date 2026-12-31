@@ -548,9 +548,13 @@ _PROGRAMMING_KEYS = (("programming_pacing_us", "pacing_us"), ("busy_check_enable
 
 def effective_programming(document: Mapping[str, Any]) -> dict[str, Any] | None:
     """Effective pacing and BSY check of a Profile, with its risks; None: not set."""
-    settings = document["provider"]["settings"]
-    chosen = {key: settings[name] for name, key in _PROGRAMMING_KEYS if name in settings}
+    chosen = _chosen_programming(document)
     return bundle_v3.effective_programming_settings(chosen) if chosen else None
+
+
+def _chosen_programming(document: Mapping[str, Any]) -> dict[str, Any]:
+    settings = document["provider"]["settings"]
+    return {key: settings[name] for name, key in _PROGRAMMING_KEYS if name in settings}
 
 
 def _derived_document(resource: Mapping[str, Any]) -> dict[str, Any]:
@@ -724,6 +728,45 @@ def apply_profile(route: bundle_v3.ProgrammingRoute,
     return effective
 
 
+#: Timing parameters that no Profile sets, as (native STM32F1, OpenOCD). A number
+#: is fixed in the code and only shown; MANAGED: the Provider decides it itself;
+#: None: it does not exist, so nothing may claim it.
+_MANAGED = "PROVIDER_MANAGED"
+_FIXED_PARAMETERS: tuple[tuple[str, str, Any, Any], ...] = (
+    ("idle_clocks", "clocks", 8, 8),
+    ("turnaround", "clocks", 1, 1),
+    ("wait_retry_interval", "us", 0, 0),
+    ("wait_retry_limit", "retries", 64, 64),
+    ("transaction_timeout", "ms", 10, 10),
+    ("program_unit_timeout", "ms", 100, _MANAGED),
+    ("page_erase_timeout", "ms", 200, _MANAGED),
+    ("mass_erase_timeout", "ms", None, _MANAGED),
+    ("busy_polling_interval", "us", 0, _MANAGED),
+    ("erase_timeout", "ms", None, None),
+    ("program_timeout", "ms", None, None),
+    ("read_timeout", "ms", None, None),
+    ("verify_timeout", "ms", None, None),
+    ("job_timeout", "s", 300, 300),
+    ("hardware_watchdog", "ms", None, None),
+)
+
+
+def timing_parameters(route: bundle_v3.ProgrammingRoute) -> list[dict[str, Any]]:
+    """Every timing parameter of this Route's Provider and who decides it."""
+    settings = provider_settings_schema(route.provider_id)
+    rows = [{"name": name, "state": "CONFIGURABLE" if name in settings else _MANAGED}
+            for name in bundle_v3.PROVIDER_SETTINGS_SCHEMA]
+    if route.site_interface != "openocd":  # a Mock has no wires and no Flash
+        return [row for row in rows if row["name"] in settings]
+    column = 2 if "programming_pacing_us" in settings else 3
+    for fixed in _FIXED_PARAMETERS:
+        value = fixed[column]
+        rows.append({"name": fixed[0], "state": _MANAGED} if value == _MANAGED else
+                    {"name": fixed[0], "state": "NOT_SUPPORTED"} if value is None else
+                    {"name": fixed[0], "state": "READ_ONLY", "value": value, "unit": fixed[1]})
+    return rows
+
+
 def profile_constraints(route: bundle_v3.ProgrammingRoute) -> dict[str, Any]:
     """What a Profile on this Route may set, and who limits each value."""
     flash = route.flash_profile
@@ -758,6 +801,7 @@ def profile_constraints(route: bundle_v3.ProgrammingRoute) -> dict[str, Any]:
             "route_value": route_values[name],
             "editable": True,
         } for name, rule in provider_settings_schema(route.provider_id).items()},
+        "parameters": timing_parameters(route),
         "read_only_settings": {"target_config": flash["target_config"],
                                "timeout": "PROVIDER_DEFAULT"},
         "completion": {"policies": list(FINALIZATIONS), "default": DEFAULT_FINALIZATION,

@@ -51,7 +51,7 @@ test("Production on a Mock Site submits the operator Image in the Manager Batch,
   expect(JSON.stringify(submitted)).not.toMatch(/synthetic/i);
   expect(legacyRequests(counters)).toEqual([]);
 
-  await expect(programmingJobStatusValue(job)).toHaveText("SUCCESS", { timeout: 20_000 });
+  await expect(programmingJobStatusValue(job)).toHaveText("SUCCESS — VERIFY NOT_PERFORMED", { timeout: 20_000 });
   await expandProgrammingSettings(page);
   await expect(imageName).toHaveText("mock-site.bin");
   await expect(page.getByLabel("Production batch log")).toContainText(batchFinished("PASS SITES 1 PASS 1"));

@@ -352,9 +352,10 @@ customer Routes are treated the same.
 - The Receipt keeps the SHA256 of the original file, `image_plan` (sections kept and
   dropped), its SHA256, `truncated` and `truncation_approval`.
 - `result_note` of the Batch and the Receipt says what a `PASS` does not prove:
-  `TRUNCATED`, `NOT VERIFIED` (no `verify` in the list, so nothing was read back) or
+  `TRUNCATED` (HEX), `VERIFY NOT_PERFORMED` (no `verify` in the list, so nothing was read back) or
   both. The Web, the CLI and the log show it after the result, for example
-  `PASS — NOT VERIFIED`; `outcome` stays `PASS`. Raw binary Jobs have no note.
+  `PASS — VERIFY NOT_PERFORMED`; `outcome` stays `PASS`. `verification` of the Receipt says
+  the same as `PERFORMED` / `NOT_PERFORMED`, for HEX and raw binary files.
 - A verified file has no single readback SHA256: `verified_sections` of the Cycle
   Receipt lists each range that was read back with its SHA256, and `bytes_verified`
   counts decoded bytes, never the size of the HEX text.

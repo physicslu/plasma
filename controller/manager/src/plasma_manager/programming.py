@@ -3396,6 +3396,11 @@ class BundleProgrammingWorkflow:
             # The file's SHA256 above, the decoded content here: never one value.
             receipt.update(image_plan=image_plan, image_plan_sha256=plan_sha,
                            truncated=bool(dropped), truncation_approval=approval)
+        if operations is not None and plan.image is not None:
+            # Verify is the user's choice; without it nothing was read back.
+            # null: it was asked for and the PPU showed no evidence of it.
+            receipt["verification"] = ("NOT_PERFORMED" if "verify" not in operations
+                                       else "PERFORMED" if step("verify") else None)
         # An erase-only / read Job carries no Image: the PPU reports none.
         image_ok = (result.get("image_sha256") == expected_sha
                     and (result.get("image_size") == expected_size
@@ -3445,10 +3450,12 @@ class BundleProgrammingWorkflow:
                 refusal != TRUNCATION_REQUIRED or bool(dropped))
             outcome = "BLOCKED"
             failed = [refusal if refused else SITE_DENIED_BEFORE_HARDWARE]
-        if hexed and outcome == "PASS":
+        if outcome == "PASS":
             # What a plain PASS would hide; every display shows it as it is.
             note = ", ".join(text for text, applies in (
-                ("TRUNCATED", dropped), ("NOT VERIFIED", "verify" not in operations)) if applies)
+                ("TRUNCATED", dropped),
+                ("VERIFY NOT_PERFORMED", receipt.get("verification") == "NOT_PERFORMED"),
+            ) if applies)
             if note:
                 receipt["result_note"] = note
         if outcome == "PASS" and read_bytes is not None:
