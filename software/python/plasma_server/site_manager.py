@@ -97,6 +97,8 @@ RETENTION_NEXT_S = 0.02
 RETENTION_RETRY_S = 1.0
 RETENTION_PAUSE_S = 5.0
 RETENTION_WAIT_S = 3.0
+# Added to two intervals before a look at the free space counts as overdue.
+STORAGE_LOOK_S = 30.0
 #: A verification takes about 2 s. A longer one goes on in the Worker, and the
 #: next round reads its outcome from the Worker's status.
 SITE_VERIFY_TIMEOUT_S = 10.0
@@ -202,7 +204,10 @@ class SiteManager:
         self._runtime_quiesce = RuntimeQuiesceGate()
         self._retention_ended = threading.Condition(self._execution_lock)
         self._retention_not_before = 0.0
-        self._storage_state = ""
+        # OK, LOW, FULL or UNKNOWN, the time of that look, and what the log says.
+        self._storage_state, self._storage_seen, self._storage_logged = "UNKNOWN", 0.0, "OK"
+        # The state last told, and how often that changed: a number only goes up.
+        self._storage_told, self._storage_changes = "UNKNOWN", 0
         self._log_task: asyncio.Task[None] | None = None
         # DPS-01: Bootstrap's published PPU Operation State (None: no Bootstrap
         # authority wired, e.g. an in-process host test Runtime).
@@ -294,9 +299,12 @@ class SiteManager:
         """Logs and free space, on their own: they never stop the Receipt task."""
         while True:
             interval = self.config.server.receipt_maintenance_interval_s
+            try:  # on its own: a log that cannot be cleaned hides no full disk
+                await asyncio.to_thread(self._watch_storage)
+            except Exception:  # noqa: BLE001 - only the line is missing; written next time
+                pass
             try:
                 cleaned = await asyncio.to_thread(self._maintain_logs)
-                await asyncio.to_thread(self._watch_storage)
             except Exception as exc:  # noqa: BLE001 - the next round retries
                 cleaned = None
                 with suppress(OSError, PlasmaError):
@@ -328,17 +336,39 @@ class SiteManager:
         return True
 
     def _watch_storage(self) -> None:
-        free = self.output.free_bytes()
-        state = ("" if free is None or free >= STORAGE_WARNING_BYTES
-                 else "low" if free >= STORAGE_FLOOR_BYTES else "full")
-        if state == self._storage_state:
+        try:
+            free = self.output.free_bytes()
+        except OSError:
+            free, state = None, "UNKNOWN"
+        else:
+            state = ("OK" if free is None or free >= STORAGE_WARNING_BYTES
+                     else "LOW" if free >= STORAGE_FLOOR_BYTES else "FULL")
+        with self._execution_lock:
+            self._storage_state, self._storage_seen = state, time.monotonic()
+            self._storage_now()
+        if state == self._storage_logged:
             return
         self.server_log.event(
-            {"": "INFO", "low": "WARNING", "full": "ERROR"}[state],
-            "ppu_storage_" + (state or "recovered"), ppu_id=self.config.ppu.id,
+            {"OK": "INFO", "LOW": "WARNING", "FULL": "ERROR", "UNKNOWN": "WARNING"}[state],
+            "ppu_storage_" + ("recovered" if state == "OK" else state.lower()), ppu_id=self.config.ppu.id,
             free_bytes=free, warning_bytes=STORAGE_WARNING_BYTES, floor_bytes=STORAGE_FLOOR_BYTES,
-            new_jobs_refused=state == "full")
-        self._storage_state = state
+            new_jobs_refused=state == "FULL")
+        self._storage_logged = state
+
+    def _storage_now(self) -> tuple[str, int] | None:
+        """The state to tell and its number, which is new after every change, also
+        back to an earlier state. The caller holds the execution lock.
+
+        For display: a Job admission measures the disk itself. In memory, so no
+        reader waits for the disk; a look that is overdue is UNKNOWN, not OK.
+        None where no Site Worker keeps evidence, so that no limit applies."""
+        if self.output.evidence_acks is None:
+            return None
+        overdue = 2 * self.config.server.receipt_maintenance_interval_s + STORAGE_LOOK_S
+        state = self._storage_state if time.monotonic() - self._storage_seen < overdue else "UNKNOWN"
+        if state != self._storage_told:
+            self._storage_told, self._storage_changes = state, self._storage_changes + 1
+        return state, self._storage_changes
 
     def hold_for_retention(self, on_wait: Callable[[], None]) -> dict[str, Any]:
         """The admission gate for ONE short round of retention (#1870).
@@ -1844,11 +1874,17 @@ class SiteManager:
             if self._clock_correction:
                 # BUSY, but no maintenance: the Batch's own Jobs wait for it.
                 activation = {**activation, "active": False}
+            storage = self._storage_now()
+            # Never repeats: new after every Job, cancel request, Runtime start and
+            # change of the storage state.
+            revision = f"{self._runtime_epoch}:{self.registry.changes}"
+            if storage is not None:
+                revision += f":{storage[1]}"
         return {
             # Observation only: admission reads its own authorities.
             "operation_state": operation,
-            # Never repeats: new after every Job, cancel request and Runtime start.
-            "revision": f"{self._runtime_epoch}:{self.registry.changes}",
+            "revision": revision,
+            **({} if storage is None else {"storage_state": storage[0]}),
             "ppu_id": ppu.id,
             "facility_id": ppu.facility_id,
             "model": ppu.model,

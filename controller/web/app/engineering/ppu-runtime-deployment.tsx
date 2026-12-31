@@ -5,7 +5,7 @@ import type { FleetPPUView } from "../fleet/fleet-contract";
 import { useI18n } from "../i18n";
 import { setManagerPpuLifecycle, type ManagerRegistryEntry } from "./ppu-registry-api";
 import {
-  connectivityState, fleetRegisterPlan, healthState, reconcileSubmission, registerNeedsOperator, registerPlan, type PendingSubmission,
+  connectivityState, fleetRegisterPlan, healthState, reconcileSubmission, registerNeedsOperator, registerPlan, storageWarning, type PendingSubmission,
 } from "./ppu-ui-state";
 import {
   admitManagerPpuBundle,
@@ -239,6 +239,7 @@ export default function PpuRuntimeDeployment({
   const registerState = registerOpen || statusKnown ? plan.next : "registered";
   const connectivity = connectivityState(fleet);
   const health = healthState(fleet, t);
+  const storage = storageWarning(fleet);
 
   async function register() {
     if (busy !== null || !alias) return;
@@ -446,6 +447,7 @@ export default function PpuRuntimeDeployment({
       {/* The table above names the states; here only the reason of a state that is not normal. */}
       {connectivity.tone !== "healthy" ? <p className="ppuRegistryMessage warning" role="status">{t(connectivity.reason)}</p>
         : health.tone !== "healthy" && <p className="ppuRegistryMessage warning" role="status">{t(health.reason)}</p>}
+      {storage && <p className={`ppuRegistryMessage ${storage.tone === "danger" ? "error" : "warning"}`} role={storage.tone === "danger" ? "alert" : "status"}>{t(storage.reason)}</p>}
     </section>
 
     <section className="ppuSiteCard ppuPlatformCard" aria-label="PPU Platform Release">

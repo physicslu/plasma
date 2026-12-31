@@ -57,7 +57,18 @@ export type FleetPPUView = {
   ppu_class: PpuClass;
   /** PPU operation state of this observation; null when not reported (older PPU). */
   operation_state: string | null;
+  /** Free space for the Job evidence, of the current observation only; null when
+   * not reported (older PPU, or one without this limit). Display only. */
+  storage_state: PpuStorageState | null;
 };
+
+export type PpuStorageState = "OK" | "LOW" | "FULL" | "UNKNOWN";
+
+/** A value this Console does not know is UNKNOWN, never OK. */
+function storageState(value: unknown): PpuStorageState | null {
+  if (value === undefined || value === null) return null;
+  return value === "OK" || value === "LOW" || value === "FULL" ? value : "UNKNOWN";
+}
 
 export type PpuClass = "mock" | "physical" | "unknown";
 
@@ -227,6 +238,7 @@ function ppuView(value: unknown): FleetPPUView {
     degraded: array(item.errors).length > 0 || item.execution_ready !== true,
     ppu_class: ppuClass(item.ppu_class),
     operation_state: text(item.operation_state),
+    storage_state: state === "current" ? storageState(currentPpu?.storage_state) : null,
   };
 }
 

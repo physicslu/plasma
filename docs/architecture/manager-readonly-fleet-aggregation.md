@@ -92,7 +92,8 @@ The observation database is written when a Site, Job identity, Job state or PPU 
 **IDLE PPUs need one request.** `GET /api/health/ready` also reports the PPU's
 `operation_state` (`IDLE`, `BUSY`, `RECOVERY`, `DEPLOYMENT`, `BOOTING`) and a
 `revision` that never repeats: it is new after every Job the Runtime records
-(also one it then refuses), every cancel request and every Runtime start. After a
+(also one it then refuses), every cancel request, every Runtime start and every
+change of the `storage_state` (#1870), also back to an earlier state. After a
 full round in which every answer said `IDLE` with one `revision`, the next rounds
 send only this request and keep that round's identity and Site rows
 (`execution_capabilities` becomes `null`: it is no verified claim). The full round

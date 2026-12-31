@@ -136,6 +136,8 @@ export type ManagedPpu = {
   availability: ManagedAvailability;
   /** Enrollment-proven class from the Manager Fleet (built-in Mock PPU, M2). */
   ppuClass: "mock" | "physical" | "unknown";
+  /** Free space for the Job evidence; it blocks nothing here, the PPU admits. */
+  storageState: FleetPPUView["storage_state"];
 };
 
 export type ManagedFacility = {
@@ -198,6 +200,7 @@ export function buildManagedTopology(
       siteCount: view?.topology.site_count ?? 0,
       sites: view?.topology.sites ?? [],
       ppuClass: view?.ppu_class ?? "unknown",
+      storageState: view?.storage_state ?? null,
       availability: fleet ? fleetAvailability(view)
         : blocked("manager-unavailable", "FLEET UNAVAILABLE", "The Manager Fleet observation is unavailable."),
     });

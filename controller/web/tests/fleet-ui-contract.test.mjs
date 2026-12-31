@@ -205,3 +205,28 @@ test("Fleet contract forwards the Manager's enrollment-proven PPU class (built-i
   assert.equal(payload.summary.mock_ppus, 1);
   assert.equal(payload.summary.physical_ppus, 1);
 });
+
+test("the storage state is told as reported, never guessed, and never blocks", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { default: ts } = await import("typescript");
+  const load = async name => import(`data:text/javascript;base64,${Buffer.from(ts.transpileModule(
+    await readFile(new URL(name, import.meta.url), "utf8"), {
+      compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 } }).outputText).toString("base64")}`);
+  const { sanitizeManagerFleet } = await load("../app/fleet/fleet-contract.ts");
+  const { healthState, storageWarning } = await load("../app/engineering/ppu-ui-state.ts");
+  const row = (storage, state = "current") => ({ alias: "z2", transport_state: "reachable", execution_state: "ready",
+    observation: { state }, errors: [], execution_ready: true, ppu: { ppu_id: "z2", ...storage } });
+  const view = (...args) => sanitizeManagerFleet({ ok: true, ppus: [row(...args)] }).ppus[0];
+  const shown = [[{ storage_state: "OK" }, null], [{ storage_state: "LOW" }, "warning"], [{ storage_state: "FULL" }, "danger"],
+    [{ storage_state: "UNKNOWN" }, "muted"], [{ storage_state: "SOMETHING NEW" }, "muted"], [{ storage_state: 5 }, "muted"], [{}, null]];
+  for (const [storage, tone] of shown) {
+    const ppu = view(storage);
+    assert.equal(storageWarning(ppu)?.tone ?? null, tone, JSON.stringify(storage));
+    // Neither hides the other, and no other rule changes with it.
+    assert.equal(healthState(ppu).label, "Healthy");
+    assert.equal(ppu.degraded, false);
+  }
+  assert.equal(view({}).storage_state, null);
+  assert.equal(view({ storage_state: "FULL" }, "stale").storage_state, null);
+  assert.equal(storageWarning(null), null);
+});

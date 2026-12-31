@@ -1020,3 +1020,20 @@ test("PMode START confirmation fails closed when a selected PPU becomes unavaila
   expect(counters.issued).toHaveLength(0);
   expect(counters.batches).toHaveLength(0);
 });
+
+test("PMode names every PPU with little or no storage, blocks nothing itself, and follows the next observation", async ({ page }, testInfo) => {
+  const ppus: MockPpu[] = [{ ...Z2, storageState: "OK" }, { ...LINE2 }];
+  await mockManager(page, { ppus });
+  const factory = await openFactory(page);
+  await expect(factory.locator("[data-storage-state]")).toHaveCount(0);
+  ppus[0].storageState = "FULL";
+  ppus[1].storageState = "LOW";
+  await expect(factory.locator('[data-storage-state="FULL"]')).toContainText(ppus[0].ppuId!, { timeout: 15_000 });
+  await expect(factory.locator('[data-storage-state="FULL"]')).toHaveAttribute("role", "alert");
+  await expect(factory.locator('[data-storage-state="LOW"]')).toContainText("line2-01");
+  await testInfo.attach("pmode-storage", { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
+  await expect(page.getByLabel("Production Set lab z2 SITE-02")).toBeEnabled();
+  ppus[0].storageState = "OK";
+  ppus[1].storageState = undefined;
+  await expect(factory.locator("[data-storage-state]")).toHaveCount(0, { timeout: 15_000 });
+});

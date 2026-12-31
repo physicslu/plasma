@@ -1354,6 +1354,16 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
           </div>
         </header>
 
+        {(["FULL", "LOW"] as const).map(state => {
+          const names = (managedTopology?.ppus ?? []).filter(ppu => ppu.storageState === state).map(ppu => ppu.displayName);
+          return names.length > 0 && (
+            <section key={state} className="factoryConsoleNotice" role={state === "FULL" ? "alert" : "status"} data-storage-state={state}>
+              <b style={state === "LOW" ? { color: "#b45309" } : undefined}>{t(state === "FULL" ? "programming.storageFull" : "programming.storageLow")}</b>
+              <span>{names.join(", ")}</span>
+            </section>
+          );
+        })}
+
         {!catalog && (
           <section className="factoryConsoleNotice" role="status">
             <b style={programmingUnavailable ? { color: "#475569" } : undefined}>
