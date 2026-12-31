@@ -51,6 +51,10 @@ ppus:
 
 `poll_interval_s` controls background fleet observation cadence and defaults to 2 seconds. Client request frequency does not multiply outbound PPU polling.
 
+A round ends when its slowest PPU answered or timed out. Until then, a healthy PPU with open work is read again, one `poll_interval_s` after its last read ended, so a PPU that does not answer does not delay the Job results of the others (#2024 F7). There is never more than one read of a PPU at a time, and a PPU whose last read failed waits for the next round.
+
+This does not isolate every failure. All reads share the workers of the round, at most eight: while eight or more PPUs do not answer, they hold all workers and the results of every PPU are late, by up to the request timeouts of a read.
+
 `observation_db_path` is optional. When omitted, last-known history remains process memory and is lost on Manager restart. When present, it must be a writable absolute operator-local filesystem path and enables SQLite persistence of the latest trusted observation per configured endpoint.
 
 The endpoint identifies the root of one autonomous PPU's **Plasma Gateway Endpoint**. `alias` is operator-facing registry metadata only; canonical `ppu_id`, `facility_id`, model, capabilities, and Site counts come from the PPU itself.
