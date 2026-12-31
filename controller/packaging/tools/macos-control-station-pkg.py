@@ -8,6 +8,7 @@ import hashlib
 import importlib.util
 import json
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -102,6 +103,19 @@ def verify_release_input(
     return dict(manifest), release_root
 
 
+def _python_requirement(runtime_dir: Path) -> str:
+    """The one Python minor version whose ABI the packaged wheels were built for."""
+    try:
+        manifest = json.loads((runtime_dir / "control-station-runtime.json").read_text(encoding="utf-8"))
+        abi = str(manifest["processes"]["manager"]["target"]["python_abi"])
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise MacOSInstallerError(f"runtime does not name its Python ABI: {exc!r}") from exc
+    match = re.fullmatch(r"cpython-(\d)(\d+)", abi)
+    if match is None:
+        raise MacOSInstallerError(f"unsupported runtime Python ABI: {abi}")
+    return f"=={match[1]}.{match[2]}.*"
+
+
 def stage_payload(
     *,
     repo_root: Path,
@@ -163,7 +177,7 @@ def stage_payload(
         "console": {"host": "127.0.0.1", "port": 18000},
         "manager": {"host": "127.0.0.1", "port": 18180},
         "built_in_mock": {"ppus": 1, "sites": 8, "starts_by_itself": False},
-        "external_prerequisites": {"node": ">=22.13", "python": ">=3.11"},
+        "external_prerequisites": {"node": ">=22.13", "python": _python_requirement(runtime_dir)},
         "source_release": source_summary,
         "signed": False,
         "notarized": False,

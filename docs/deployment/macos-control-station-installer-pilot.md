@@ -99,7 +99,7 @@ Python 3.12
 Node.js >= 22.13
 ```
 
-Python must be exactly 3.12 (any patch release): the package carries wheels built for that version, so a newer Python alone is refused. The installer looks for `python3` in `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin` and `~/.pyenv/versions/*/bin`. Homebrew's `python@3.12` provides only `python3.12` there and is not found; the python.org 3.12 installer provides `/usr/local/bin/python3`. Other versions may stay installed.
+Python must be exactly 3.12 (any patch release): the package carries wheels built for that version, so a newer Python alone is refused. The installer looks for `python3` in `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin` and `~/.pyenv/versions/*/bin`, then for `python3.12` in `/opt/homebrew/bin` and `/usr/local/bin`, and takes the first one that is 3.12. Homebrew's `python@3.12` is therefore enough, also beside a newer `python3`. Other versions may stay installed.
 
 The target does not run `pip install`, `npm install`, Git, Vite, Vinext CLI, or Wrangler.
 

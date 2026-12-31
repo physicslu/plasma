@@ -129,6 +129,23 @@ jobs:
           PKG="$(find "${{ runner.temp }}/plasma-macos-installer" -maxdepth 1 -name '*.pkg' -print -quit)"
           test -n "$PKG"
           python tools/qualification/macos-control-station-installer-acceptance.py --pkg "$PKG"
+      - name: Install with python3.12 only, as Homebrew python@3.12 provides it
+        run: |
+          set -euo pipefail
+          root="/Library/Application Support/Plasma"
+          pkg="$(find "$RUNNER_TEMP/plasma-macos-installer" -maxdepth 1 -name '*.pkg' -print -quit)"
+          test -n "$pkg"
+          sudo rm /usr/local/bin/python3
+          sudo ln -sf "$(command -v python3.12)" /usr/local/bin/python3.12
+          sudo installer -pkg "$pkg" -target /
+          selected="$(cat "$root/install/python-path")"
+          echo "selected Python: $selected"
+          case "$selected" in */python3.12) ;; *) echo "expected a python3.12 path"; exit 1 ;; esac
+          curl --fail --silent --show-error --noproxy '*' http://127.0.0.1:18180/api/health/live
+          sudo "$root/current/bin/uninstall-pilot.sh" --user "$(id -un)"
+          rm -rf "$HOME/Library/Application Support/Plasma" "$HOME/Library/Logs/Plasma"
+          sudo ln -sf "$(command -v python3)" /usr/local/bin/python3
+          echo 'macOS installer with python3.12 only: PASS'
       - name: Build pinned pre-FastAPI legacy PKG for upgrade acceptance
         run: |
           set -euo pipefail

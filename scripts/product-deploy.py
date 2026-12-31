@@ -22,6 +22,7 @@ from typing import Callable, Mapping, Sequence
 
 
 MIN_PYTHON = (3, 11, 0)
+MACOS_PACKAGE_PYTHON = (3, 12)
 MIN_NODE = (22, 13, 0)
 ROLE_CONTROL_STATION = "control-station"
 ROLE_PPU = "ppu"
@@ -138,6 +139,24 @@ def _not_required_command(
     if path is None:
         return Check(name, "info", f"not installed; {detail}")
     return Check(name, "info", f"present at {path}; {detail}")
+
+
+def _macos_package_python_check(
+    version_info: Sequence[int], lookup: Callable[[str], str | None]
+) -> Check:
+    """The macOS package carries wheels for one Python minor version only."""
+    current = ".".join(str(int(part)) for part in version_info[:3])
+    required = ".".join(str(part) for part in MACOS_PACKAGE_PYTHON)
+    if tuple(version_info[:2]) == MACOS_PACKAGE_PYTHON:
+        return Check("python", "pass", f"Python {current} matches the macOS package ({required})")
+    path = lookup(f"python{required}")
+    if path is not None:
+        return Check("python", "pass", f"Python {required} for the macOS package present at {path}")
+    return Check(
+        "python",
+        "fail",
+        f"Python {current} found, but the macOS package needs exactly Python {required}",
+    )
 
 
 def _python_check(version_info: Sequence[int]) -> Check:
@@ -320,7 +339,11 @@ def audit_control_station(
     supported_os = supported_arches is not None
     architecture_supported = supported_os and normalized_arch in supported_arches
 
-    checks: list[Check] = [_python_check(version_info)]
+    checks: list[Check] = [
+        _macos_package_python_check(version_info, lookup)
+        if system == "Darwin"
+        else _python_check(version_info)
+    ]
     checks.append(
         Check(
             "operating-system",

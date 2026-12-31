@@ -273,7 +273,7 @@ A product target should not need build tooling merely because the source reposit
 
 ### Control Station runtime
 
-Current source facts require Python >= 3.11 for Manager and Node.js >= 22.13 for the existing Control Console server runtime. `npm`, Git, and GNU `timeout` are build/development tools and are not accepted as mandatory product deployment mechanics.
+Current source facts require Python >= 3.11 for Manager and Node.js >= 22.13 for the existing Control Console server runtime. A prebuilt package is narrower, because its wheels fit one Python minor version: the macOS package needs an installed Python 3.12, and the Windows package bundles Python 3.12.10. `npm`, Git, and GNU `timeout` are build/development tools and are not accepted as mandatory product deployment mechanics.
 
 The current Web build helper uses GNU `timeout`. That dependency is another reason Control Stations should consume prebuilt validated Console artifacts rather than compile the Web application during installation. Windows should not need a Unix compatibility layer merely to install Plasma.
 
@@ -367,7 +367,7 @@ The same `control-station` role auto-detects the host OS and architecture.
 Common checks include:
 
 - supported Control Station OS/architecture target;
-- Python >= 3.11;
+- Python >= 3.11; on macOS exactly 3.12, as the running Python or as `python3.12` on `PATH`;
 - Node.js >= 22.13 for the current Console server runtime;
 - explicit non-requirement of npm, Git, and GNU `timeout` as target deployment mechanics.
 

@@ -4,6 +4,8 @@ import importlib.util
 import sys
 from pathlib import Path
 
+import pytest
+
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = REPO_ROOT / "scripts" / "product-deploy.py"
@@ -41,7 +43,7 @@ def test_control_station_contract_supports_macos_launchd(tmp_path: Path) -> None
     report = product_deploy.audit_control_station(
         system="Darwin",
         architecture="arm64",
-        version_info=(3, 11, 15),
+        version_info=(3, 12, 13),
         home=tmp_path,
         environment={},
         lookup=lookup_from(
@@ -67,6 +69,30 @@ def test_control_station_contract_supports_macos_launchd(tmp_path: Path) -> None
     assert statuses["npm"] == "info"
     assert statuses["git"] == "info"
     assert statuses["timeout"] == "info"
+
+
+@pytest.mark.parametrize("version, python312, status", [
+    ((3, 12, 0), None, "pass"),
+    ((3, 14, 7), "/opt/homebrew/bin/python3.12", "pass"),
+    ((3, 14, 7), None, "fail"),
+    ((3, 11, 15), None, "fail"),
+])
+def test_macos_audit_needs_the_python_of_the_package(tmp_path: Path, version, python312, status) -> None:
+    (tmp_path / "Library").mkdir()
+    report = product_deploy.audit_control_station(
+        system="Darwin",
+        architecture="arm64",
+        version_info=version,
+        home=tmp_path,
+        environment={},
+        lookup=lookup_from(
+            {"launchctl": "/bin/launchctl", "node": "/usr/local/bin/node", "python3.12": python312}
+        ),
+        version_reader=fake_version_reader,
+        systemd_runtime=tmp_path / "unused-systemd",
+    )
+    assert {check.name: check.status for check in report.checks}["python"] == status
+    assert report.ready is (status == "pass")
 
 
 def test_control_station_contract_supports_linux_systemd(tmp_path: Path) -> None:

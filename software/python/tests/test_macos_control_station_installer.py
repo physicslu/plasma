@@ -39,7 +39,8 @@ def _minimal_runtime(root: Path) -> Path:
     (runtime / "manager").mkdir()
     (runtime / "console" / "server.js").write_text("console.log('ok')\n", encoding="utf-8")
     (runtime / "manager" / "manager.pyz").write_bytes(b"placeholder")
-    (runtime / "control-station-runtime.json").write_text("{}\n", encoding="utf-8")
+    (runtime / "control-station-runtime.json").write_text(
+        json.dumps({"processes": {"manager": {"target": {"python_abi": "cpython-312"}}}}), encoding="utf-8")
     return runtime
 
 
@@ -128,7 +129,7 @@ def test_stage_payload_separates_immutable_runtime_from_user_state(tmp_path: Pat
         f"/Library/Application Support/Plasma/releases/{release_id}/runtime"
     )
     assert manifest["service_manager"] == "launchd-launchagent"
-    assert manifest["external_prerequisites"] == {"node": ">=22.13", "python": ">=3.11"}
+    assert manifest["external_prerequisites"] == {"node": ">=22.13", "python": "==3.12.*"}
     assert manifest["console"] == {"host": "127.0.0.1", "port": 18000}
     assert manifest["manager"] == {"host": "127.0.0.1", "port": 18180}
     assert manifest["architecture"] == "arm64"
@@ -136,6 +137,49 @@ def test_stage_payload_separates_immutable_runtime_from_user_state(tmp_path: Pat
     assert manifest["signed"] is False
     assert manifest["notarized"] is False
     assert not (stage / "Users").exists()
+
+
+@pytest.mark.parametrize("abi, requirement", [("cpython-312", "==3.12.*"), ("cpython-314", "==3.14.*"),
+                                              ("cp312", None), (None, None)])
+def test_manifest_python_follows_the_packaged_wheels(tmp_path: Path, abi, requirement) -> None:
+    target = {} if abi is None else {"python_abi": abi}
+    (tmp_path / "control-station-runtime.json").write_text(
+        json.dumps({"processes": {"manager": {"target": target}}}), encoding="utf-8")
+    if requirement is None:
+        with pytest.raises(pkg.MacOSInstallerError, match="Python ABI"):
+            pkg._python_requirement(tmp_path)
+    else:
+        assert pkg._python_requirement(tmp_path) == requirement
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell")
+@pytest.mark.parametrize("installed, selected", [
+    ({"opt/homebrew/bin/python3": "3.12.13"}, "opt/homebrew/bin/python3"),
+    ({"opt/homebrew/bin/python3": "3.14.7", "opt/homebrew/bin/python3.12": "3.12.13"}, "opt/homebrew/bin/python3.12"),
+    ({"usr/bin/python3": "3.9.6", "usr/local/bin/python3.12": "3.12.13"}, "usr/local/bin/python3.12"),
+    ({"usr/local/bin/python3": "3.12.10", "opt/homebrew/bin/python3.12": "3.12.13"}, "usr/local/bin/python3"),
+    ({"opt/homebrew/bin/python3": "3.14.7"}, None),
+    ({"opt/homebrew/bin/python3": "3.11.9"}, None),
+    ({}, None),
+])
+def test_postinstall_selects_only_the_python_of_the_wheels(tmp_path: Path, installed, selected) -> None:
+    import re
+    import subprocess
+    source = (REPO_ROOT / "controller/packaging/macos/postinstall.sh").read_text(encoding="utf-8")
+    functions = "\n".join(re.findall(r"^(?:version_ge|resolve_python)\(\) \{\n.*?^\}\n", source, re.M | re.S))
+    functions = re.sub(r"^(\s+)(/\S+/python3)", rf"\1{tmp_path}\2", functions, flags=re.M)
+    for relative, version in installed.items():
+        python = tmp_path / relative
+        python.parent.mkdir(parents=True, exist_ok=True)
+        # Answers the version question; its ABI probe passes for 3.12 only.
+        python.write_text(f'#!/bin/sh\n[ "$1" = -c ] && {{ echo {version}; exit 0; }}\n'
+                          f'case {version} in 3.12.*) exit 0 ;; esac\nexit 1\n', encoding="utf-8")
+        python.chmod(0o755)
+    result = subprocess.run(
+        ["sh", "-c", f'set -eu\nRELEASE_ROOT="{tmp_path}/release"\n{functions}\nresolve_python "{tmp_path}/home"'],
+        text=True, capture_output=True, timeout=60)
+    assert result.stdout.strip() == ("" if selected is None else str(tmp_path / selected)), result.stderr
+    assert (result.returncode == 0) is (selected is not None)
 
 
 def test_installer_input_must_pass_common_release_verification(tmp_path: Path) -> None:

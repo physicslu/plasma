@@ -56,7 +56,9 @@ resolve_python() {
     /opt/homebrew/bin/python3 \
     /usr/local/bin/python3 \
     /usr/bin/python3 \
-    "$home"/.pyenv/versions/*/bin/python3
+    "$home"/.pyenv/versions/*/bin/python3 \
+    /opt/homebrew/bin/python3.12 \
+    /usr/local/bin/python3.12
   do
     [ -x "$candidate" ] || continue
     version="$("$candidate" -c 'import sys; print(".".join(str(v) for v in sys.version_info[:3]))' 2>/dev/null || true)"
@@ -101,7 +103,7 @@ INSTALL_HOME="$(user_home "$INSTALL_USER")"
 [ -n "$INSTALL_HOME" ] && [ -d "$INSTALL_HOME" ] || fail "cannot determine home for $INSTALL_USER"
 
 PYTHON_PATH="$(resolve_python "$INSTALL_HOME" || true)"
-[ -n "$PYTHON_PATH" ] || fail "Python 3.12 with offline ensurepip not found as python3 in stable Homebrew/system/pyenv locations"
+[ -n "$PYTHON_PATH" ] || fail "Python 3.12 with offline ensurepip not found as python3 or python3.12 in stable Homebrew/system/pyenv locations"
 NODE_PATH="$(resolve_node "$INSTALL_HOME" || true)"
 [ -n "$NODE_PATH" ] || fail "Node.js >= 22.13 not found in stable Homebrew/system/nvm locations"
 
