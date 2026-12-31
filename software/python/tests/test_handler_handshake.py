@@ -1033,3 +1033,35 @@ def test_an_ended_session_is_no_permission(shop, final, state):
         except ProgrammingError:
             pass
         assert record(shop) == held and len(jobs(shop)) == 1
+
+
+@pytest.mark.parametrize("context, reason", [
+    ({"receipt_storage_timeout": True}, "PPU_STORAGE_NOT_ANSWERING"),
+    ({"operation_state": "DEPLOYMENT"}, "PPU_BUSY_NOT_STARTED")])
+def test_an_ic_the_ppu_did_not_start_is_no_fail_and_its_site_is_held(
+        tmp_path, context, reason):
+    """#1918: after one PASS the PPU is busy. The refused Job has no proof of
+    SAFE_OFF, so the Site waits for a person and gets no further Job."""
+    shop = Shop(tmp_path, sites=(1,))
+    shop.order(5)
+    line, gateway = Line(shop, supply=3), shop.gateways["z2"]
+    step = shop.turn
+
+    def turn():
+        if line.made("PASS") == 1:
+            gateway.reject_error = {"error_code": "E4010", "error_type": "PPU_BUSY",
+                                    "message": "busy", "recoverable": True, "context": context}
+            gateway.reject_sites.add(1)
+        step()
+
+    shop.turn = turn
+    batch = shop.session()
+    unit, held, counts = batch["units"][0], shop.site(), shop.view()["counts"]
+    assert [result for _, result, _ in line.bins] == ["PASS"]
+    assert (held["state"], unit["reason"]) == ("HELD", "SITE_HELD")
+    assert unit["attempts"][-1]["reason"] == reason
+    assert "NOTHING_SUBMITTED" not in str(batch["reason"])
+    assert (counts["pass"], counts["fail"], counts["blocked"]) == (1, 0, 1)
+    assert len(intents(shop)) == 2 and len(gateway.posts) == 1  # not sent again
+    assert refusal(shop.send, UNLOADED, held) == (409, "handler_unload_not_permitted")
+    assert shop.clear(held)["ok"]
