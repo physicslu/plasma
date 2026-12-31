@@ -85,7 +85,8 @@ export function NavigationFeedback() {
 
   return (
     <div className={shown ? "navigationFeedback shown" : "navigationFeedback"}>
-      <span role="status" aria-live="polite">
+      {/* No role: it is on every page, where a page's own status is asked for by role. */}
+      <span aria-live="polite">
         {shown && t(stage === "waiting" ? "nav.stillWaiting" : "nav.opening")}
       </span>
       {shown && stage === "waiting" && !locked && (

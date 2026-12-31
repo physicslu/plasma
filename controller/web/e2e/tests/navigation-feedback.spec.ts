@@ -58,12 +58,12 @@ for (const [language, opening, waiting, reload] of [
     await page.clock.runFor(100);
     await expect(feedback(page)).toHaveText("");
     await page.clock.runFor(100);
-    await expect(feedback(page).getByRole("status")).toHaveText(opening);
+    await expect(feedback(page).locator('[aria-live="polite"]')).toHaveText(opening);
     await expect(feedback(page).getByRole("button")).toHaveCount(0);
     await page.clock.runFor(9_000);
-    await expect(feedback(page).getByRole("status")).toHaveText(opening);
+    await expect(feedback(page).locator('[aria-live="polite"]')).toHaveText(opening);
     await page.clock.runFor(1_000);
-    await expect(feedback(page).getByRole("status")).toHaveText(waiting);
+    await expect(feedback(page).locator('[aria-live="polite"]')).toHaveText(waiting);
     await expect(feedback(page).getByRole("button", { name: reload, exact: true })).toBeVisible();
     await page.clock.runFor(60_000);
     expect(documents.held.length, "no automatic retry").toBe(asked);
