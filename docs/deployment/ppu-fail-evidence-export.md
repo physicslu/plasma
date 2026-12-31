@@ -40,5 +40,5 @@ or `Storage Full`, or before a PPU is taken out of service. The rules are in
 | `INTERRUPTED`, exit 75 | Production needed the PPU. Run the same command again later |
 | `PPU_BUSY` | A Job, a Batch or a deployment runs, or the Runtime is down. Nothing was removed |
 | `MANIFEST_DIFFERS`, `FILE_CHANGED` | The files are not the exported ones. Export and check again |
-| `REMOVAL_RECORD_DAMAGED` | The record of an earlier call with this hash and name is damaged. Nothing was removed. Keep that file and report it |
+| `REMOVAL_RECORD_DAMAGED` | A record of an earlier call with this hash, by any operator, is damaged or does not name exactly the Jobs of the manifest with one FAIL ACK each. This call removed nothing. Keep that file and report it |
 | `NOT_FAIL`, `ACK_IS_PASS`, `OLDER_RECORD`, `NOT_ACKNOWLEDGED`, `DAMAGED`, `INCOMPLETE` | This record is export only. `ACK_IS_PASS`: a failed attempt of a Job that ended as PASS. A FAIL acknowledged before this release is `NOT_ACKNOWLEDGED`. If one Job has such a record, none of the chosen ones is removed |

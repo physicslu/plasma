@@ -378,10 +378,97 @@ def test_a_damaged_record_of_the_same_name_stops_everything_while_all_files_are_
         with pytest.raises(tool.Refused, match="REMOVAL_RECORD_DAMAGED"):
             unit.remove("job-1", digest=digest)
     assert unit.files() == before and path.read_bytes() == found
-    # Another operator gets a valid record of their own; the damaged one stays.
-    assert unit.remove("job-1", digest=digest, operator="second")["result"] == "REMOVED"
-    assert path.read_bytes() == found
-    assert tool._valid_record(journal(unit, digest, "second"), digest)
+    # Another operator does not get past it either.
+    with pytest.raises(tool.Refused, match="REMOVAL_RECORD_DAMAGED"):
+        unit.remove("job-1", digest=digest, operator="second")
+    assert unit.files() == before and unit.recorded() == [path]
+
+
+def without(data, key):
+    return {name: value for name, value in data.items() if name != key}
+
+
+def with_job(data, **change):
+    return {**data, "jobs": [{**data["jobs"][0], **change}, *data["jobs"][1:]]}
+
+
+SPOILED = {
+    "the-reviewed-case": lambda d: {**d, "time_unix_s": -1, "jobs": [{}]},
+    "time-zero": lambda d: {**d, "time_unix_s": 0},
+    "time-negative": lambda d: {**d, "time_unix_s": -1},
+    "time-bool": lambda d: {**d, "time_unix_s": True},
+    "time-float": lambda d: {**d, "time_unix_s": 1.5},
+    "time-text": lambda d: {**d, "time_unix_s": "1"},
+    "extra-field": lambda d: {**d, "more": 1},
+    "jobs-null": lambda d: {**d, "jobs": None},
+    "jobs-dict": lambda d: {**d, "jobs": {}},
+    "job-empty": lambda d: {**d, "jobs": [{}, d["jobs"][1]]},
+    "job-text": lambda d: {**d, "jobs": ["job-1", d["jobs"][1]]},
+    "job-missing": lambda d: {**d, "jobs": d["jobs"][:1]},
+    "job-added": lambda d: {**d, "jobs": [*d["jobs"], {**d["jobs"][0], "job_id": "job-3"}]},
+    "job-twice": lambda d: {**d, "jobs": [*d["jobs"], d["jobs"][0]]},
+    "job-twice-one-missing": lambda d: {**d, "jobs": [d["jobs"][0]] * 2},
+    "job-id-other": lambda d: with_job(d, job_id="job-9"),
+    "job-id-malformed": lambda d: with_job(d, job_id="../job-1"),
+    "job-id-number": lambda d: with_job(d, job_id=1),
+    "site-other": lambda d: with_job(d, site=3),
+    "site-zero": lambda d: with_job(d, site=0),
+    "site-text": lambda d: with_job(d, site="2"),
+    "site-float": lambda d: with_job(d, site=2.0),
+    "ack-time-zero": lambda d: with_job(d, ack_unix_ns=0),
+    "ack-time-negative": lambda d: with_job(d, ack_unix_ns=-5),
+    "ack-time-bool": lambda d: with_job(d, ack_unix_ns=True),
+    "ack-time-float": lambda d: with_job(d, ack_unix_ns=1e18),
+    "ack-time-null": lambda d: with_job(d, ack_unix_ns=None),
+    "ack-hash-short": lambda d: with_job(d, ack_evidence_sha256=SHA[1:]),
+    "ack-hash-long": lambda d: with_job(d, ack_evidence_sha256=SHA + "b"),
+    "ack-hash-newline": lambda d: with_job(d, ack_evidence_sha256=SHA + "\n"),
+    "ack-hash-upper": lambda d: with_job(d, ack_evidence_sha256=SHA.upper()),
+    "ack-hash-null": lambda d: with_job(d, ack_evidence_sha256=None),
+    "job-extra-field": lambda d: with_job(d, more=1),
+    **{f"no-{key}": lambda d, key=key: {**d, "jobs": [without(d["jobs"][0], key), *d["jobs"][1:]]}
+       for key in ("site", "job_id", "ack_unix_ns", "ack_evidence_sha256")},
+    "duplicate-key": lambda d: json.dumps(d).replace('"time_unix_s":', '"time_unix_s": 1, "time_unix_s":'),
+}
+
+
+@pytest.mark.parametrize("resume", [False, True], ids=["all-files", "resume"])
+@pytest.mark.parametrize("spoil", SPOILED.values(), ids=SPOILED)
+def test_a_record_that_does_not_prove_exactly_its_jobs_stops_every_operator(tmp_path, spoil, resume):
+    unit = Ppu(tmp_path)
+    unit.fail("job-1", "job-2")
+    digest, _copy = unit.export("job-1", "job-2")
+    asked = []
+
+    @contextlib.contextmanager
+    def gate():                                                # idle for the record, then for 0 or 1 file
+        yield lambda: asked.append(1) or len(asked) <= resume
+    assert unit.remove("job-1", "job-2", digest=digest, gate=gate)["removed_files"] == resume
+    path = journal(unit, digest)
+    good, before = path.read_bytes(), unit.files()
+    bad = spoil(json.loads(good))
+    path.write_text(bad if isinstance(bad, str) else json.dumps(bad))
+    found = path.read_bytes()
+    for operator in ("gordon", "second"):
+        with pytest.raises(tool.Refused, match="REMOVAL_RECORD_DAMAGED"):
+            unit.remove("job-1", "job-2", digest=digest, operator=operator)
+    assert unit.files() == before and path.read_bytes() == found and unit.recorded() == [path]
+    path.write_bytes(good)                                     # only the damage was in the way
+    assert unit.remove("job-1", "job-2", digest=digest)["result"] == "REMOVED"
+    assert unit.files() == {}
+
+
+@pytest.mark.parametrize("text", [
+    "", "x\n", f"{SHA}  openocd-evidence/site2-job-1-r1.json\n",
+    f"{SHA}  other/site2-job-1-r1.json\n{SHA}  other/site2-job-1-r1.stdout\n",
+    f"{SHA}  openocd-evidence/site2-old.json\n{SHA}  openocd-evidence/site2-old.stdout\n",
+    f"{SHA[1:]}  openocd-evidence/site2-job-1-r1.json\n{SHA}  openocd-evidence/site2-job-1-r1.stdout\n",
+    f"{SHA}  openocd-evidence/site2-job-1-r1.json\n" * 2 + f"{SHA}  openocd-evidence/site2-job-1-r1.stdout\n",
+    f"{SHA}  openocd-evidence/site2-job-1-r1.json\n{SHA}  openocd-evidence/site2-job-1-r1.stdout",
+], ids=["empty", "torn", "half-record", "foreign-folder", "older-name", "hash", "line-twice", "no-last-newline"])
+def test_a_manifest_that_is_not_one_of_this_tool_names_no_jobs(text):
+    with pytest.raises(ValueError):
+        tool._manifest_jobs(text.encode())
 
 
 def test_a_link_in_place_of_the_record_is_refused(tmp_path):
@@ -474,6 +561,9 @@ def test_a_damaged_record_of_a_removal_confirms_nothing(tmp_path):
         {"schema": tool.REMOVAL_SCHEMA, "manifest": "something else"}))
     [raw] = unit.root.glob("*.stdout")
     raw.unlink()
+    with pytest.raises(tool.Refused, match="REMOVAL_RECORD_DAMAGED"):
+        unit.remove("job-1", digest=digest)
+    (folder / f"{digest}-x.json").unlink()
     with pytest.raises(tool.Refused, match="INCOMPLETE"):
         unit.remove("job-1", digest=digest)
 

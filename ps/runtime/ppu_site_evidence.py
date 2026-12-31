@@ -62,6 +62,8 @@ FAIL_FILE = "fail.acks"
 #: At the end of a line: a power cut may have left a torn one before it.
 _ACK_LINE = re.compile(rb"(PASS|FAIL) ([1-9][0-9]{0,2}) ([A-Za-z0-9][A-Za-z0-9._-]{0,127})"
                        rb" ([0-9a-f]{64}) ([0-9]{1,20})\n\Z")
+_SHA256 = re.compile(r"[0-9a-f]{64}")
+_OPERATOR = re.compile(r"[A-Za-z0-9_.@-]{1,64}")
 
 #: (Site, Job) -> outcome -> time and evidence hash of its last ACK.
 Acks = Mapping[tuple[int, str], Mapping[str, tuple[int, str]]]
@@ -230,15 +232,47 @@ def _idle(gate: Callable[[], Any], wait_s: float) -> Iterator[Callable[[], bool]
         time.sleep(0.25)
 
 
+def _manifest_jobs(manifest: bytes) -> list[tuple[int, str]]:
+    """The Jobs of a manifest of complete records, each once; else ValueError."""
+    hashes: dict[str, str] = {}
+    for line in manifest.decode("ascii").splitlines():
+        digest, _, path = line.partition("  ")
+        hashes[path] = digest
+    names = {path.rpartition(".")[0] for path in hashes}
+    jobs = {_job(name) for name in names}
+    if (not names or None in jobs or _manifest(hashes) != manifest
+            or not all(map(_SHA256.fullmatch, hashes.values()))
+            or any(name.partition("/")[0] not in STORES for name in names)
+            or set(hashes) != {f"{name}.{kind}" for name in names for kind in ("json", "stdout")}):
+        raise ValueError("MANIFEST_DAMAGED")
+    return sorted(job for job in jobs if job is not None)
+
+
+def _once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    if len(dict(pairs)) != len(pairs):
+        raise ValueError("DUPLICATE_KEY")
+    return dict(pairs)
+
+
 def _valid_record(path: Path, digest: str) -> dict[str, Any] | None:
-    """The record of a confirmed removal; None: this file proves none."""
+    """The record of a confirmed removal; None: this file proves none.
+
+    It must name the operator, the time and, for exactly the Jobs of its
+    manifest, one FAIL ACK each: nothing missing, added, repeated or malformed."""
     try:
-        data = json.loads(_read(path))
-        manifest = data["manifest"].encode("ascii")
-        if (data["schema"] == REMOVAL_SCHEMA and data["manifest_sha256"] == digest
+        data = json.loads(_read(path), object_pairs_hook=_once)
+        manifest, jobs = data["manifest"].encode("ascii"), data["jobs"]
+        if (set(data) == {"schema", "operator", "time_unix_s", "manifest_sha256", "manifest", "jobs"}
+                and data["schema"] == REMOVAL_SCHEMA and data["manifest_sha256"] == digest
                 and hashlib.sha256(manifest).hexdigest() == digest
-                and path.name == f"{digest}-{data['operator']}.json"
-                and type(data["time_unix_s"]) is int and type(data["jobs"]) is list and data["jobs"]):
+                and _OPERATOR.fullmatch(data["operator"]) and path.name == f"{digest}-{data['operator']}.json"
+                and type(data["time_unix_s"]) is int and data["time_unix_s"] > 0
+                and type(jobs) is list
+                and all(set(job) == {"site", "job_id", "ack_unix_ns", "ack_evidence_sha256"}
+                        and type(job["site"]) is int and type(job["job_id"]) is str
+                        and type(job["ack_unix_ns"]) is int and job["ack_unix_ns"] > 0
+                        and _SHA256.fullmatch(job["ack_evidence_sha256"]) for job in jobs)
+                and sorted((job["site"], job["job_id"]) for job in jobs) == _manifest_jobs(manifest)):
             return data
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         pass
@@ -279,9 +313,9 @@ def _identity(path: Path) -> tuple[int, ...]:
 
 def remove(state: Path, acks: Path, choices: Iterable[str], *, manifest_sha256: str, operator: str,
            gate: Callable[[], Any], wait_s: float = GATE_WAIT_S) -> dict[str, Any]:
-    if not re.fullmatch(r"[A-Za-z0-9_.@-]{1,64}", operator or ""):
+    if not _OPERATOR.fullmatch(operator or ""):
         raise Refused("OPERATOR_NAME_REQUIRED")
-    if not re.fullmatch(r"[0-9a-f]{64}", manifest_sha256 or ""):
+    if not _SHA256.fullmatch(manifest_sha256 or ""):
         raise Refused("MANIFEST_SHA256_REQUIRED")
     folder = state / "evidence-removals"
     folder.mkdir(mode=0o700, exist_ok=True)
@@ -301,10 +335,13 @@ def _remove(state: Path, acks: Path, choices: Iterable[str], digest: str, operat
     chosen, absent = choose(records(state), choices)
     told = acknowledged(acks, {job for job in map(_job, chosen) if job is not None})
     path = folder / f"{digest}-{operator}.json"
-    if os.path.lexists(path) and _valid_record(path, digest) is None:
-        raise Refused(f"REMOVAL_RECORD_DAMAGED:{path.name}")  # kept as it is, for a person
-    earlier = next(filter(None, (_valid_record(item, digest) for item in
-                                 sorted(folder.glob(f"{digest}-*.json")))), None)
+    earlier = None
+    for name in sorted(os.listdir(folder)):  # of every operator
+        if name.startswith(f"{digest}-") and name.endswith(".json"):
+            record = _valid_record(folder / name, digest)
+            if record is None:
+                raise Refused(f"REMOVAL_RECORD_DAMAGED:{name}")  # kept as it is, for a person
+            earlier = earlier or record
     before = None if earlier is None else earlier["manifest"].encode("ascii")
     hashes: dict[str, str] = {}
     known: dict[str, tuple[int, ...]] = {}
