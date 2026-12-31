@@ -1,0 +1,25 @@
+name: Keep files for a later job of this run
+description: >-
+  Hands files to a later job without a CI artifact. The repository is public, so
+  an artifact is a download for everybody (#2098). The CI cache has no download.
+inputs:
+  name: {description: "Name of the file set, unique in the run", required: true}
+  path: {description: "Directory whose files are kept", required: true}
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env: {NAME: "${{ inputs.name }}", SOURCE: "${{ inputs.path }}"}
+      run: |
+        set -euo pipefail
+        [[ "$NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]]
+        test -n "$(ls -A "$SOURCE")"
+        # Inside the workspace: the cache stores paths relative to it.
+        mkdir -p .run-files && test ! -e ".run-files/$NAME" && cp -R "$SOURCE" ".run-files/$NAME"
+    - uses: actions/cache/save@v4
+      with:
+        path: .run-files/${{ inputs.name }}
+        key: run-files-v1-${{ github.run_id }}-${{ inputs.name }}-${{ github.run_attempt }}
+    - shell: bash
+      env: {NAME: "${{ inputs.name }}"}
+      run: rm -rf ".run-files/$NAME" && { rmdir .run-files 2>/dev/null || true; }

@@ -378,7 +378,7 @@ def test_z2_release_kit_carries_the_pinned_unified_armv7_engine() -> None:
     source = (ROOT / ".github/workflows/z2-ps-release.yml").read_text(encoding="utf-8")
     assert "plasma-openocd-engine:" in source and "openocd-runtime:\n" not in source
     assert "build-openocd-runtime.sh" not in source
-    assert "plasma-openocd-*-linux-armv7l-" in source
+    assert "name: plasma-openocd-engine-linux-armv7l\n" in source
     assert 'python "$root/scripts/openocd-runtime.py" verify' in source
     assert "release/plasma-openocd-engine-artifacts.json" in source
 

@@ -234,6 +234,8 @@ def validate_p1_path_filter_contracts() -> None:
                 if line.strip().startswith('- "')}
     assert pr_paths == {
         ".github/workflows/control-station-runtime.yml",
+        ".github/actions/**",
+        "tools/ci/seal-packages.sh",
         "tools/ci/component-artifact-cache.py",
         "tools/qualification/control-station-runtime-acceptance.py",
         "tools/qualification/control-station-runtime-smoke.py",

@@ -1,0 +1,21 @@
+name: Upload install packages for PLASMA only
+description: >-
+  Writes the SHA-256 of every package to the summary. Uploads the packages only
+  encrypted for the certificate in the repository; without it nothing is uploaded.
+inputs:
+  name: {description: "Artifact name", required: true}
+  path: {description: "Directory with the packages", required: true}
+runs:
+  using: composite
+  steps:
+    - id: seal
+      shell: bash
+      env: {SOURCE: "${{ inputs.path }}", SEALED: "${{ runner.temp }}/sealed-upload"}
+      run: bash tools/ci/seal-packages.sh seal "$SOURCE" "$SEALED" release/package-recipient.pem
+    - if: steps.seal.outputs.sealed == 'true'
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.name }}-sealed
+        path: ${{ runner.temp }}/sealed-upload/
+        if-no-files-found: error
+        retention-days: 14

@@ -190,11 +190,7 @@ jobs:
           python tools/qualification/macos-control-station-installer-acceptance.py --pkg "$candidate" \
             --previous-pkg "$previous" --failure-pkg "$failure" --candidate-sha "$(git rev-parse HEAD)"
       - name: Upload unsigned macOS installer pilot
-        uses: actions/upload-artifact@v4
+        uses: ./.github/actions/sealed-upload
         with:
           name: plasma-control-station-macos-installer-${{ steps.identity.outputs.value }}
-          path: |
-            ${{ runner.temp }}/plasma-macos-installer/*.pkg
-            ${{ runner.temp }}/plasma-macos-installer/*.sha256
-          if-no-files-found: error
-          retention-days: 14
+          path: ${{ runner.temp }}/plasma-macos-installer

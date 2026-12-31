@@ -12,6 +12,8 @@ on:
       - main
     paths:
       - ".github/workflows/z2-ps-release.yml"
+      - ".github/actions/**"
+      - "tools/ci/seal-packages.sh"
       - "scripts/plasmactl"
       - "utilities/plasmactl/src/**"
       - "utilities/plasmactl/backends/plasmactl-z2-ps"
@@ -187,6 +189,8 @@ on:
   pull_request:
     paths:
       - ".github/workflows/z2-ps-release.yml"
+      - ".github/actions/**"
+      - "tools/ci/seal-packages.sh"
       - "scripts/plasmactl"
       - "utilities/plasmactl/src/**"
       - "utilities/plasmactl/backends/plasmactl-z2-ps"
@@ -656,16 +660,18 @@ jobs:
           path: ${{ runner.temp }}/z2-python-artifact
           key: z2-python-artifact-v1-armv7l-${{ env.Z2_PYTHON_ARTIFACT_SHA256 }}
 
-      - name: Upload qualified Plasma Python runtime candidate
-        uses: actions/upload-artifact@v4
+      - name: Keep the qualified Plasma Python runtime candidate for the kit job
+        uses: ./.github/actions/run-files-save
         with:
           name: plasma-z2-python-${{ env.Z2_PYTHON_VERSION }}-linux-armv7l-${{ github.sha }}
-          path: |
-            ${{ runner.temp }}/z2-python-artifact/plasma-python-${{ env.Z2_PYTHON_VERSION }}-linux-armv7l.tar.gz
-            ${{ runner.temp }}/z2-python-artifact/plasma-python-${{ env.Z2_PYTHON_VERSION }}-linux-armv7l.tar.gz.sha256
-          if-no-files-found: error
-          retention-days: 14
+          path: ${{ runner.temp }}/z2-python-artifact
 
+      - name: Upload an unpinned candidate for its review, encrypted for PLASMA
+        if: steps.pin.outputs.pin_matches != 'true'
+        uses: ./.github/actions/sealed-upload
+        with:
+          name: plasma-z2-python-candidate-${{ github.sha }}
+          path: ${{ runner.temp }}/z2-python-artifact
       - name: Enforce the pinned build identity
         run: python -m pytest -q software/python/tests/test_z2_ps_release_cache_contract.py::test_formal_artifact_is_pinned_by_bytes_and_build_identity
 
@@ -720,20 +726,19 @@ jobs:
           software/python/tests/test_unified_engine_deployment_transaction.py
 
       - name: Download qualified Plasma Python runtime candidate
-        uses: actions/download-artifact@v4
+        uses: ./.github/actions/run-files-restore
         with:
           name: plasma-z2-python-${{ env.Z2_PYTHON_VERSION }}-linux-armv7l-${{ github.sha }}
           path: ${{ runner.temp }}/z2-python-artifact
 
       - name: Download the Kit-pinned Unified ARMv7 OpenOCD engine
-        uses: actions/download-artifact@v4
+        uses: ./.github/actions/run-files-restore
         with:
-          pattern: plasma-openocd-*-linux-armv7l-${{ github.sha }}
+          name: plasma-openocd-engine-linux-armv7l
           path: ${{ runner.temp }}/openocd-artifact
-          merge-multiple: true
 
       - name: Download the same-run qualified PPU release
-        uses: actions/download-artifact@v4
+        uses: ./.github/actions/run-files-restore
         with:
           name: ${{ needs.ppu-release.outputs.artifact_name }}
           path: ${{ runner.temp }}/z2-qualified-ppu
@@ -749,7 +754,6 @@ jobs:
           PRODUCER_RUN: ${{ needs.ppu-release.outputs.producer_run_id }}
           PRODUCER_REPOSITORY: ${{ needs.ppu-release.outputs.repository }}
           PRODUCER_ATTEMPT: ${{ needs.ppu-release.outputs.producer_attempt }}
-          PRODUCER_ARTIFACT_ID: ${{ needs.ppu-release.outputs.artifact_id }}
           EXPECTED_DIGEST: ${{ needs.ppu-release.outputs.archive_sha256 }}
         run: |
           set -euo pipefail
@@ -758,7 +762,6 @@ jobs:
           test "$PRODUCER_PR_HEAD" = "$EXPECTED_PR_HEAD"
           test "$PRODUCER_RUN" = "$GITHUB_RUN_ID"
           test "$PRODUCER_REPOSITORY" = "$GITHUB_REPOSITORY"
-          [[ "$PRODUCER_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
           [[ "$PRODUCER_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
           [[ "$EXPECTED_DIGEST" =~ ^[0-9a-f]{64}$ ]]
           version="$(python -c 'import json; print(json.load(open("release/product.json"))["product_version"])')"
@@ -794,7 +797,7 @@ jobs:
           python "$installer" verify --release-artifact "$archive" --sidecar "$archive.sha256"
           echo "identity=$IDENTITY" >> "$GITHUB_OUTPUT"
           echo "archive=$archive" >> "$GITHUB_OUTPUT"
-          echo "PPU_CONSUMER_REUSE=1 artifact_id=$PRODUCER_ARTIFACT_ID sha256=$EXPECTED_DIGEST" >> "$GITHUB_STEP_SUMMARY"
+          echo "PPU_CONSUMER_REUSE=1 producer_run=$PRODUCER_RUN sha256=$EXPECTED_DIGEST" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Set up ARMv7 emulation for the installation check
         uses: docker/setup-qemu-action@v4
@@ -892,15 +895,19 @@ jobs:
             --volume "$PWD/software/python/tests/z2_kit_clean_install.py:/test/z2_kit_clean_install.py:ro" \
             plasma-z2-os-baseline python3 /test/z2_kit_clean_install.py "/input/$(basename "$KIT")"
 
-      - name: Upload complete Z2 PS release candidate kit
-        uses: actions/upload-artifact@v4
+      - name: Collect the complete Z2 PS release candidate kit
+        run: mkdir "$RUNNER_TEMP/kit-files" && cp "${{ steps.kit.outputs.kit }}" "${{ steps.kit.outputs.kit }}.sha256" "$RUNNER_TEMP/kit-files/"
+      - name: Keep the kit for the SWPC archive (main only)
+        if: github.ref == 'refs/heads/main'
+        uses: ./.github/actions/run-files-save
         with:
           name: plasma-z2-ps-kit-${{ steps.release.outputs.identity }}
-          path: |
-            ${{ steps.kit.outputs.kit }}
-            ${{ steps.kit.outputs.kit }}.sha256
-          if-no-files-found: error
-          retention-days: 14
+          path: ${{ runner.temp }}/kit-files
+      - name: Upload the kit, encrypted for PLASMA
+        uses: ./.github/actions/sealed-upload
+        with:
+          name: plasma-z2-ps-kit-${{ steps.release.outputs.identity }}
+          path: ${{ runner.temp }}/kit-files
 
   # DEP-A06 (#1613): a formal main release keeps a verified SWPC local copy of
   # the complete PS Kit (Python + Runtime + Unified OpenOCD), independent of
@@ -919,7 +926,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Download this run's complete Z2 PS kit
-        uses: actions/download-artifact@v4
+        uses: ./.github/actions/run-files-restore
         with:
           name: plasma-z2-ps-kit-${{ needs.z2-ps-kit.outputs.identity }}
           path: ${{ runner.temp }}/swpc-archive-input

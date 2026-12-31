@@ -257,21 +257,17 @@ jobs:
           echo "$mode" | tee "$RUNNER_TEMP/engine/build-mode.txt"
       - name: Preserve cold compile permissions for verified publication
         if: matrix.replica == 'a' && steps.artifact-cache.outputs.cache-hit != 'true' && steps.qualified-artifact.outputs.restored != 'true' && steps.compile-cache.outputs.cache-matched-key == ''
-        run: tar -cf "$RUNNER_TEMP/sealed-compile.tar" -C "$RUNNER_TEMP/compile" .
+        run: mkdir "$RUNNER_TEMP/sealed-compile" && tar -cf "$RUNNER_TEMP/sealed-compile/sealed-compile.tar" -C "$RUNNER_TEMP/compile" .
       - name: Transfer cold compile from replica a for verified cache publication
         if: matrix.replica == 'a' && steps.artifact-cache.outputs.cache-hit != 'true' && steps.qualified-artifact.outputs.restored != 'true' && steps.compile-cache.outputs.cache-matched-key == ''
-        uses: actions/upload-artifact@v4
+        uses: ./.github/actions/run-files-save
         with:
           name: plasma-openocd-sealed-compile-armv7l-a
-          path: ${{ runner.temp }}/sealed-compile.tar
-          if-no-files-found: error
-          retention-days: 1
-      - uses: actions/upload-artifact@v4
+          path: ${{ runner.temp }}/sealed-compile
+      - uses: ./.github/actions/run-files-save
         with:
           name: plasma-openocd-${{ matrix.architecture }}-${{ matrix.replica }}
-          path: ${{ runner.temp }}/engine/
-          if-no-files-found: error
-          retention-days: 30
+          path: ${{ runner.temp }}/engine
 
   compare:
     needs: [scope, build]
@@ -288,10 +284,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - uses: actions/download-artifact@v4
+      - uses: ./.github/actions/run-files-restore
         with:
-          pattern: plasma-openocd-${{ matrix.architecture }}-*
-          path: ${{ runner.temp }}/repro
+          name: plasma-openocd-${{ matrix.architecture }}-a
+          path: ${{ runner.temp }}/repro/plasma-openocd-${{ matrix.architecture }}-a
+      - if: needs.scope.outputs.force_repro == 'true'
+        uses: ./.github/actions/run-files-restore
+        with:
+          name: plasma-openocd-${{ matrix.architecture }}-b
+          path: ${{ runner.temp }}/repro/plasma-openocd-${{ matrix.architecture }}-b
       - name: Compile identity
         id: key
         env:
@@ -349,7 +350,7 @@ jobs:
           echo "engine_id=${engine_id#plasma-openocd-}" >> "$GITHUB_OUTPUT"
       - name: Retrieve pin-verified cold compile
         if: steps.compare.outputs.cold == 'true'
-        uses: actions/download-artifact@v4
+        uses: ./.github/actions/run-files-restore
         with:
           name: plasma-openocd-sealed-compile-armv7l-a
           path: ${{ runner.temp }}/compile-transfer
@@ -380,15 +381,11 @@ jobs:
           path: ${{ runner.temp }}/engine
           key: plasma-openocd-engine-artifact-v1-armv7l-${{ steps.compare.outputs.artifact_sha256 }}
 
-      - name: Upload the Kit-pinned Unified engine
-        uses: actions/upload-artifact@v4
+      - name: Keep the Kit-pinned Unified engine for the kit job
+        uses: ./.github/actions/run-files-save
         with:
-          name: plasma-openocd-${{ steps.compare.outputs.engine_id }}-linux-armv7l-${{ github.sha }}
-          path: |
-            ${{ runner.temp }}/engine/plasma-openocd-*-linux-armv7l.tar.gz
-            ${{ runner.temp }}/engine/plasma-openocd-*-linux-armv7l.tar.gz.sha256
-          if-no-files-found: error
-          retention-days: 14
+          name: plasma-openocd-engine-linux-armv7l
+          path: ${{ runner.temp }}/engine
 
   qualify:
     needs: [scope, build, compare]
@@ -410,7 +407,7 @@ jobs:
         with:
           image: ${{ env.BINFMT_IMAGE }}
           platforms: arm
-      - uses: actions/download-artifact@v4
+      - uses: ./.github/actions/run-files-restore
         with:
           name: plasma-openocd-${{ matrix.architecture }}-a
           path: ${{ runner.temp }}/unified

@@ -218,14 +218,10 @@ jobs:
           python tools/qualification/windows-control-station-installer-acceptance.py --msi $candidate.FullName `
             --previous-msi $previous.FullName --failure-msi $failure.FullName --candidate-sha "${{ github.sha }}"
       - name: Upload unsigned Windows installer pilot
-        uses: actions/upload-artifact@v4
+        uses: ./.github/actions/sealed-upload
         with:
           name: plasma-control-station-windows-installer-${{ steps.identity.outputs.value }}
-          path: |
-            ${{ runner.temp }}/plasma-windows-installer/*.msi
-            ${{ runner.temp }}/plasma-windows-installer/*.sha256
-          if-no-files-found: error
-          retention-days: 14
+          path: ${{ runner.temp }}/plasma-windows-installer
       - name: Remove disposable Controller outbound rules
         if: always()
         shell: pwsh

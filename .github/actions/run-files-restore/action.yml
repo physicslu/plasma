@@ -1,0 +1,22 @@
+name: Take files from an earlier job of this run
+description: Counterpart of run-files-save. A missing file set stops the job.
+inputs:
+  name: {description: "Name of the file set", required: true}
+  path: {description: "Directory to put the files in", required: true}
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache/restore@v4
+      with:
+        path: .run-files/${{ inputs.name }}
+        key: run-files-v1-${{ github.run_id }}-${{ inputs.name }}-${{ github.run_attempt }}
+        # After "re-run failed jobs" the producer has an earlier attempt number.
+        restore-keys: run-files-v1-${{ github.run_id }}-${{ inputs.name }}-
+        fail-on-cache-miss: true
+    - shell: bash
+      env: {NAME: "${{ inputs.name }}", TARGET: "${{ inputs.path }}"}
+      run: |
+        set -euo pipefail
+        mkdir -p "$TARGET"
+        cp -R ".run-files/$NAME/." "$TARGET/"
+        rm -rf ".run-files/$NAME" && { rmdir .run-files 2>/dev/null || true; }
