@@ -12,6 +12,9 @@ from plasma_manager import mock_fleet as module
 from plasma_manager.mock_fleet import MockFleet, MockFleetError, LaunchdMockProcess, SystemdMockProcess
 from plasma_manager.registry import PPURegistryStore
 from plasma_manager.server import PPUOperationGate
+# mock_ppu fixes its host from sys.platform when it is first imported. Import it
+# before a test here changes the platform, or that value stays for later tests.
+import plasma_server.mock_ppu  # noqa: F401
 
 OWN = {f"mock-ppu-{n:02d}": f"http://127.0.80.{n}:18080" for n in range(1, 9)}
 
