@@ -50,6 +50,11 @@ RUN = Path(os.environ.get("RUNTIME_DIRECTORY", "/run/plasma-site-worker"))
 #: boot Root admits no Site before the FPGA was loaded again (``_confirm_current``).
 STATE = Path("/run/plasma-z2-swd05")
 RUNTIME_CONTROL = Path("/run/plasma-server/control.sock")
+#: Written by the Runtime, one line per verified PASS ACK; only read here.
+EVIDENCE_ACKS = Path("/var/lib/plasma/evidence-acks")
+EVIDENCE_INTERVAL_S = 60.0
+EVIDENCE_NEXT_S = 0.02  # between two rounds: whoever needs the PPU gets it
+EVIDENCE_RETRY_S = 1.0  # work waits for an idle PPU, and the pause may be short
 PYTHON = Path(sys.executable)
 
 class NotReadyAdapter:
@@ -266,13 +271,37 @@ def build(run_dir: Path = RUN, state_dir: Path = STATE, *, adapter=None,
     return core, control, transport
 
 
+def maintain_evidence(core: worker.SiteWorkerCore, stop: threading.Event) -> None:
+    """Never ends the Worker: without a round everything is simply kept."""
+    delay, low = EVIDENCE_INTERVAL_S, False
+    while not stop.wait(delay):
+        delay = EVIDENCE_INTERVAL_S
+        try:
+            cleaned = core.maintain_evidence(
+                EVIDENCE_ACKS, partial(worker.runtime_idle_gate, RUNTIME_CONTROL))
+            if cleaned is not None:
+                delay = EVIDENCE_NEXT_S if cleaned else EVIDENCE_RETRY_S
+            # One disk, one folder for each program; a PPU may lack either.
+            stores = [adapter for adapter in getattr(core, "_adapters", (core.adapter,))
+                      if hasattr(adapter, "evidence_low") and adapter.evidence_dir.is_dir()]
+            if any(store.evidence_low() for store in stores) is not low and stores:
+                low = not low
+                kept = [store.evidence_storage() for store in stores]
+                free, files, size = kept[0][0], sum(k[1] for k in kept), sum(k[2] for k in kept)
+                print(f"SITE_WORKER_EVIDENCE_STORAGE_{'LOW' if low else 'RECOVERED'}:free={free}"
+                      f",kept_files={files},kept_bytes={size}", file=sys.stderr, flush=True)
+        except Exception as exc:
+            print(f"SITE_WORKER_EVIDENCE_RETENTION_FAILED:{type(exc).__name__}", file=sys.stderr)
+
+
 def main() -> int:
-    _core, control, transport = build()
+    core, control, transport = build()
     control.start()
     transport.start()
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     signal.signal(signal.SIGINT, lambda *_: stop.set())
+    threading.Thread(target=maintain_evidence, args=(core, stop), daemon=True).start()
     stop.wait()
     control.close()
     transport.close()

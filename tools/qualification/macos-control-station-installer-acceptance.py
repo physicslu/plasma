@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import getpass
 import hashlib
 import json
@@ -20,7 +21,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import Sequence
+from typing import Iterator, Sequence
 from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, Request, build_opener
 
@@ -581,11 +582,7 @@ def run_upgrade_acceptance(pkg: Path, previous: Path, candidate_sha: str, failur
     current = PRODUCT_ROOT / "current"
     if current.exists() or current.is_symlink() or mutable.exists():
         raise InstallerAcceptanceError("upgrade acceptance requires the clean disposable host after native smoke")
-    _write_smoke_config(home)
-    config = mutable / "config" / "manager.yaml"
-    text = config.read_text(encoding="utf-8")
-    config.write_text(text.replace("ppus:\n", f"  registry_state_path: {mutable / 'state/manager-registry.json'}\nppus:\n"),
-                      encoding="utf-8")
+    _write_registry_config(home)
     _run(["sudo", "installer", "-pkg", str(previous), "-target", "/"], timeout=INSTALL_TIMEOUT_S)
     old = current.resolve(strict=True)
     _assert_release_source(old, "macos-installer.json", LEGACY_BASELINE_SHA)
@@ -644,6 +641,152 @@ def run_upgrade_acceptance(pkg: Path, previous: Path, candidate_sha: str, failur
     print("macOS post-upgrade uninstall state preservation: PASS", flush=True)
 
 
+CONNECT = "import socket; socket.create_connection(('1.1.1.1', 443), 5).close()"
+
+
+def _reaches_the_network(*prefix: str) -> bool:
+    return _run([*prefix, sys.executable, "-I", "-c", CONNECT], check=False).returncode == 0
+
+
+@contextlib.contextmanager
+def _no_network() -> Iterator[None]:
+    """The firewall of macOS refuses everything that leaves this Mac, for every account; loopback stays."""
+    if not (_reaches_the_network() and _reaches_the_network("sudo")):
+        raise InstallerAcceptanceError("this Mac has no network: blocking it would prove nothing")
+    # If this test hangs, the CI host gets its network back.
+    subprocess.Popen(["sudo", "/bin/sh", "-c", "sleep 1200; /sbin/pfctl -d"],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8") as rules:
+        rules.write("set skip on lo0\nblock return out quick all\n")
+        rules.flush()
+        _run(["sudo", "/sbin/pfctl", "-E", "-f", rules.name])
+    try:
+        _run(["sudo", "/sbin/pfctl", "-F", "states"])
+        if _reaches_the_network() or _reaches_the_network("sudo"):
+            raise InstallerAcceptanceError("the firewall does not block the network")
+        print("macOS firewall denies the network to operator and root: PASS", flush=True)
+        yield
+        if _reaches_the_network() or _reaches_the_network("sudo"):
+            raise InstallerAcceptanceError("the network came back during the test")
+    finally:
+        _run(["sudo", "/sbin/pfctl", "-f", "/etc/pf.conf"], check=False)
+        _run(["sudo", "/sbin/pfctl", "-d"], check=False)
+
+
+def _usable_host_runtimes() -> list[str]:
+    """Every Python and Node.js that the operator or an installer would find, and that runs."""
+    folders = dict.fromkeys([*os.environ["PATH"].split(":"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"])
+    found = [path for folder in folders if Path(folder).is_dir() for path in sorted(Path(folder).iterdir())
+             if re.fullmatch(r"(python|pypy)[0-9.]*|node|nodejs", path.name)]
+    return [str(path) for path in found
+            if path.exists() and _run([str(path), "--version"], check=False).returncode == 0]
+
+
+@contextlib.contextmanager
+def _no_host_runtimes() -> Iterator[None]:
+    """Take the Python and Node.js of this disposable Mac away; this test runs on a copy of its own."""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        raise InstallerAcceptanceError("only a disposable CI host may lose its runtimes")
+    if not _usable_host_runtimes():
+        raise InstallerAcceptanceError("this Mac has no runtimes: taking them away would prove nothing")
+    developer = _run(["/usr/bin/xcode-select", "-p"]).stdout.strip()
+    tools = Path("/Library/Developer/CommandLineTools")  # /usr/bin/python3 starts the Python of these tools
+    home, cache = Path.home(), Path(os.environ["RUNNER_TOOL_CACHE"])
+    places = [*(cache / name for name in ("Python", "PyPy", "node")), home / ".nvm", home / ".pyenv", tools,
+              Path("/opt/homebrew"), Path("/Library/Frameworks/Python.framework"),
+              *(path for name in ("python*", "node*") for path in Path("/usr/local/bin").glob(name))]
+    hidden = []
+    try:
+        _run(["sudo", "/usr/bin/xcode-select", "-s", str(tools)])
+        for path in places:
+            if path.exists() or path.is_symlink():
+                _run(["sudo", "/bin/mv", str(path), f"{path}.plasma-hidden"])
+                hidden.append(path)
+        if left := _usable_host_runtimes():
+            raise InstallerAcceptanceError(f"runtimes of this Mac still run: {left}")
+        print(f"this Mac has no usable Python or Node.js, {len(hidden)} places hidden: PASS", flush=True)
+        yield
+        if left := _usable_host_runtimes():
+            raise InstallerAcceptanceError(f"a Python or Node.js was installed on this Mac: {left}")
+    finally:
+        for path in reversed(hidden):
+            _run(["sudo", "/bin/mv", f"{path}.plasma-hidden", str(path)])
+        _run(["sudo", "/usr/bin/xcode-select", "-s", developer])
+
+
+def run_isolated_acceptance(pkg: Path, earlier: Path, failure: Path, candidate_sha: str) -> None:
+    """The real PKG without a network and without a Python or Node.js of the Mac."""
+    for artifact in (pkg, earlier, failure):
+        _verify_installer_digest(artifact)
+    home = Path.home().resolve()
+    mutable, current = home / "Library/Application Support/Plasma", PRODUCT_ROOT / "current"
+    if current.exists() or current.is_symlink() or mutable.exists():
+        raise InstallerAcceptanceError("the isolated acceptance needs a host without the product")
+    _write_registry_config(home)
+    config = mutable / "config/manager.yaml"  # the Mock Batch needs the times of the product
+    config.write_text(config.read_text().replace("request_timeout_s: 0.2", "request_timeout_s: 2.0").replace("poll_interval_s: 60", "poll_interval_s: 2.0"))
+
+    def install(package: Path, check: bool = True) -> str:
+        done = _run(["sudo", "installer", "-verboseR", "-pkg", str(package), "-target", "/"], check=False, timeout=INSTALL_TIMEOUT_S)
+        if check != (done.returncode == 0):
+            raise InstallerAcceptanceError(f"unexpected installer result {done.returncode}: {package.name}\n{done.stdout}")
+        return done.stdout
+
+    def works(release: Path) -> None:
+        _wait_manager()
+        _wait_console()
+        _browser_fetch(release / "host-runtime/node/bin/node")
+        _assert_own_runtimes(release, {name: _service_pid(f"com.plasma.{name}") for name in ("manager", "console")}, {})
+
+    with _no_host_runtimes(), _no_network():
+        install(earlier)
+        old = current.resolve(strict=True)
+        works(old)
+        preserved = _snapshot_mutable_state(mutable)
+        _mock_action("start", "running")
+        _mock_batch()
+        _mock_action("stop", "stopped")
+        preserved["state/manager-registry.json"] = _snapshot_mutable_state(mutable)["state/manager-registry.json"]
+        print("isolated macOS install, start and Mock Batch: PASS", flush=True)
+
+        install(failure, check=False)
+        if current.resolve(strict=True) != old:
+            raise InstallerAcceptanceError("the failed upgrade did not bring the earlier release back")
+        works(old)
+        _verify_upgrade_state(mutable, preserved)
+        log = _run(["sudo", "/usr/bin/tail", "-n", "500", "/var/log/install.log"], check=False).stdout
+        if "PLASMA_ROLLBACK_TEST_AFTER_PREPARE" not in log or "previous activation restored" not in log:
+            raise InstallerAcceptanceError("the rollback left no record")
+        print("isolated macOS failed upgrade -> automatic rollback: PASS", flush=True)
+
+        install(pkg)
+        new = current.resolve(strict=True)
+        _assert_release_source(new, "macos-installer.json", candidate_sha)
+        if new == old:
+            raise InstallerAcceptanceError("the upgrade did not switch the release")
+        works(new)
+        _verify_upgrade_state(mutable, preserved)
+        _run([str(new / "bin/service-control.sh"), "restart"], timeout=60)
+        works(new)
+        print("isolated macOS upgrade and restart: PASS", flush=True)
+
+        _run(["sudo", str(new / "bin/uninstall-pilot.sh"), "--user", getpass.getuser()], timeout=90)
+        if current.exists() or current.is_symlink() or _mock_processes() or _snapshot_mutable_state(mutable) != preserved:
+            raise InstallerAcceptanceError("the uninstall left the product or changed operator data")
+        print("isolated macOS uninstall: PASS", flush=True)
+    shutil.rmtree(mutable, ignore_errors=True)
+    shutil.rmtree(home / "Library/Logs/Plasma", ignore_errors=True)
+
+
+def _write_registry_config(home: Path) -> None:
+    _write_smoke_config(home)
+    mutable = home / "Library" / "Application Support" / "Plasma"
+    config = mutable / "config" / "manager.yaml"
+    text = config.read_text(encoding="utf-8")
+    config.write_text(text.replace("ppus:\n", f"  registry_state_path: {mutable / 'state/manager-registry.json'}\nppus:\n"),
+                      encoding="utf-8")
+
+
 def _print_installer_log() -> None:
     """What every postinstall of this host recorded, passed or failed."""
     result = _run(["sudo", "/usr/bin/grep", "-aE",
@@ -658,13 +801,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--previous-pkg", type=Path)
     parser.add_argument("--candidate-sha")
     parser.add_argument("--failure-pkg", type=Path)
+    parser.add_argument("--isolated", action="store_true",
+                        help="without a network and without a Python or Node.js of the Mac")
     args = parser.parse_args(argv)
     if bool(args.previous_pkg) != bool(args.candidate_sha):
         parser.error("--previous-pkg and --candidate-sha must be supplied together")
     if args.failure_pkg and not args.previous_pkg:
         parser.error("--failure-pkg requires a previous release")
+    if args.isolated and not args.failure_pkg:
+        parser.error("--isolated requires all three packages")
     try:
-        if args.previous_pkg:
+        if args.isolated:
+            run_isolated_acceptance(args.pkg.resolve(), args.previous_pkg.resolve(), args.failure_pkg.resolve(), args.candidate_sha)
+        elif args.previous_pkg:
             run_upgrade_acceptance(args.pkg, args.previous_pkg, args.candidate_sha, args.failure_pkg)
         else:
             run_acceptance(args.pkg)

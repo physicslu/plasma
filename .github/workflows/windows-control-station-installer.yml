@@ -39,11 +39,10 @@ jobs:
       - name: Fetch the locked Python and Node.js of the product
         shell: pwsh
         run: |
-          $runtimes = "${{ runner.temp }}\plasma-product-runtimes"
-          python -I controller/packaging/tools/product-runtimes.py fetch --platform windows-x86_64 --output $runtimes
+          $archives = "${{ runner.temp }}\plasma-runtime-archives"
+          python -I controller/packaging/tools/product-runtimes.py archive --platform windows-x86_64 --output $archives
           if ($LASTEXITCODE -ne 0) { throw 'locked product runtimes are unavailable' }
-          Add-Content -Path $env:GITHUB_ENV -Value "PLASMA_BUNDLED_PYTHON_RUNTIME=$runtimes\python"
-          Add-Content -Path $env:GITHUB_ENV -Value "PLASMA_BUNDLED_NODE_RUNTIME=$runtimes\node"
+          Add-Content -Path $env:GITHUB_ENV -Value "PLASMA_RUNTIME_ARCHIVES=$archives"
       - name: Install build and test dependencies
         run: python -m pip install ./software/python pytest
       - name: Run Windows installer packaging regression tests
@@ -125,8 +124,7 @@ jobs:
           python controller/packaging/tools/windows-control-station-msi.py `
             --release-artifact $release.FullName `
             --winsw-exe "${{ runner.temp }}\\WinSW-x64.exe" `
-            --python-runtime-dir "$env:PLASMA_BUNDLED_PYTHON_RUNTIME" `
-            --node-runtime-dir "$env:PLASMA_BUNDLED_NODE_RUNTIME" `
+            --runtime-archives "$env:PLASMA_RUNTIME_ARCHIVES" `
             --output-dir "${{ runner.temp }}\\plasma-windows-installer"
       - name: Deny Internet to installed Controller executables at OS level
         shell: pwsh
@@ -159,6 +157,9 @@ jobs:
         shell: pwsh
         run: |
           $baseline = Join-Path $env:RUNNER_TEMP 'controller-legacy-src'
+          $runtimes = Join-Path $env:RUNNER_TEMP 'controller-legacy-runtimes'
+          python -I controller/packaging/tools/product-runtimes.py fetch --platform windows-x86_64 --archives $env:PLASMA_RUNTIME_ARCHIVES --output $runtimes
+          if ($LASTEXITCODE -ne 0) { throw 'Node.js for the legacy MSI is unavailable' }
           git worktree add --detach $baseline d3679f42c0bc4b5e79e5050035691e52e3da3fd5
           if ($LASTEXITCODE -ne 0) { throw 'legacy checkout failed' }
           $zip = Join-Path $env:RUNNER_TEMP 'controller-legacy-python.zip'
@@ -193,7 +194,7 @@ jobs:
               --release-artifact $release.FullName `
               --winsw-exe "$env:RUNNER_TEMP/WinSW-x64.exe" `
               --python-runtime-dir $python `
-              --node-runtime-dir "$env:PLASMA_BUNDLED_NODE_RUNTIME" `
+              --node-runtime-dir "$runtimes/node" `
               --output-dir "$env:RUNNER_TEMP/controller-legacy-installer"
             if ($LASTEXITCODE -ne 0) { throw 'legacy MSI build failed' }
           } finally { Pop-Location }
@@ -205,8 +206,7 @@ jobs:
           python scripts/control-station-installer-rollback-fixture.py `
             --release-artifact $release.FullName `
             --winsw-exe "$env:RUNNER_TEMP/WinSW-x64.exe" `
-            --python-runtime-dir "$env:PLASMA_BUNDLED_PYTHON_RUNTIME" `
-            --node-runtime-dir "$env:PLASMA_BUNDLED_NODE_RUNTIME" `
+            --runtime-archives "$env:PLASMA_RUNTIME_ARCHIVES" `
             --output-dir "$env:RUNNER_TEMP/controller-rollback-fixture"
       - name: Upgrade legacy MSI to current wheel MSI and verify durable state
         shell: pwsh

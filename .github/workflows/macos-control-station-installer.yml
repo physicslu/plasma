@@ -36,8 +36,8 @@ jobs:
           echo "value=$version-$sha_prefix" >> "$GITHUB_OUTPUT"
       - name: Fetch the locked Python and Node.js of the product
         run: >-
-          python -I controller/packaging/tools/product-runtimes.py fetch
-          --platform "macos-$(uname -m)" --output "$RUNNER_TEMP/plasma-product-runtimes"
+          python -I controller/packaging/tools/product-runtimes.py archive
+          --platform "macos-$(uname -m)" --output "$RUNNER_TEMP/plasma-runtime-archives"
       - name: Install build/test dependencies
         run: python -m pip install ./software/python pytest
       - name: Install Web build dependencies
@@ -121,13 +121,38 @@ jobs:
           python controller/packaging/tools/macos-control-station-pkg.py \
             --release-artifact "$RELEASE" \
             --output-dir "${{ runner.temp }}/plasma-macos-installer" \
-            --python-runtime-dir "$RUNNER_TEMP/plasma-product-runtimes/python" \
-            --node-runtime-dir "$RUNNER_TEMP/plasma-product-runtimes/node"
+            --runtime-archives "$RUNNER_TEMP/plasma-runtime-archives"
       - name: Install, launch, restart, stop/start, and uninstall
         run: |
           PKG="$(find "${{ runner.temp }}/plasma-macos-installer" -maxdepth 1 -name '*.pkg' -print -quit)"
           test -n "$PKG"
           python tools/qualification/macos-control-station-installer-acceptance.py --pkg "$PKG"
+      - name: Build non-publishable rollback failure fixture
+        run: |
+          set -euo pipefail
+          release="$(find "$RUNNER_TEMP/plasma-control-station-release" -maxdepth 1 -name '*.tar.gz' -print -quit)"
+          test -f "$release"
+          python scripts/control-station-installer-rollback-fixture.py --release-artifact "$release" \
+            --output-dir "$RUNNER_TEMP/controller-rollback-fixture" \
+            --runtime-archives "$RUNNER_TEMP/plasma-runtime-archives"
+      - name: Install, start, upgrade, roll back and uninstall without a network and without Python or Node.js of the Mac
+        shell: /bin/bash -euo pipefail {0}
+        run: |
+          # Same content under the identity of the parent commit. Never a product.
+          python controller/packaging/tools/control-station-release.py --runtime-dir "$RUNNER_TEMP/plasma-control-station-runtime" \
+            --output-dir "$RUNNER_TEMP/earlier-release" --platform macos --architecture "$(uname -m)" --git-sha "$(git rev-parse HEAD^)"
+          python controller/packaging/tools/macos-control-station-pkg.py \
+            --release-artifact "$(find "$RUNNER_TEMP/earlier-release" -maxdepth 1 -name '*.tar.gz' -print -quit)" \
+            --output-dir "$RUNNER_TEMP/earlier-installer" --runtime-archives "$RUNNER_TEMP/plasma-runtime-archives"
+          # The test itself needs a Python: a copy outside the product and outside PATH.
+          python -I controller/packaging/tools/product-runtimes.py fetch --platform "macos-$(uname -m)" \
+            --archives "$RUNNER_TEMP/plasma-runtime-archives" --output "$RUNNER_TEMP/test-tool"
+          sha="$(git rev-parse HEAD)"
+          "$RUNNER_TEMP/test-tool/python/bin/python3.12" -I tools/qualification/macos-control-station-installer-acceptance.py --isolated \
+            --pkg "$(find "$RUNNER_TEMP/plasma-macos-installer" -maxdepth 1 -name '*.pkg' -print -quit)" \
+            --previous-pkg "$(find "$RUNNER_TEMP/earlier-installer" -maxdepth 1 -name '*.pkg' -print -quit)" \
+            --failure-pkg "$(find "$RUNNER_TEMP/controller-rollback-fixture" -maxdepth 1 -name '*.pkg' -print -quit)" \
+            --candidate-sha "$sha"
       - name: Give the legacy PKG the external runtimes that it needs
         run: |
           sudo mkdir -p /usr/local/bin
@@ -154,15 +179,6 @@ jobs:
           test -f "$release"
           python scripts/macos-control-station-pkg.py --release-artifact "$release" \
             --output-dir "$RUNNER_TEMP/controller-legacy-installer"
-      - name: Build non-publishable rollback failure fixture
-        run: |
-          set -euo pipefail
-          release="$(find "$RUNNER_TEMP/plasma-control-station-release" -maxdepth 1 -name '*.tar.gz' -print -quit)"
-          test -f "$release"
-          python scripts/control-station-installer-rollback-fixture.py --release-artifact "$release" \
-            --output-dir "$RUNNER_TEMP/controller-rollback-fixture" \
-            --python-runtime-dir "$RUNNER_TEMP/plasma-product-runtimes/python" \
-            --node-runtime-dir "$RUNNER_TEMP/plasma-product-runtimes/node"
       - name: Upgrade legacy PKG to current wheel PKG and verify durable state
         run: |
           set -euo pipefail

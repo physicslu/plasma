@@ -105,6 +105,8 @@
 }
 .icSelectorError { border-style: solid; border-color: color-mix(in srgb, var(--red) 55%, var(--line)); color: var(--red); background: color-mix(in srgb, var(--red) 6%, var(--panel)); }
 
+.icSelectorError button { margin-left: 6px; padding: 4px 10px; border: 1px solid currentColor; border-radius: 6px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+
 .icSelectorResults { display: grid; gap: 7px; margin-top: 12px; }
 .icSelectorResult {
   width: 100%;

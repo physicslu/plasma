@@ -54,6 +54,9 @@ async function expectModeLocked(page: Page, linkName: string) {
   const before = page.url();
   await link.click({ force: true });
   await expect.poll(() => page.url()).toBe(before);
+  // A locked link opens nothing, so it tells nothing (#1526).
+  await page.waitForTimeout(300);
+  await expect(page.locator(".navigationFeedback")).toHaveText("");
 }
 
 async function expectModeUnlocked(page: Page, linkName: string) {

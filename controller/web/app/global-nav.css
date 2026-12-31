@@ -147,3 +147,36 @@
   .globalLocale button { padding: 7px 8px; }
   .globalExecutionGuard { padding-inline: 7px; }
 }
+
+.navigationFeedback {
+  position: fixed;
+  top: 54px;
+  left: 50%;
+  z-index: 61;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  transform: translateX(-50%);
+  color: var(--text);
+  font: 650 12px var(--font-sans);
+  pointer-events: none;
+}
+
+.navigationFeedback.shown {
+  padding: 8px 14px;
+  border: 1px solid color-mix(in srgb, var(--cyan) 55%, var(--line));
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 5px 18px var(--card-shadow);
+}
+
+.navigationFeedback button {
+  padding: 5px 10px;
+  border: 1px solid var(--cyan);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--cyan);
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+}

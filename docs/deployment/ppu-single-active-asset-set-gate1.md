@@ -51,7 +51,7 @@ The PPU Runtime already has a private Unix control socket
 (`/run/plasma-server/control.sock`) and a `SiteManager` execution
 lease/Runtime Quiesce gate. P1 extends **this same existing socket**, not
 another daemon or path, with a private
-`{"operation":"hold_asset_activation"}` request. Its behavior:
+`{"operation":"hold_asset_activation"}` request (retention adds `"purpose":"retention"` and gives way, see [execution ownership](../architecture/ppu-execution-ownership.md)). Its behavior:
 
 1. Under the **same SiteManager execution lock** used when reserving
    queued/running/cancelling Jobs, reject a held lease while any Site Job

@@ -49,7 +49,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Mapping, Protocol
+from typing import Any, Callable, Iterator, Mapping, Protocol
 
 PROTOCOL = "plasma.ppu.site-worker.v3"
 MAX_REQUEST = 4096
@@ -694,6 +694,43 @@ class SiteWorkerCore:
         finally:
             lock.release()
 
+    def maintain_evidence(self, acks: Path, idle_gate: Callable[[], Any],
+                          window_s: float = 0.5) -> bool | None:
+        """Retention, only while every Site of this PPU is idle (#1870).
+
+        ``idle_gate`` is the Runtime's own admission gate: it is refused while
+        any Job or Reservation exists, and no Job is admitted while it is held.
+        All Site locks are held too, against work that needs no Job admission.
+        It is asked for only if there is something to do, and given back soon,
+        at once if the Runtime says that somebody else needs the PPU.
+
+        One round. None: nothing to do; False: not idle; True: look again.
+        """
+        due = [adapter for adapter in self._adapters
+               if hasattr(adapter, "evidence_due") and adapter.evidence_due(acks)]
+        if not due:
+            return None
+        locks: list[threading.Lock] = []
+        with idle_gate() as held:
+            if held is None:
+                return False
+            until = time.monotonic() + window_s
+            try:
+                for site in sorted(self._site_locks):
+                    if not self._site_locks[site].acquire(blocking=False):
+                        return False
+                    locks.append(self._site_locks[site])
+                with self._lock:
+                    if self._sessions:
+                        return False
+                # A list: every adapter gets its turn.
+                got_on = [adapter.maintain_evidence(
+                    acks, lambda: time.monotonic() < until and held()) for adapter in due]
+                return any(any(done.values()) for done in got_on) or None
+            finally:
+                for lock in locks:
+                    lock.release()
+
     # --- dispatch ------------------------------------------------------------------
     def _drop_if_runtime_restarted(self, current: int | None, closing: object = None) -> None:
         """Cancel stale Runtime sessions without releasing an in-flight Site."""
@@ -1139,6 +1176,8 @@ class SiteWorkerCore:
             # fsynced before native admission, SWD, MMIO or OpenOCD can start.
             s.safety[site] = None
             self._begin_operation_guard(site, s)
+            if hasattr(adapter, "evidence_job"):
+                adapter.evidence_job[site] = s.job_id
             try:
                 sequence = 0
                 def emit_stage(stage: str, state: str) -> None:
@@ -1230,8 +1269,11 @@ class SiteWorkerCore:
             # Serialize the final decision against close/restart invalidation.
             with self._lock:
                 _require(not s.closed and not s.cancel.is_set(), "SESSION_CLOSED")
+            if hasattr(adapter, "record_result"):
+                adapter.record_result(site, result.get("result"))
             return {"site": site, "operation": op, "adapter": adapter.name, **result}
         finally:
+            getattr(adapter, "evidence_job", {}).pop(site, None)
             try:
                 if safe_to_clear_guard:
                     self._clear_operation_guard(site, s)
@@ -1425,6 +1467,52 @@ def runtime_lease_snapshot(control_socket: Path, timeout_s: float = 5.0) -> dict
         return None
     lease = reply.get("result") if isinstance(reply, dict) and reply.get("ok") else None
     return lease if isinstance(lease, dict) else None
+
+
+@contextlib.contextmanager
+def runtime_idle_gate(control_socket: Path,
+                      timeout_s: float = 5.0) -> Iterator[Callable[[], bool] | None]:
+    """Hold the Runtime's existing admission gate (``hold_asset_activation``).
+
+    Yields None if it is refused, else a check that it may still be held: the
+    gate lives as long as this connection. Any byte asks for it back, because
+    production waits; the end of the Runtime ends it too. The byte comes once:
+    after it the answer stays no, for every later step and adapter.
+    """
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+        sock.settimeout(timeout_s)
+        try:
+            sock.connect(str(control_socket))
+            sock.sendall(b'{"operation":"hold_asset_activation","purpose":"retention"}\n')
+            data = b""
+            while b"\n" not in data and len(data) <= 8192:
+                chunk = sock.recv(4096)
+                if not chunk:
+                    break
+                data += chunk
+            line, _, asked_back = data.partition(b"\n")
+            reply = json.loads(line.decode("utf-8"))
+            result = reply["result"] if reply["ok"] is True else {}
+            granted = (not asked_back and result.get("lease_kind") == "connection_held"
+                       and result.get("active_job_count") == 0)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            granted = False
+
+        asked = False
+
+        def held() -> bool:
+            nonlocal asked
+            if not asked:
+                try:
+                    sock.recv(1)
+                except BlockingIOError:
+                    return True  # open, and nothing said
+                except OSError:
+                    pass
+                asked = True
+            return False
+        sock.setblocking(False)
+        yield held if granted else None
 
 
 def runtime_lease_verifier(control_socket: Path,
