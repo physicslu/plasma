@@ -27,7 +27,7 @@ A source checkout is a development environment. `requires-python` in `pyproject.
 
 ## Update
 
-Review runtimes and packages once a month and at each urgent security notice. An update is its own PR with the normal acceptance.
+There is no fixed schedule and no automatic update. The Owner decides when to update. An update is its own PR with the normal acceptance.
 
 ```bash
 cd software/python
