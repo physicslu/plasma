@@ -36,6 +36,7 @@ on:
       - "scripts/ppu_provider_options.py"
       - "ps/runtime/ppu_site_adapter_abi5.py"
       - "ps/runtime/ppu_site_adapter_iic.py"
+      - "ps/runtime/ppu_site_adapter_native.py"
       - "ps/runtime/ppu_site_adapter_spi.py"
       - "scripts/z2/plasma_iic_site_admission.py"
       - "scripts/z2/plasma_spi_site_admission.py"
@@ -99,6 +100,8 @@ on:
       - "scripts/z2/plasma_opp_common_diag.py"
       - "scripts/tests/test_plasma_opp_common_diag.py"
       - "software/native/pin_router/**"
+      - "software/native/stm32f1/**"
+      - "software/native/swd/**"
       - "software/python/plasma_interfaces/pin_router.py"
       - "software/python/tests/test_fpga_golden_device_pin_b1.py"
       - "scripts/plasma_wordport_program.py"
@@ -142,6 +145,7 @@ on:
       - "scripts/ppu_provider_options.py"
       - "ps/runtime/ppu_site_adapter_abi5.py"
       - "ps/runtime/ppu_site_adapter_iic.py"
+      - "ps/runtime/ppu_site_adapter_native.py"
       - "ps/runtime/ppu_site_adapter_spi.py"
       - "scripts/z2/plasma_iic_site_admission.py"
       - "scripts/z2/plasma_spi_site_admission.py"
@@ -205,6 +209,8 @@ on:
       - "scripts/z2/plasma_opp_common_diag.py"
       - "scripts/tests/test_plasma_opp_common_diag.py"
       - "software/native/pin_router/**"
+      - "software/native/stm32f1/**"
+      - "software/native/swd/**"
       - "software/python/plasma_interfaces/pin_router.py"
       - "software/python/tests/test_fpga_golden_device_pin_b1.py"
       - "scripts/plasma_wordport_program.py"
@@ -265,6 +271,7 @@ jobs:
           scripts/ppu_provider_options.py
           ps/runtime/ppu_site_adapter_abi5.py
           ps/runtime/ppu_site_adapter_iic.py
+          ps/runtime/ppu_site_adapter_native.py
           ps/runtime/ppu_site_adapter_spi.py
           scripts/z2/plasma_iic_site_admission.py
           scripts/z2/plasma_spi_site_admission.py
@@ -361,6 +368,7 @@ jobs:
             scripts/ppu_provider_options.py \
             ps/runtime/ppu_site_adapter_abi5.py \
             ps/runtime/ppu_site_adapter_iic.py \
+            ps/runtime/ppu_site_adapter_native.py \
             ps/runtime/ppu_site_adapter_spi.py \
             ps/runtime/ppu_site_recovery.py \
             ps/bootstrap/ppu_fpga_qualification.py \

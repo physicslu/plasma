@@ -1229,7 +1229,7 @@ class BundleProgrammingWorkflow:
         Reservation refuses, so no activation can happen inside a Batch run.
         """
         self.refuse_customer_route(prepared.parsed["customer_route"], alias)
-        resource, resource_sha, built, _image, _asset = prepared.resources
+        _resource, resource_sha, built, _image, _asset = prepared.resources
         observed = self._batch_resource_identity(alias, site)
         active, _ppu_id, report = observed
         if report.get("state") == "VERIFIED":
@@ -1237,9 +1237,9 @@ class BundleProgrammingWorkflow:
                     and report.get("asset_set_sha256") == active.get("asset_set_sha256")):
                 raise ProgrammingError(409, "active_set_report_inconsistent",
                                        "PPU Runtime and Bootstrap report different Active Sets")
-            if (report.get("resource_set_sha256") == resource_sha
-                    and (resource["fpga_package"] is None or
-                         (built is not None and active["asset_set_sha256"] == built.archive_sha256))):
+            # The Resource Set names every file of an FPGA Image too; only the
+            # Firmware may differ, and that travels with the Job (#2053).
+            if report.get("resource_set_sha256") == resource_sha:
                 return observed
         elif report.get("state") != "UNAVAILABLE":
             raise ProgrammingError(409, "ppu_runtime_resource_identity_unsupported",
@@ -1325,6 +1325,13 @@ class BundleProgrammingWorkflow:
                 "generation", "resource_set_sha256")):
             self._batch_resources.pop((owner_id, alias), None)
             raise ProgrammingError(409, "resource_reservation_changed", "Batch Resource changed")
+
+    def batch_resource_hold_s(self, alias: str, owner_id: str) -> float:
+        """How long after a renewal was asked for one more request still ends
+        inside the PPU's own limit; 0 when the PPU did not name one."""
+        session = self._batch_session(alias, owner_id)
+        ttl_s = session["reservation"].get("ttl_s") if session is not None else None
+        return max(0.0, ttl_s - self.request_timeout_s) if type(ttl_s) is int else 0.0
 
     def end_batch_resource(self, alias: str, owner_id: str) -> None:
         """Return only when the PPU itself confirmed the release."""
@@ -2054,8 +2061,11 @@ class BundleProgrammingWorkflow:
                                        f"run {latched.run_id} ended OUTCOME_UNKNOWN; reconcile and acknowledge first")
             # Backlog = durable ACK intents not being sent right now (lost or
             # failed). A first in-flight ACK per finished Site is not backlog.
+            # Per physical PPU (#1871): a failed or removed one stops no other,
+            # and a new alias gives the same one no new allowance.
             pending_ack = sum(
                 isinstance(r.receipt, dict) and r.receipt.get("evidence_ack_pending") is True
+                and r.receipt["ppu_id"] == plan.binding["ppu_id"]
                 and r.run_id not in self._ack_inflight for r in self._runs.values())
             if pending_ack >= MAX_RUNS_RETAINED:
                 raise ProgrammingError(503, "terminal_evidence_ack_backlog",

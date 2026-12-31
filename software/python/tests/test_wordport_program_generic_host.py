@@ -180,8 +180,10 @@ class GenericSessionHostOnly(unittest.TestCase):
         self.directory = Path(self.tmp.name)
         self.bundle = self.directory / "bundle"
         self.bundle.mkdir()
-        self.sock_base = self.directory / "sockets"
-        self.sock_base.mkdir()
+        # The path of a Unix socket is at most 107 bytes: not below a long TMPDIR.
+        sockets = tempfile.TemporaryDirectory(prefix="plasma-sock-", dir="/tmp")
+        self.addCleanup(sockets.cleanup)
+        self.sock_base = Path(sockets.name)
         self.barrier = self.directory / "barrier.so"
         self.barrier.write_bytes(b"synthetic barrier")
 

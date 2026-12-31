@@ -220,7 +220,7 @@ def customer_route(manager_config: Path, action: str, value: Path | str | None) 
         from plasma_manager.config import load_manager_config
         from plasma_manager.customer_routes import CustomerRoutes
     except ImportError as exc:
-        raise FleetError("the Controller library (plasma_manager) is unavailable") from exc
+        raise FleetError(f"a Controller library is unavailable: {exc.name or exc}") from exc
     try:
         routes = CustomerRoutes(load_manager_config(manager_config).registry_state_path)
         if action == "add":

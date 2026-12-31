@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 from contextlib import nullcontext
 from pathlib import Path
 
@@ -241,7 +242,7 @@ def _switch_fixture(tmp_path: Path, monkeypatch, *, loaded_image="other-image"):
         "image_id": IMAGE_ID, "asset_set_sha256": digest, "bin_sha256": bin_sha,
         "manifest_sha256": handoff["manifest_sha256"],
         "programming": {"protocol": "swd", "sites": [1, 2], "operations": EPV}},))
-    monkeypatch.setattr(assets, "fpga_library", lambda product: [{
+    monkeypatch.setattr(assets, "fpga_library", lambda product, **_k: [{
         **_entry(IMAGE_ID, resources=["swd-v5-site1", "swd-v5-site2"], abi=327681, sha=digest),
         "bin_sha256": bin_sha, "manifest_sha256": handoff["manifest_sha256"],
         "catalog": assets.FPGA_LIBRARY[0]}])
@@ -408,6 +409,74 @@ def test_a_file_changed_inside_one_request_is_never_a_handoff(tmp_path, monkeypa
         with pytest.raises(assets.AssetSetError, match="ASSET_SET_FILE_MISMATCH"):
             assets.resolve_staged_fpga_handoff(product, sha, _proofs=later)
     assert assets.fpga_library(product, _proofs={}) == []
+
+
+def _copies(product, sha, count):
+    """More stored Sets, as every used Bundle leaves one."""
+    staged, names = product / "assets/staged", []
+    for number in range(count):
+        name = hashlib.sha256(b"copy %d" % number).hexdigest()
+        shutil.copytree(staged / sha, staged / name)
+        path = staged / name / "b3-install.json"
+        receipt = json.loads(path.read_text())
+        path.chmod(0o600)
+        path.write_text(json.dumps({**receipt, "archive_sha256": name}))
+        path.chmod(0o444)
+        names.append(name)
+    return names
+
+
+def test_stored_sets_cost_no_hash_until_they_are_used(tmp_path, monkeypatch):
+    """#2050: a status read hashed every stored Bundle and passed the 10 s limit."""
+    co, sha, *_ = fixture(tmp_path)
+    product = co.paths.product_root
+    others = _copies(product, sha, 100)
+    calls, proofs = _counted_digests(monkeypatch), {}
+    assert assets.read_active(product, _proofs=proofs)["asset_set_sha256"] == sha
+    listed = assets.fpga_library(product, verify={sha}, _proofs=proofs)
+    assert {e["asset_set_sha256"]: e["verified"] for e in listed} == {sha: True, **dict.fromkeys(others, False)}
+    assert calls and all(sha in path.parts for path in calls) and len(calls) == len(set(calls))
+    # Same facts as the full check, apart from the word "verified".
+    assert [{**e, "verified": True} for e in listed] == assets.fpga_library(product)
+    # A changed byte in a stored Set: not seen by the list, refused at every use.
+    target = next((product / "assets/staged" / others[0]).rglob("swd.bin"))
+    target.chmod(0o600)
+    target.write_bytes(target.read_bytes()[:-1] + b"?")
+    assert others[0] in {e["asset_set_sha256"] for e in assets.fpga_library(product, verify={sha})}
+    for use in (assets.verify_staged, assets.resolve_staged_fpga_handoff):
+        with pytest.raises(assets.AssetSetError, match="ASSET_SET_FILE_MISMATCH"):
+            use(product, others[0])
+    assert others[0] not in {e["asset_set_sha256"] for e in assets.fpga_library(product)}
+
+
+@pytest.mark.parametrize("manifest", ["", "[]", "{}", '{"packages": [1]}', '{"packages": [{"kind": "fpga-image"}]}'])
+def test_a_set_with_an_unreadable_manifest_costs_only_itself(tmp_path, manifest):
+    co, sha, *_ = fixture(tmp_path)
+    product = co.paths.product_root
+    bad, good = _copies(product, sha, 2)
+    path = product / "assets/staged" / bad / "manifest.json"
+    path.chmod(0o600)
+    path.write_text(manifest)
+    assert {e["asset_set_sha256"] for e in assets.fpga_library(product, verify={sha})} == {sha, good}
+
+
+def test_a_job_never_resolves_to_a_damaged_catalogued_set(tmp_path, monkeypatch):
+    """No Image in the Active Set: only catalogued Sets are hashed, and a damaged one is no choice."""
+    real = assets.fpga_library
+    co, sha, _loads, kwargs = _switch_fixture(tmp_path, monkeypatch)
+    monkeypatch.setattr(assets, "fpga_library", real)
+    product = co.paths.product_root
+    kwargs["target"] = json.loads((product / "assets/staged" / sha / "manifest.json").read_text())["target"]
+    _copies(product, sha, 5)
+    calls = _counted_digests(monkeypatch)
+    before = co.plan_job_fpga(REQ, **kwargs)
+    assert len(before["library"]) == 6 and before["code"] != "FPGA_IMAGE_NOT_IN_LIBRARY"
+    assert all(sha in path.parts for path in calls if "payload" in path.parts)
+    target = next((product / "assets/staged" / sha).rglob("swd.bin"))
+    target.chmod(0o600)
+    target.write_bytes(target.read_bytes()[:-1] + b"?")
+    after = co.plan_job_fpga(REQ, **kwargs)
+    assert after["decision"] == "refuse" and sha not in {e["asset_set_sha256"] for e in after["library"]}
 
 
 def test_request_proofs_never_accept_a_foreign_image_identity(tmp_path):

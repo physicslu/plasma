@@ -204,11 +204,15 @@ class Rig:
         registry = self.workflow.registry
         registry.records = lambda: tuple(registry.record_by_alias(a) for a in registry.aliases)
         self.bootstrap_state = {}
+        self.authentication = "PROVEN"
         coordinator = coordinators["z2"]
 
         def status(alias):
             got = coordinator.status(alias)
             got["bootstrap"].update(self.bootstrap_state)
+            if self.authentication != "PROVEN":
+                got["pairing"] = {**got["pairing"], "device_authenticated": False,
+                                  "device_match": False, "authentication": self.authentication}
             return got
         handler.registry_store = registry
         handler.poller = self.fleet = LaggingFleet(self.ppu, lag_s)
@@ -433,6 +437,18 @@ def test_t6_platform_state_still_blocks_programming(tmp_path, state, reason):
     r.start((1, 2), repeat=1)
     batch = r.finish()
     assert {u["reason"] for u in batch["units"]} == {reason} and not r.ppu.posts
+
+
+@pytest.mark.parametrize("authentication", ["UNAVAILABLE", "REJECTED"])
+def test_an_unread_and_a_refused_ppu_status_refuse_with_their_own_reason(tmp_path, authentication):
+    """#1866: no Job, no retry, and no "invalid state" for an unanswered read."""
+    r = Rig(tmp_path, (1, 2))
+    r.authentication = authentication
+    r.start((1, 2), repeat=1)
+    batch = r.finish()
+    assert batch["outcome"] == "BLOCKED" and not r.ppu.posts
+    assert {u["reason"] for u in batch["units"]} == {
+        f"ADMISSION_BOOTSTRAP_AUTHENTICATION_{authentication}"}
 
 
 def test_t6_runtime_quiesce_refuses_new_programming(tmp_path):

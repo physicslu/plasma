@@ -40,8 +40,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ppu_site_worker as worker  # noqa: E402
 from ppu_site_engine import (  # noqa: E402,F401  (re-exported for callers)
     ENGINE_BASE, ENGINE_SCHEMA, ENGINE_SELECTION, EngineNotReady, EngineSelection, load_engine,
+    native_engine,
 )
 from ppu_site_adapter_abi5 import Abi5OpenocdAdapter  # noqa: E402
+from ppu_site_adapter_native import NativeStm32f1Adapter  # noqa: E402
 
 RUN = Path(os.environ.get("RUNTIME_DIRECTORY", "/run/plasma-site-worker"))
 #: Seals and their verifications: RAM. They outlive the Worker, not Linux: after a
@@ -137,7 +139,8 @@ def verified_iic_release(product_root: Path, bootstrap: Path):
     # releases without this candidate remain supported; an unlisted file
     # must never acquire trusted Provider authority.
     names = ("ppu-z2-installer.py", "ppu_site_worker.py",
-             "ppu_site_worker_service.py", "ppu_site_adapter_iic.py")
+             "ppu_site_worker_service.py", "ppu_site_adapter_iic.py",
+             "ppu_site_adapter_native.py")
     if "ppu_site_adapter_spi.py" in files:
         names += ("ppu_site_adapter_spi.py",)
     elif os.path.lexists(bootstrap / "ppu_site_adapter_spi.py"):
@@ -162,12 +165,17 @@ def verified_iic_release(product_root: Path, bootstrap: Path):
 
 def installed_iic_adapters(product_root: Path = Path("/opt/plasma"),
                            bootstrap: Path = Path(__file__).resolve().parent):
-    """Register native memory adapters only from the verified current release."""
+    """Register native adapters only from the verified current release."""
+    adapters: list[Any] = []
     try:
         verified = verified_iic_release(product_root, bootstrap)
         if verified is None:
             return ()
         release, library = verified
+        try:
+            adapters.append(NativeStm32f1Adapter(engine=native_engine(product_root), python=PYTHON))
+        except EngineNotReady as exc:  # its Routes are refused, nothing replaces it
+            print(f"SITE_WORKER_NATIVE_SWD_NOT_READY:{exc.code}", file=sys.stderr)
         app = release / "runtime/ppu/ppu.pyz"
         # The unit stays isolated (-I -B -S). Only the verified release zipapp
         # supplies these Python modules; never use PYTHONPATH or a checkout.
@@ -207,7 +215,7 @@ def installed_iic_adapters(product_root: Path = Path("/opt/plasma"),
             return {site for site in (1, 2) for protocol in ("swd", "iic", "spi", "uart")
                     if os.path.lexists(records / f"{protocol}-site{site}-admission")}
 
-        adapters = [IicEepromAdapter(
+        adapters.append(IicEepromAdapter(
             driver_abi="plasma_iic:1",
             session_factory=partial(root_iic_job_session,
                                     admit=partial(admission, "iic", "admit"),
@@ -215,7 +223,7 @@ def installed_iic_adapters(product_root: Path = Path("/opt/plasma"),
                                     router_library=native),
             identity=identity, startup_sealed_sites=owner_sites,
             platform={"platform": "linux-armv7", "board": "pynq-z2",
-                      "fpga_part": "xc7z020clg400-1"})]
+                      "fpga_part": "xc7z020clg400-1"}))
         # Legacy releases have no SPI adapter. The verifier above binds the
         # bootstrap source and helper tree to the same immutable release.
         if os.path.lexists(bootstrap / "ppu_site_adapter_spi.py"):
@@ -238,7 +246,7 @@ def installed_iic_adapters(product_root: Path = Path("/opt/plasma"),
         # An unavailable IIC release cannot stop the existing SWD service or
         # silently substitute a different binary.
         print(f"SITE_WORKER_IIC_NOT_READY:{type(exc).__name__}", file=sys.stderr)
-        return ()
+        return tuple(adapters)
 
 
 def build(run_dir: Path = RUN, state_dir: Path = STATE, *, adapter=None,
@@ -273,9 +281,13 @@ def maintain_evidence(core: worker.SiteWorkerCore, stop: threading.Event) -> Non
                 EVIDENCE_ACKS, partial(worker.runtime_idle_gate, RUNTIME_CONTROL))
             if cleaned is not None:
                 delay = EVIDENCE_NEXT_S if cleaned else EVIDENCE_RETRY_S
-            if getattr(core.adapter, "evidence_low", lambda: False)() is not low:
+            # One disk, one folder for each program; a PPU may lack either.
+            stores = [adapter for adapter in getattr(core, "_adapters", (core.adapter,))
+                      if hasattr(adapter, "evidence_low") and adapter.evidence_dir.is_dir()]
+            if any(store.evidence_low() for store in stores) is not low and stores:
                 low = not low
-                free, files, size = core.adapter.evidence_storage()
+                kept = [store.evidence_storage() for store in stores]
+                free, files, size = kept[0][0], sum(k[1] for k in kept), sum(k[2] for k in kept)
                 print(f"SITE_WORKER_EVIDENCE_STORAGE_{'LOW' if low else 'RECOVERED'}:free={free}"
                       f",kept_files={files},kept_bytes={size}", file=sys.stderr, flush=True)
         except Exception as exc:

@@ -64,6 +64,9 @@ MUTATIONS = {
     "last_write_gets_no_time": (CORE, "s->write_buffered ? drain_writes(",
                                 "0 ? drain_writes(",
                                 "last_write_behind_a_wait_is_not_lost"),
+    "client_may_repeat_after_the_limit": (
+        CORE, "return fault(s, PLASMA_SWD_ACK_WAIT);",
+        "return PLASMA_SWD_ACK_WAIT;", "the_last_allowed_repeat_still_succeeds"),
     "no_retry_limit": (CORE, "retries[head]++ == PLASMA_SWD_WAIT_RETRIES",
                        "retries[head]++ == 80u",
                        "endless_wait_stops_at_the_retry_limit"),

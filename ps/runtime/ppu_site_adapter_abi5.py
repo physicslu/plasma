@@ -277,7 +277,6 @@ class SafeOff:
                                       "termination_reason": self.termination_reason}}
 
 
-EVIDENCE_SCHEMA = "plasma.ppu.openocd-evidence.v2"  # v1 named neither Job nor result
 #: Limits of acknowledged PASS evidence (#1870, Owner 2026-12-30, provisional):
 #: 30 days of 8 Sites. The free space stays for Jobs, Receipts and updates.
 EVIDENCE_DAYS = 30
@@ -307,6 +306,8 @@ def _disk_bytes(info: os.stat_result) -> int:
 
 class Abi5OpenocdAdapter:
     name = "z2-abi5-swd-openocd5088"
+    #: The program of this adapter, in evidence and error names.
+    tool = "openocd"
     supports_stage_events = True
     supported_sites = frozenset({1, 2})
     # ``programming`` runs any
@@ -355,7 +356,7 @@ class Abi5OpenocdAdapter:
         self.reload_fence = Path(reload_fence)
         # systemd StateDirectory is root-owned and writable despite ProtectSystem=strict.
         state_root = Path(os.environ.get("STATE_DIRECTORY") or "/var/lib/plasma-site-worker")
-        self.evidence_dir = Path(evidence_dir) if evidence_dir is not None else state_root / "openocd-evidence"
+        self.evidence_dir = Path(evidence_dir) if evidence_dir is not None else state_root / f"{self.tool}-evidence"
         # Site -> Job that runs there (set by the Worker), and its last record.
         self.evidence_job: dict[int, str] = {}
         self._evidence_last: dict[int, tuple[Path, dict[str, Any]]] = {}
@@ -399,7 +400,7 @@ class Abi5OpenocdAdapter:
 
     @staticmethod
     def _pgrep_openocd() -> bool:
-        out = subprocess.run(["pgrep", "-x", "openocd"], capture_output=True, text=True,
+        out = subprocess.run(["pgrep", "-x", "openocd|plasma-stm32f1"], capture_output=True, text=True,
                              env={"PATH": "/usr/bin:/bin"})
         return bool(out.stdout.split())
 
@@ -422,6 +423,9 @@ class Abi5OpenocdAdapter:
         return [*self._base_argv(site),
                 "-c", "swd newdap bp cpu", "-c", "dap create bp.dap -chain-position bp.cpu",
                 "-c", "init", "-c", "echo PLASMA_DPREG0=[bp.dap dpreg 0]", "-c", "shutdown"]
+
+    def _routed(self, argv: list[str], site: int, route: str | None) -> list[str]:
+        return with_route(argv, self.adapter_driver, site, route)
 
     def _target_config(self, bound: FlashImage | FlashRange) -> str:
         """The bound target config must be a regular file inside this engine's
@@ -586,19 +590,11 @@ class Abi5OpenocdAdapter:
             raise TransportDenied("TRUNCATION_APPROVAL_UNEXPECTED")
         return plan, kept, pages
 
-    def _run_operations(self, site: int, operations: tuple[str, ...], *, deadline: float,
-                        cancel: threading.Event, image: FlashImage | None,
-                        flash_range: FlashRange | None,
-                        stage_event: Callable[[str, str], None] | None = None,
-                        finalization: str = NO_RESET,
-                        expected_identity: Mapping[str, Any] | None = None) -> Mapping[str, Any]:
-        """``programming`` (ordered erase / program / verify list) or ``read``.
-
-        One admitted OpenOCD session runs exactly the listed steps in order;
-        every step's evidence comes from what actually ran. With an Image the
-        erase range is the Image's erase window; erase-only and read act on
-        the bound range.
-        """
+    @staticmethod
+    def _bound(operations: tuple[str, ...], image: FlashImage | None,
+               flash_range: FlashRange | None,
+               ) -> tuple[FlashImage | FlashRange, int, int, int, int]:
+        """(bound, address, length, erase address, erase length) of one Job, re-proven."""
         if image is not None:
             if (flash_range is not None
                     or not (0 < image.span <= image.profile.flash_size)
@@ -622,6 +618,23 @@ class Abi5OpenocdAdapter:
             bound = flash_range
             address, length = flash_range.address, flash_range.length
             erase_address, erase_length = address, length
+        return bound, address, length, erase_address, erase_length
+
+    def _run_operations(self, site: int, operations: tuple[str, ...], *, deadline: float,
+                        cancel: threading.Event, image: FlashImage | None,
+                        flash_range: FlashRange | None,
+                        stage_event: Callable[[str, str], None] | None = None,
+                        finalization: str = NO_RESET,
+                        expected_identity: Mapping[str, Any] | None = None) -> Mapping[str, Any]:
+        """``programming`` (ordered erase / program / verify list) or ``read``.
+
+        One admitted OpenOCD session runs exactly the listed steps in order;
+        every step's evidence comes from what actually ran. With an Image the
+        erase range is the Image's erase window; erase-only and read act on
+        the bound range.
+        """
+        bound, address, length, erase_address, erase_length = self._bound(
+            operations, image, flash_range)
         base = {"icpn": bound.icpn, "target_config": bound.profile.target_config,
                 **self._clock_evidence(bound.profile)}
         def emit(stage: str, event: str) -> None:
@@ -873,7 +886,7 @@ class Abi5OpenocdAdapter:
             os.fsync(output.fileno())
 
         record = {
-            "schema": EVIDENCE_SCHEMA,
+            "schema": self._evidence_schema(),
             "site": site,
             "job_id": job_id,
             # Known only after the whole operation was judged: ``record_result``.
@@ -882,7 +895,7 @@ class Abi5OpenocdAdapter:
             "stdout_file": Path(filename).name,
             "stdout_bytes": len(raw),
             "stdout_sha256": hashlib.sha256(raw).hexdigest(),
-            "openocd_rc": rc,
+            f"{self.tool}_rc": rc,
             "safe_off_marker_present": safe_off.marker_present,
             "safe_off_verified": safe_off.verified,
             "admission_revoked": safe_off.admission_revoked,
@@ -923,6 +936,9 @@ class Abi5OpenocdAdapter:
     # files in ``closed`` are ever removed. FAIL, UNKNOWN, no ACK, damaged,
     # unknown and older records stay where they are. The Worker calls
     # ``maintain_evidence`` only while no Site can run (``SiteWorkerCore``).
+    def _evidence_schema(self) -> str:
+        return f"plasma.ppu.{self.tool}-evidence.v2"  # v1 named neither Job nor result
+
     def _record_path(self, site: int, job_id: str, number: int) -> Path:
         return self.evidence_dir / f"site{site}-{job_id}-r{number}.json"
 
@@ -1047,9 +1063,9 @@ class Abi5OpenocdAdapter:
             record = json.loads(path.read_bytes())
             raw = raw_path.read_bytes()
             captured = record["captured_unix_ns"]
-            if not (record["schema"] == EVIDENCE_SCHEMA and record["result"] == "PASS"
+            if not (record["schema"] == self._evidence_schema() and record["result"] == "PASS"
                     and record["site"] == site and record["job_id"] == job_id
-                    and record["openocd_rc"] == 0 and record["safe_off_verified"] is True
+                    and record[f"{self.tool}_rc"] == 0 and record["safe_off_verified"] is True
                     and record["termination_reason"] is None
                     and record["stdout_file"] == raw_path.name
                     and record["stdout_sha256"] == hashlib.sha256(raw).hexdigest()
@@ -1209,9 +1225,8 @@ class Abi5OpenocdAdapter:
                     denial += admission_denial_detail(payload)
             raise TransportDenied(denial)
         try:
-            openocd_argv = with_route(self._argv(site) if argv is None else argv,
-                                 self.adapter_driver, site,
-                                 admitted_route(a.stdout, site))
+            tool_argv = self._routed(self._argv(site) if argv is None else argv, site,
+                                     admitted_route(a.stdout, site))
             require_image_unchanged(self.identity, expected_identity)
         except TransportDenied:
             if not self._revoke(site):
@@ -1220,7 +1235,7 @@ class Abi5OpenocdAdapter:
         now = time.monotonic()
         timing["admission_ms"] = round((now - clock) * 1000.0, 1)
         timing.update(_admission_root_timing(a.stdout))
-        timing["openocd_start_unix_ms"] = _unix_ms()
+        timing[f"{self.tool}_start_unix_ms"] = _unix_ms()
         clock = now
         log, raw, reason, rc = "", b"", None, None
         child = None
@@ -1244,7 +1259,7 @@ class Abi5OpenocdAdapter:
                         except Exception:
                             pass  # Status delivery cannot interrupt the OpenOCD pipe.
         try:
-            child = self._popen(openocd_argv,
+            child = self._popen(tool_argv,
                                 stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 start_new_session=True, close_fds=True)
@@ -1283,7 +1298,7 @@ class Abi5OpenocdAdapter:
                 cleanup_error = True
         finally:
             now = time.monotonic()
-            timing["openocd_ms"] = round((now - clock) * 1000.0, 1)
+            timing[f"{self.tool}_ms"] = round((now - clock) * 1000.0, 1)
             revoked = self._revoke(site)
             timing["revoke_ms"] = round((time.monotonic() - now) * 1000.0, 1)
         safe_off = SafeOff(marker_present=SAFE_OFF.encode("ascii") in raw,
@@ -1291,26 +1306,26 @@ class Abi5OpenocdAdapter:
         try:
             self._save_openocd_evidence(site, raw, rc, safe_off)
         except Exception:
-            raise TransportUnknown("OPENOCD_EVIDENCE_WRITE_FAILED") from None
+            raise TransportUnknown(self.tool.upper() + "_EVIDENCE_WRITE_FAILED") from None
         if not revoked:
             raise TransportUnknown("ADMISSION_REVOKE_FAILED")
         if cleanup_error:
-            raise TransportUnknown("OPENOCD_CHILD_NOT_REAPED")
+            raise TransportUnknown(self.tool.upper() + "_CHILD_NOT_REAPED")
         if reason or operation_error:
             if not cleanup_probe:
-                raise TransportUnknown(reason or "OPENOCD_EXCEPTION:" + operation_error)
+                raise TransportUnknown(reason or self.tool.upper() + "_EXCEPTION:" + operation_error)
             # A killed or crashed child may have been in a SWD transaction.
             # A new bounded native-owner session must prove SAFE_OFF before
             # this failure may be offered to the Runtime for retry.
             if child is None:
-                raise TransportDenied("OPENOCD_START_FAILED:" + operation_error)
+                raise TransportDenied(self.tool.upper() + "_START_FAILED:" + operation_error)
             try:
                 self.verify_safe_off(site, deadline=time.monotonic() + CLEANUP_PROBE_MAX_S,
                                      expected_identity=expected_identity)
             except Exception as exc:
                 raise TransportUnknown((reason or operation_error) + ":CLEANUP_UNVERIFIED:" +
                                        getattr(exc, "code", type(exc).__name__)) from None
-            raise TransportFailed(reason or "OPENOCD_EXCEPTION:" + operation_error)
+            raise TransportFailed(reason or self.tool.upper() + "_EXCEPTION:" + operation_error)
         if not safe_off.marker_present:
             # Native ps_owner reports these before any MMIO or SWD access.
             # Another process may legitimately hold the Site lock; that is

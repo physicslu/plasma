@@ -180,8 +180,9 @@ def test_ack_files_leave_after_their_days(tmp_path):
 # --- OpenOCD evidence ------------------------------------------------------------------
 
 class Store:
-    def __init__(self, tmp_path, **options):
+    def __init__(self, tmp_path, tool="openocd", **options):
         self.adapter, _ = rig(tmp_path, **options)
+        self.adapter.tool = tool
         self.root = tmp_path / "private"
         self.acks = tmp_path / "acks"
         self.acks.mkdir()
@@ -287,6 +288,22 @@ def test_records_of_an_older_release_stay(tmp_path):
         (store.root / f"site2-abcdefgh.{suffix}").write_text("{}")
     store.ack("abcdefgh", "site2")
     assert store.run()["closed"] == 0 and len(list(store.root.glob("site2-*"))) == 2
+
+
+@pytest.mark.parametrize("tool,other", [("openocd", "native"), ("native", "openocd")])
+def test_each_program_closes_its_own_records_only(tmp_path, tool, other):
+    store = Store(tmp_path, tool)
+    own, failed, foreign, old, wrong = (
+        store.job(f"job-{n}", "FAIL" if n == 2 else "PASS") for n in range(1, 6))
+    record = json.loads(own.read_text())
+    assert record["schema"] == f"plasma.ppu.{tool}-evidence.v2" and record[f"{tool}_rc"] == 0
+    change(foreign, schema=f"plasma.ppu.{other}-evidence.v2")
+    change(old, schema=f"plasma.ppu.{tool}-evidence.v1")
+    change(wrong, **{f"{tool}_rc": 1})
+    store.ack(*(f"job-{n}" for n in range(1, 6)))
+    assert store.run()["closed"] == 1 and store.closed() == [own.name]
+    assert all(path.exists() and path.with_suffix(".stdout").exists()
+               for path in (failed, foreign, old, wrong))
 
 
 def test_failed_attempt_of_a_job_that_passed_later_stays(tmp_path):
@@ -988,3 +1005,20 @@ def test_low_disk_without_an_idle_window_removes_nothing(tmp_path, monkeypatch):
         assert not store.adapter.evidence_due(store.acks)  # nothing more may go: no gate for nothing
     finally:
         unit.close()
+
+
+def test_low_disk_is_told_for_every_program_also_without_openocd(tmp_path, monkeypatch, capsys):
+    stores = []
+    for tool in ("openocd", "native"):
+        (tmp_path / tool).mkdir()
+        stores.append(Store(tmp_path / tool, tool))
+    monkeypatch.setattr(abi5.os, "statvfs", lambda _path: SimpleNamespace(f_bavail=1, f_frsize=4096))
+    core_ = SimpleNamespace(maintain_evidence=lambda *_: None, adapter=stores[0].adapter,
+                            _adapters=(stores[0].adapter, object(), stores[1].adapter))
+    for kept, writer in ((2, stores[1]), (4, stores[0])):  # native only, then both
+        writer.job("bad", "FAIL")
+        turns = iter([False, False, True])
+        service.maintain_evidence(core_, SimpleNamespace(wait=lambda _delay: next(turns)))
+        [line] = capsys.readouterr().err.splitlines()
+        assert line.startswith(
+            f"SITE_WORKER_EVIDENCE_STORAGE_LOW:free=4096,kept_files={kept},kept_bytes=")
