@@ -6,6 +6,9 @@ VERSION="__PLASMA_VERSION__"
 RELEASE_ID="__PLASMA_RELEASE_ID__"
 RELEASE_ROOT="$PRODUCT_ROOT/releases/$RELEASE_ID"
 INSTALL_ROOT="$PRODUCT_ROOT/install"
+# The package brings both. Nothing is searched for on this Mac.
+PYTHON="$RELEASE_ROOT/host-runtime/python/bin/python3.12"
+NODE="$RELEASE_ROOT/host-runtime/node/bin/node"
 
 fail() {
   echo "Plasma Control Station installer: $*" >&2
@@ -35,59 +38,6 @@ user_home() {
     /usr/bin/awk '{ print $2 }'
 }
 
-version_ge() {
-  value="$(printf '%s' "$1" | /usr/bin/sed 's/^[^0-9]*//')"
-  major="$(printf '%s' "$value" | /usr/bin/awk -F. '{print $1+0}')"
-  minor="$(printf '%s' "$value" | /usr/bin/awk -F. '{print $2+0}')"
-  patch="$(printf '%s' "$value" | /usr/bin/awk -F. '{print $3+0}')"
-  req_major="$2"
-  req_minor="$3"
-  req_patch="$4"
-  [ "$major" -gt "$req_major" ] && return 0
-  [ "$major" -lt "$req_major" ] && return 1
-  [ "$minor" -gt "$req_minor" ] && return 0
-  [ "$minor" -lt "$req_minor" ] && return 1
-  [ "$patch" -ge "$req_patch" ]
-}
-
-resolve_python() {
-  home="$1"
-  for candidate in \
-    /opt/homebrew/bin/python3 \
-    /usr/local/bin/python3 \
-    /usr/bin/python3 \
-    "$home"/.pyenv/versions/*/bin/python3
-  do
-    [ -x "$candidate" ] || continue
-    version="$("$candidate" -c 'import sys; print(".".join(str(v) for v in sys.version_info[:3]))' 2>/dev/null || true)"
-    [ -n "$version" ] || continue
-    if version_ge "$version" 3 11 0 && "$candidate" -I "$RELEASE_ROOT/runtime/manager/prepare-venv.py" probe-release --runtime "$RELEASE_ROOT/runtime" >/dev/null 2>&1; then
-      printf '%s\n' "$candidate"
-      return 0
-    fi
-  done
-  return 1
-}
-
-resolve_node() {
-  home="$1"
-  for candidate in \
-    /opt/homebrew/bin/node \
-    /usr/local/bin/node \
-    /usr/bin/node \
-    "$home"/.nvm/versions/node/*/bin/node
-  do
-    [ -x "$candidate" ] || continue
-    version="$("$candidate" --version 2>/dev/null || true)"
-    [ -n "$version" ] || continue
-    if version_ge "$version" 22 13 0; then
-      printf '%s\n' "$candidate"
-      return 0
-    fi
-  done
-  return 1
-}
-
 [ "$(id -u)" -eq 0 ] || fail "postinstall must run as root"
 [ -d "$RELEASE_ROOT/runtime" ] || fail "runtime payload missing from $RELEASE_ROOT"
 [ -x "$RELEASE_ROOT/bin/run-manager.sh" ] || fail "Manager launch wrapper missing"
@@ -100,13 +50,13 @@ INSTALL_GROUP="$(/usr/bin/id -gn "$INSTALL_USER")"
 INSTALL_HOME="$(user_home "$INSTALL_USER")"
 [ -n "$INSTALL_HOME" ] && [ -d "$INSTALL_HOME" ] || fail "cannot determine home for $INSTALL_USER"
 
-PYTHON_PATH="$(resolve_python "$INSTALL_HOME" || true)"
-[ -n "$PYTHON_PATH" ] || fail "Python 3.12 with offline ensurepip not found as python3 in stable Homebrew/system/pyenv locations"
-NODE_PATH="$(resolve_node "$INSTALL_HOME" || true)"
-[ -n "$NODE_PATH" ] || fail "Node.js >= 22.13 not found in stable Homebrew/system/nvm locations"
+unset PYTHONHOME PYTHONPATH NODE_OPTIONS NODE_PATH
+MAC="macOS $(/usr/bin/sw_vers -productVersion), $(/usr/bin/uname -m)"
+"$PYTHON" -I -B -c "" || fail "the Python of this package does not run on this Mac ($MAC)"
+"$NODE" --version >/dev/null || fail "the Node.js of this package does not run on this Mac ($MAC)"
 
 [ -f "$RELEASE_ROOT/runtime/manager/run-manager.py" ] || fail "wheel-based Manager launcher missing"
-"$PYTHON_PATH" -I "$RELEASE_ROOT/runtime/manager/prepare-venv.py" prepare-release \
+"$PYTHON" -I -B "$RELEASE_ROOT/runtime/manager/prepare-venv.py" prepare-release \
   --runtime "$RELEASE_ROOT/runtime" --venv "$RELEASE_ROOT/manager-venv" || fail "offline Manager preparation failed; active release unchanged"
 
 USER_DATA_ROOT="$INSTALL_HOME/Library/Application Support/Plasma"
@@ -165,7 +115,7 @@ for label in com.plasma.mock com.plasma.manager com.plasma.console; do
 done
 
 set_current() {
-  "$PYTHON_PATH" -I - "$PRODUCT_ROOT" "$1" <<'PY'
+  "$PYTHON" -I - "$PRODUCT_ROOT" "$1" <<'PY'
 import os
 import sys
 from pathlib import Path
@@ -285,10 +235,10 @@ trap rollback_activation EXIT
 note "release prepared; stopping services"
 stop_services || fail "cannot stop existing LaunchAgents"
 note "services stopped"
-printf '%s\n' "$PYTHON_PATH" > "$INSTALL_ROOT/python-path"
-printf '%s\n' "$NODE_PATH" > "$INSTALL_ROOT/node-path"
+# Older releases recorded a Python and Node.js of the Mac here. A rollback restores them.
+rm -f "$INSTALL_ROOT/python-path" "$INSTALL_ROOT/node-path"
 printf '%s\n' "$INSTALL_USER" > "$INSTALL_ROOT/user"
-chmod 0644 "$INSTALL_ROOT/python-path" "$INSTALL_ROOT/node-path" "$INSTALL_ROOT/user"
+chmod 0644 "$INSTALL_ROOT/user"
 for label in com.plasma.mock com.plasma.manager com.plasma.console; do
   cp "$RELEASE_ROOT/launchd/$label.plist" "$USER_LAUNCH_ROOT/$label.plist"
   chown "$INSTALL_USER:$INSTALL_GROUP" "$USER_LAUNCH_ROOT/$label.plist"
@@ -304,6 +254,4 @@ start_service com.plasma.console || fail "cannot start Console LaunchAgent"
 wait_health "http://127.0.0.1:18000/" com.plasma.console || fail "Console health verification failed"
 
 echo "Plasma Control Station $VERSION ($RELEASE_ID) installed for $INSTALL_USER"
-echo "Python: $PYTHON_PATH"
-echo "Node.js: $NODE_PATH"
 exit 0

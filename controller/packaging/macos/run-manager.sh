@@ -26,6 +26,8 @@ if [ ! -f "$CONFIG_PATH" ]; then
 fi
 
 mkdir -p "$USER_DATA_ROOT/state" "$LOG_ROOT"
+# Settings of this Mac's own Python must not reach the product.
+unset PYTHONHOME PYTHONPATH
 # The Manager reads a persistent, explicitly provisioned SQLite Catalog.
 # Missing/unqualified data produces Selector HTTP 503; no Manifest fallback.
 : "${PLASMA_CATALOG_SQLITE_DB:=$USER_DATA_ROOT/state/catalog.sqlite3}"
