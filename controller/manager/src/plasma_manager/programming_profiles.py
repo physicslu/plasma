@@ -217,6 +217,7 @@ class ProgrammingProfileService:
             "catalog": ("UNAVAILABLE" if catalog is None else
                         "PRESENT" if record["exact_icpn"].casefold() in catalog else "ABSENT"),
             "constraints": None if route is None else profile_v2.profile_constraints(route),
+            "effective_programming": profile_v2.effective_programming(document),
             "electrical": self._electrical_view(record["exact_icpn"], document, electrical),
         }
 

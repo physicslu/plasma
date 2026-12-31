@@ -329,7 +329,8 @@ def test_nothing_is_written_after_an_error_or_a_timeout(tmp_path, chip, program_
 
 
 # What the program did before: it relied on the chip to hold the bus.
-READY = '''        if (flash_ready(100, "FLASH_PROGRAM_ERROR"))
+READY = '''        if ((busy_check || (a + 2) % BLOCK == 0 || a + 2 == last) &&
+            flash_ready(100, "FLASH_PROGRAM_ERROR"))
             return -1;
 '''
 LOOP_END = '''            sleep_us((long)(left * 1e3) + 1);
@@ -344,7 +345,7 @@ def test_the_model_catches_a_program_that_does_not_wait(tmp_path, chip, program_
     source = (C_ROOT / "stm32f1/plasma_stm32f1.c").read_text()
     assert source.count(READY) == source.count(LOOP_END) == 1
     (tmp_path / "old.c").write_text(source.replace(READY, "").replace(
-        LOOP_END, LOOP_END + READY.replace("        ", "    ", 1)))
+        LOOP_END, LOOP_END + '    if (flash_ready(100, "FLASH_PROGRAM_ERROR"))\n        return -1;\n'))
     old = build(tmp_path / "old", tmp_path / "old.c")
     chip.fault(f"lose-busy={nth}")
     adapter, _, _ = make_adapter(tmp_path, old, 5000)
@@ -369,8 +370,8 @@ def gaps(chip) -> list[int]:
     return [int(line[2], 16) for line in chip.did("gap")]
 
 
-@pytest.mark.parametrize("khz", [2000, 5000, 8000])
-@pytest.mark.parametrize("us", [70, 80])
+@pytest.mark.parametrize("khz", [2000, 5000, 12500])  # 12.5 MHz: 80 us only on the PS
+@pytest.mark.parametrize("us", [70, 80, 700])
 @pytest.mark.parametrize("size", [1, 2, 126, 1500, 2049])
 def test_without_the_busy_check_the_fpga_keeps_the_least_time(tmp_path, chip, program_file, khz,
                                                               us, size):
@@ -384,7 +385,9 @@ def test_without_the_busy_check_the_fpga_keeps_the_least_time(tmp_path, chip, pr
     if size > 2:
         assert min(gaps(chip)) >= us
         # Not a wait on top of the transfers: they count.
-        assert sorted(gaps(chip))[len(gaps(chip)) // 2] <= max(us, 3 * 54e3 / khz) + 1
+        by_fpga = us * khz / 1000 <= 656
+        assert sorted(gaps(chip))[len(gaps(chip)) // 2] <= max(us, 3 * 54e3 / khz) + (
+            1 if by_fpga else 200)
 
 
 def test_the_gap_test_sees_a_program_that_forgets_the_idle_clocks(tmp_path, chip):
@@ -439,28 +442,77 @@ def test_with_the_busy_check_the_pacing_is_a_least_time_too(tmp_path, chip, prog
     assert us or chip.did("gap") == plain_log
 
 
-@pytest.mark.parametrize("settings,code", [
-    ({"pacing_us": 0, "busy_check": False}, "PROFILE_PROGRAMMING_SETTINGS_INVALID"),
-    ({"pacing_us": 1001, "busy_check": True}, "PROFILE_PROGRAMMING_SETTINGS_INVALID"),
-    ({"pacing_us": 80.0, "busy_check": True}, "PROFILE_PROGRAMMING_SETTINGS_INVALID"),
-    ({"pacing_us": 80, "busy_check": 0}, "PROFILE_PROGRAMMING_SETTINGS_INVALID"),
-    ({"pacing_us": 80}, "PROFILE_PROGRAMMING_SETTINGS_INVALID"),
-    (None, "PROFILE_PROGRAMMING_SETTINGS_INVALID")])
-def test_the_worker_refuses_a_forbidden_pair(settings, code):
+def test_no_pacing_turns_the_busy_check_on(tmp_path, chip, program_file):
+    adapter, _, _ = make_adapter(tmp_path, program_file, 5000)
+    result = go(adapter, bind(d(1500), **paced(0, False)))
+    assert result["result"] == "PASS", result
+    assert result["flash_write"] == {"pacing_us": 0, "busy_check": True, "wait_extra_transfers": 0}
+    assert not chip.did("early", "wait")
+    # The program itself does the same when somebody calls it without the adapter.
+    chip.log.unlink()
+    (tmp_path / "image").write_bytes(d(4))
+    done = subprocess.run([program_file, "site=2", "khz=5000", "size=65536", "busy_check=0",
+                           f"data={tmp_path / 'image'}", "erase=0x08000000,1024",
+                           "write=0x08000000,4"], capture_output=True, text=True)
+    assert "PLASMA_PROGRAMMING pacing_us=0 busy_check=1 wait_extra=0" in done.stdout, done.stdout
+    assert not chip.did("early")
+
+
+@pytest.mark.parametrize("us", [1, 10, 50, 69])
+def test_a_pacing_below_the_program_time_is_allowed_and_never_a_false_pass(tmp_path, chip,
+                                                                           program_file, us):
+    adapter, _, _ = make_adapter(tmp_path, program_file, 5000)
+    chip.fault("slow-chip=70")
+    assert go(adapter, bind(d(1500), **paced(us)))["result"] == "PASS"
+    assert chip.memory[:1500] == d(1500) and min(gaps(chip)) >= us
+    chip.fault("slow-chip=70,lose-busy=3")
+    result = go(adapter, bind(d(1500), **paced(us)))
+    # The chip needs 70 us and lost one half-word: Verify finds it.
+    assert chip.did("lost")
+    assert (result["result"], result["code"]) == ("FAIL", "VERIFY_MISMATCH"), result
+
+
+@pytest.mark.parametrize("check", [True, False])
+def test_a_pacing_that_does_not_fit_into_the_job_is_refused_before_the_site(
+        tmp_path, chip, program_file, check):
+    adapter, argvs, _ = make_adapter(tmp_path, program_file)
+    with pytest.raises(worker.TransportDenied, match="PACING_EXCEEDS_JOB_TIME"):
+        go(adapter, bind(d(1500), **paced(1_000_000, check)))  # 750 s, the Job has 60 s
+    assert argvs == [] and chip.did("attach") == []
+    assert go(adapter, bind(d(4), **paced(1_000_000, check)))["result"] == "PASS"
+    assert min(gaps(chip)) >= 1_000_000
+
+
+@pytest.mark.parametrize("settings", [
+    {"pacing_us": 1_000_001, "busy_check": True}, {"pacing_us": -1}, {"pacing_us": True},
+    {"pacing_us": 80.0, "busy_check": True}, {"pacing_us": 80, "busy_check": 0}, {}, None,
+    {"pacing_us": 80, "other": 1}])
+def test_the_worker_refuses_malformed_settings(settings):
     with pytest.raises(worker.SiteWorkerDenied) as refused:
         bind(b"x", programming_settings=settings)
-    assert refused.value.code == code
+    assert refused.value.code == "PROFILE_PROGRAMMING_SETTINGS_INVALID"
 
 
-@pytest.mark.parametrize("extra", [
-    ["busy_check=0"], ["busy_check=0", "pacing_us=69"], ["pacing_us=1001"], ["busy_check=2"],
-    ["pacing_us=-1"], ["busy_check=0", "pacing_us=140", "khz=5000"],
-    ["busy_check=0", "pacing_us=80", "khz=10000"]])
-def test_the_program_refuses_a_pacing_it_cannot_keep(tmp_path, chip, program_file, extra):
+@pytest.mark.parametrize("extra", [["pacing_us=1000001"], ["busy_check=2"], ["pacing_us=-1"],
+                                   ["pacing_us=1.5"]])
+def test_the_program_refuses_malformed_settings(tmp_path, chip, program_file, extra):
     done = subprocess.run([program_file, "site=2", "khz=2000", "size=65536", *extra],
                           capture_output=True, text=True)
     assert done.returncode == 2 and "PLASMA_ERROR=ARGUMENT_INVALID" in done.stdout, done.stdout
     assert chip.did("attach") == []
+
+
+@pytest.mark.parametrize("report", ["", "pacing_us=80 busy_check=1 wait_extra=%u"])
+def test_a_program_that_did_not_do_as_told_is_a_failure(tmp_path, chip, report):
+    source = (C_ROOT / "stm32f1/plasma_stm32f1.c").read_text()
+    line = "PLASMA_PROGRAMMING pacing_us=%u busy_check=%d wait_extra=%u"
+    assert source.count(line) == 1
+    (tmp_path / "other.c").write_text(source.replace(line, "PLASMA_OTHER %u %d %u" if not report else
+                                                     line.replace("busy_check=%d", "busy_check=1%.0d")))
+    adapter, _, _ = make_adapter(tmp_path, build(tmp_path / "other", tmp_path / "other.c"), 5000)
+    result = go(adapter, bind(d(64), **paced(80)))
+    assert (result["result"], result["code"], result["safe_off"]) == (
+        "FAIL", "PROGRAMMING_SETTINGS_NOT_OBSERVED", True), result
 
 
 def test_openocd_never_ignores_the_settings(tmp_path):
@@ -478,37 +530,34 @@ def with_settings(route, clock=5_000_000, **settings):
     return profile_v2.apply_profile(route, profile_v2.parse_profile_v2(doc))
 
 
-@pytest.mark.parametrize("clock,settings,code", [
-    (5_000_000, {"programming_pacing_us": 0, "busy_check_enable": False},
-     "PACING_TOO_SHORT_WITHOUT_BUSY_CHECK"),
-    (5_000_000, {"programming_pacing_us": 69, "busy_check_enable": False},
-     "PACING_TOO_SHORT_WITHOUT_BUSY_CHECK"),
-    (10_000_000, {"programming_pacing_us": 80, "busy_check_enable": False},
-     "PACING_TOO_LONG_FOR_SWD_CLOCK"),
-    (None, {"programming_pacing_us": 80, "busy_check_enable": False}, "PACING_NEEDS_SWD_CLOCK"),
-    (5_000_000, {"programming_pacing_us": 80}, "PROVIDER_SETTING_INVALID"),
-    (5_000_000, {"busy_check_enable": True}, "PROVIDER_SETTING_INVALID"),
-    (5_000_000, {"programming_pacing_us": 1001, "busy_check_enable": True},
-     "PROVIDER_SETTING_INVALID"),
-    (5_000_000, {"programming_pacing_us": 80, "busy_check_enable": 1}, "PROVIDER_SETTING_INVALID")])
-def test_a_profile_with_a_forbidden_pair_is_not_saved(clock, settings, code):
+@pytest.mark.parametrize("settings,effective,risks", [
+    ({"programming_pacing_us": 0, "busy_check_enable": False}, (0, True), []),
+    ({"busy_check_enable": False}, (0, True), []),
+    ({"programming_pacing_us": 80}, (80, True), []),
+    ({"programming_pacing_us": 80, "busy_check_enable": False}, (80, False),
+     ["BUSY_CHECK_OFF_ENGINEERING_ONLY"]),
+    ({"programming_pacing_us": 69, "busy_check_enable": False}, (69, False),
+     ["BUSY_CHECK_OFF_ENGINEERING_ONLY", "PACING_BELOW_MANUFACTURER_PROGRAM_TIME"]),
+    ({"programming_pacing_us": 1_000_000, "busy_check_enable": True}, (1_000_000, True), [])])
+def test_bundle_and_worker_agree_on_the_effective_settings(settings, effective, risks):
     from plasma_opf import profile_v2
-    with pytest.raises(profile_v2.ProfileV2Error, match=code):
-        with_settings(native_route(), clock, **settings)
+    route = with_settings(native_route(), None, **settings)
+    chosen = bundle_v3.resource_set_descriptor(route)["constraints"]["programming_settings"]
+    assert json.loads(profile_v2.profile_from_resource_set(
+        bundle_v3.resource_set_descriptor(route)).canonical_json)["provider"]["settings"] == settings
+    values = dict(zip(("pacing_us", "busy_check"), effective))
+    assert bundle_v3.effective_programming_settings(chosen) == {**values, "risks": risks}
+    assert bind(b"x", programming_settings=chosen).profile.programming_settings == values
 
 
-def test_the_rule_of_the_bundle_and_of_the_program_are_the_same(tmp_path, chip, program_file):
-    for khz in (500, 2000, 3000, 5000, 8000, 10000, 12500):
-        for us in (69, 70, 80, 82, 83, 131, 132, 328, 329, 1000):
-            settings = {"pacing_us": us, "busy_check": False}
-            try:
-                bundle_v3.check_programming_settings(settings, worker.NATIVE_PROVIDER, khz * 1000)
-                allowed = True
-            except bundle_v3.BundleBuildError:
-                allowed = False
-            done = subprocess.run([program_file, "site=2", f"khz={khz}", f"pacing_us={us}",
-                                   "busy_check=0"], capture_output=True, text=True)
-            assert ("ARGUMENT_INVALID" not in done.stdout) is allowed, (khz, us, done.stdout)
+@pytest.mark.parametrize("settings", [
+    {"programming_pacing_us": 1_000_001}, {"programming_pacing_us": -1},
+    {"programming_pacing_us": 80.5}, {"programming_pacing_us": True},
+    {"programming_pacing_us": 80, "busy_check_enable": 1}])
+def test_a_profile_with_a_malformed_setting_is_not_saved(settings):
+    from plasma_opf import profile_v2
+    with pytest.raises(profile_v2.ProfileV2Error, match="PROVIDER_SETTING_INVALID"):
+        with_settings(native_route(), **settings)
 
 
 def test_only_this_provider_offers_the_settings_and_old_resources_keep_their_identity():
@@ -526,8 +575,13 @@ def test_only_this_provider_offers_the_settings_and_old_resources_keep_their_ide
         same = profile_v2.apply_profile(route, profile_v2.builtin_profile(route))
         assert bundle_v3.resource_set_descriptor(same) == plain
     data = json.loads(json.dumps({**json.loads(ROUTE.read_text())}))
-    data["profile"]["flash_profile"].update(paced(0))
-    with pytest.raises(bundle_v3.BundleBuildError, match="PACING_TOO_SHORT_WITHOUT_BUSY_CHECK"):
+    data["profile"]["flash_profile"].update(paced(1_000_001))
+    with pytest.raises(bundle_v3.BundleBuildError, match="PROGRAMMING_SETTINGS_INVALID"):
+        bundle_v3.parse_route(data)
+    data = json.loads(
+        (ROOT / "data/opf/programming-routes/z2-site2-stm32f103c8t6-operations.json").read_text())
+    data["profile"]["flash_profile"].update(paced(80))
+    with pytest.raises(bundle_v3.BundleBuildError, match="PROGRAMMING_SETTINGS_UNSUPPORTED"):
         bundle_v3.parse_route(data)
 
 

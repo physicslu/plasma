@@ -543,6 +543,16 @@ SINGLE_SESSION_PROCEDURES = (
 )
 
 
+_PROGRAMMING_KEYS = (("programming_pacing_us", "pacing_us"), ("busy_check_enable", "busy_check"))
+
+
+def effective_programming(document: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Effective pacing and BSY check of a Profile, with its risks; None: not set."""
+    settings = document["provider"]["settings"]
+    chosen = {key: settings[name] for name, key in _PROGRAMMING_KEYS if name in settings}
+    return bundle_v3.effective_programming_settings(chosen) if chosen else None
+
+
 def _derived_document(resource: Mapping[str, Any]) -> dict[str, Any]:
     """The Profile v2 document a Resource Set's own Route fields describe."""
     c = resource["constraints"]
@@ -562,8 +572,8 @@ def _derived_document(resource: Mapping[str, Any]) -> dict[str, Any]:
             {**({} if "transport_clock_hz" not in c
                 else {"swd_clock_hz": c["transport_clock_hz"]}),
              **({} if "programming_settings" not in c
-                else {"programming_pacing_us": c["programming_settings"]["pacing_us"],
-                      "busy_check_enable": c["programming_settings"]["busy_check"]})})},
+                else {name: c["programming_settings"][key] for name, key in _PROGRAMMING_KEYS
+                      if key in c["programming_settings"]})})},
         "memory": {"regions": [{
             "id": FLASH_REGION_ID, "address": c["flash_base"], "size": c["flash_size"],
             "erase_unit": c["erase_granularity"],
@@ -637,8 +647,6 @@ def provider_settings_schema(provider_id: str) -> dict[str, dict[str, Any]]:
 def _provider_settings(settings: Mapping[str, Any], provider_id: str) -> dict[str, Any]:
     schema = provider_settings_schema(provider_id)
     _need(set(settings) <= set(schema), "PROVIDER_SETTING_UNSUPPORTED")
-    pair = {"programming_pacing_us", "busy_check_enable"} & set(settings)
-    _need(len(pair) != 1, "PROVIDER_SETTING_INVALID")  # one alone would hide the other
     for name, value in settings.items():
         rule = schema[name]
         if rule["type"] == "boolean":
@@ -694,14 +702,9 @@ def apply_profile(route: bundle_v3.ProgrammingRoute,
     new_flash.update(flash_base=region["address"], flash_size=region["size"])
     if transport is not None:
         new_flash["transport_settings"] = transport
-    if "programming_pacing_us" in settings:
-        new_flash["programming_settings"] = {"pacing_us": settings["programming_pacing_us"],
-                                             "busy_check": settings["busy_check_enable"]}
-        try:
-            bundle_v3.check_programming_settings(new_flash["programming_settings"],
-                                                 route.provider_id, settings.get("swd_clock_hz"))
-        except bundle_v3.BundleBuildError as exc:
-            raise ProfileV2Error(str(exc)) from exc
+    programming = {key: settings[name] for name, key in _PROGRAMMING_KEYS if name in settings}
+    if programming:
+        new_flash["programming_settings"] = programming
     new_caps = dict(route.capabilities,
                     operations=[op for op in route_ops if op in region["operations"]],
                     max_image_bytes=min(route.max_image_bytes, region["size"]))

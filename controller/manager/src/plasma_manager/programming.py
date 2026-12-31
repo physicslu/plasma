@@ -3345,6 +3345,9 @@ class BundleProgrammingWorkflow:
                 "reported": (source.get("provider_settings")
                              if isinstance(source.get("provider_settings"), dict) else None),
                 "adapter_khz": source.get("adapter_khz"),
+                # What the program itself reported about its Flash writes (#2052).
+                **({"effective": dict(source["flash_write"])}
+                   if isinstance(source.get("flash_write"), dict) else {}),
             },
             "active_asset_set_sha256": echo.get("asset_set_sha256"),
             "active_generation": echo.get("generation"),

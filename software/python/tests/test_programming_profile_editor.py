@@ -703,6 +703,9 @@ def test_batch_freezes_one_profile_revision_for_every_site_and_cycle(tmp_path, c
     created = workflow.profiles.create({"display_name": "Fast", "base_route_id": PHYSICAL,
                                         "profile": document})["profile"]
     pid, frozen_sha = created["profile_id"], created["snapshot_sha256"]
+    # What the native Programmer reports about its Flash writes (#2052).
+    ran = {"pacing_us": 80, "busy_check": False, "wait_extra_transfers": 0}
+    gateway.evidence_extra = {"flash_write": ran}
     accepted = batches.start_batch(_batch_body(
         workflow, {"profile_id": pid, "revision": 1, "snapshot_sha256": frozen_sha},
         repeat=2, replace_ic_before_next_cycle=False))["batch"]
@@ -727,6 +730,7 @@ def test_batch_freezes_one_profile_revision_for_every_site_and_cycle(tmp_path, c
     assert receipt["observed_profile_snapshot_sha256"] == frozen_sha
     assert receipt["observed_execution_plan_sha256"] == receipt["expected_execution_plan_sha256"]
     assert receipt["provider_settings"]["planned"] == {"swd_clock_hz": 2_000_000}
+    assert receipt["provider_settings"]["effective"] == ran
     # Delete never breaks the Batch History: it holds its own frozen snapshot.
     workflow.profiles.delete(pid, 2)
     reloaded = ProgrammingBatchCoordinator(workflow, journal_path=tmp_path / "batches.json")

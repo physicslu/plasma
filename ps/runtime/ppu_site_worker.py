@@ -172,7 +172,7 @@ class FlashProfile:
     erase_granularity: int
     # Bundle Profile SWD clock; None retains the selected Engine default.
     clock_hz: int | None = None
-    # Bundle Profile settings of the native Programmer (#2052); None: its default.
+    # Effective settings of the native Programmer (#2052); None: its default.
     programming_settings: dict[str, Any] | None = None
 
     def erase_length(self, size: int) -> int:
@@ -439,12 +439,14 @@ def parse_flash_profile(raw: object) -> FlashProfile:
                  and clock_hz % 1000 == 0, "PROFILE_CLOCK_INVALID")
     programming = raw.get("programming_settings")
     if "programming_settings" in raw:
-        # Both or none; no pause and no BSY check together is never a mode.
-        _require(type(programming) is dict and set(programming) == {"pacing_us", "busy_check"}
-                 and type(programming["pacing_us"]) is int and 0 <= programming["pacing_us"] <= 1000
-                 and type(programming["busy_check"]) is bool
-                 and (programming["busy_check"] or programming["pacing_us"] > 0),
+        _require(type(programming) is dict and bool(programming)
+                 and set(programming) <= {"pacing_us", "busy_check"},
                  "PROFILE_PROGRAMMING_SETTINGS_INVALID")
+        pacing, check = programming.get("pacing_us", 0), programming.get("busy_check", True)
+        _require(type(pacing) is int and 0 <= pacing <= 1_000_000 and type(check) is bool,
+                 "PROFILE_PROGRAMMING_SETTINGS_INVALID")
+        # The effective values: without a pacing the BSY check is always on.
+        programming = {"pacing_us": pacing, "busy_check": check or pacing == 0}
     return FlashProfile(icpn, cfg, base, size, unit, clock_hz, programming)
 
 

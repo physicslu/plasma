@@ -64,7 +64,7 @@ enum { DP_ABORT = 0x0, DP_CTRL = 0x4, DP_SELECT = 0x8, DP_RDBUFF = 0xC,
 #define CR_LOCK 0x80u
 #define READ_TRIES 8
 #define TRANSFER_CLOCKS 46u /* request to parity, without the idle clocks */
-#define PROGRAM_MAX_US 70u /* longest half-word: ST DS5319 Rev 20, table 28 */
+#define PACING_MAX_US 1000000u
 #define PACED_QUEUE 128u /* bytes; 3 transfers for each half-word fit in one queue */
 
 static struct plasma_swd_fifo *swd;
@@ -74,7 +74,7 @@ static bool failed;
 static uint32_t wait_extra; /* transfers that the core needed after a WAIT */
 /* The least time between two half-words, and whether BSY = 0 is awaited. */
 static uint32_t pacing_us, idle_after_write, idle_after_tar;
-static bool busy_check = true;
+static bool busy_check = true, fpga_paced;
 /* What the Flash must hold after the steps so far, where that is known. */
 static uint8_t expected[FLASH_MAX], known[FLASH_MAX];
 
@@ -343,8 +343,9 @@ static uint32_t half_word(uint32_t a, uint32_t at, uint32_t length, const uint8_
 
 /* Without the BSY check (issue 2052, not the sequence of PM0075): the FPGA keeps
  * the least time between two half-words with the idle clocks behind the two AP
- * writes that each one needs. FLASH_SR is read once for each block. A half-word
- * that the chip loses sets no error bit: only the readback finds it. */
+ * writes that each one needs. Where they are too few, program() keeps the time
+ * on the PS. FLASH_SR is read once for each block. A half-word that the chip
+ * loses sets no error bit: only the readback finds it. */
 static int program_paced(uint32_t first, uint32_t last, uint32_t at, uint32_t length,
                          const uint8_t *data)
 {
@@ -376,16 +377,17 @@ static int program(uint32_t at, uint32_t length, const uint8_t *data)
     const uint32_t first = at & ~1u, last = (at + length + 1u) & ~1u, before = wait_extra;
     if (store(FLASH_CR, CR_PG))
         return fail("SWD_TRANSFER_FAILED");
-    if (!busy_check && program_paced(first, last, at, length, data))
+    if (fpga_paced && program_paced(first, last, at, length, data))
         return -1;
-    for (uint32_t a = first; busy_check && a < last; a += 2) {
+    for (uint32_t a = first; !fpga_paced && a < last; a += 2) {
         address(CSW_HALF, a);
         put(true, AP_DRW, half_word(a, at, length, data));
         get(false, DP_RDBUFF, NULL);
         if (flush())
             return fail("SWD_TRANSFER_FAILED");
         const double end = now_ms() + pacing_us / 1e3;
-        if (flash_ready(100, "FLASH_PROGRAM_ERROR"))
+        if ((busy_check || (a + 2) % BLOCK == 0 || a + 2 == last) &&
+            flash_ready(100, "FLASH_PROGRAM_ERROR"))
             return -1;
         for (double left; pacing_us && (left = end - now_ms()) > 0;)
             sleep_us((long)(left * 1e3) + 1);
@@ -449,14 +451,15 @@ static bool range(const char *text, uint32_t size, uint32_t *at, uint32_t *lengt
     return true;
 }
 
-/* From one half-word to the next: the write, RDBUFF and the next address. */
+/* From one half-word to the next: the write, RDBUFF and the next address.
+ * False: longer than their idle clocks can make it. */
 static bool pace(uint32_t us, uint32_t half)
 {
     const uint32_t need = (us * 50u + half - 1u) / half; /* SWCLK periods, rounded up */
     const uint32_t least = 3 * TRANSFER_CLOCKS + 3 * PLASMA_SWD_IDLE_DEFAULT;
     const uint32_t most = PLASMA_SWD_IDLE_MAX - PLASMA_SWD_IDLE_DEFAULT; /* more, each */
     const uint32_t more = need > least ? need - least : 0;
-    if (us < PROGRAM_MAX_US || more > 2 * most)
+    if (more > 2 * most)
         return false;
     idle_after_write = PLASMA_SWD_IDLE_DEFAULT + (more < most ? more : most);
     idle_after_tar = PLASMA_SWD_IDLE_DEFAULT + (more < most ? 0 : more - most);
@@ -494,7 +497,7 @@ int main(int argc, char **argv)
         else if ((text = option(argv[i], "size")))
             ok = !size && number(text, '\0', FLASH_MAX, &size, NULL) && size && size % PAGE == 0;
         else if ((text = option(argv[i], "pacing_us")))
-            ok = number(text, '\0', 1000, &pacing, NULL);
+            ok = number(text, '\0', PACING_MAX_US, &pacing, NULL);
         else if ((text = option(argv[i], "busy_check")))
             ok = number(text, '\0', 1, &check, NULL);
         else if ((text = option(argv[i], "data")))
@@ -530,9 +533,8 @@ int main(int argc, char **argv)
     half = half < PLASMA_SWD_HALF_MIN ? PLASMA_SWD_HALF_MIN
          : half > PLASMA_SWD_HALF_MAX ? PLASMA_SWD_HALF_MAX : half;
     pacing_us = (uint32_t)pacing;
-    busy_check = check;
-    if (!busy_check && !pace((uint32_t)pacing, half))
-        return usage("pacing_us");
+    busy_check = check || !pacing; /* one of the two always protects the write before */
+    fpga_paced = !busy_check && pace(pacing_us, half);
 
     if (plasma_swd_ps_owner_select_site((unsigned)site) ||
         (route && plasma_swd_ps_owner_select_route(route)))
