@@ -352,6 +352,8 @@ class OutputManager:
     on_diagnostics_error: Callable[[str, OSError], None] | None = field(
         default=None, repr=False, compare=False)
     _reported: set[str] = field(default_factory=set, init=False, repr=False, compare=False)
+    # Told once per start: a Job state that was left as it is (#2024 F5).
+    on_unrecovered: Callable[[str, str], None] | None = field(default=None, repr=False, compare=False)
     # Where a verified PASS ACK is told to the Site Worker (#1870); None: no Worker.
     evidence_acks: Path | None = field(default=None, repr=False, compare=False)
     _controller_time: float | None = field(default=None, init=False, repr=False, compare=False)
@@ -789,6 +791,10 @@ class OutputManager:
             paths.append(path)
         return paths
 
+    def _tell_unrecovered(self, name: str, reason: str) -> None:
+        if self.on_unrecovered is not None:
+            self.on_unrecovered(name, reason)
+
     def recover_incomplete(self) -> list[str]:
         recovered: list[str] = []
         if not self.root.exists():
@@ -801,9 +807,11 @@ class OutputManager:
             state_path = directory / "job_state.json"
             try:
                 state = json.loads(state_path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):  # not UTF-8 or not JSON
+            except (OSError, ValueError) as exc:  # not UTF-8 or not JSON
+                self._tell_unrecovered(directory.name, type(exc).__name__)
                 continue
             if not isinstance(state, dict):
+                self._tell_unrecovered(directory.name, "not an object")
                 continue
             if state.get("state") not in {JobState.QUEUED.value, JobState.RUNNING.value}:
                 continue
@@ -824,8 +832,10 @@ class OutputManager:
                 operation = Operation(state["operation"])
             except (KeyError, TypeError, ValueError, PlasmaError):
                 # Corrupt state stays unavailable to exact-ID recovery.
+                self._tell_unrecovered(directory.name, "invalid identity")
                 continue
             if state_path.parent.name != job_id:
+                self._tell_unrecovered(directory.name, "identity of another Job")
                 continue
             result = JobResult(
                 job_id=job_id, site_id=site_id, operation=operation,

@@ -162,7 +162,9 @@ class SiteManager:
             max_receipts=config.server.receipt_max_count,
             max_storage_bytes=config.server.receipt_max_storage_bytes,
             on_diagnostics_error=lambda name, exc: self._storage_event(
-                "ppu_job_diagnostics_unreadable", exc, level="WARNING", directory=name))
+                "ppu_job_diagnostics_unreadable", exc, level="WARNING", directory=name),
+            on_unrecovered=lambda name, reason: self.server_log.event(
+                "WARNING", "ppu_job_state_unrecovered", job_id=name, reason=reason))
         self.server_log = ServerEventLogger(config.server.log_root)
         self._log_limits = {"max_days": config.server.server_log_max_days,
                             "max_bytes": config.server.server_log_max_bytes}
