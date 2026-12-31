@@ -171,6 +171,8 @@ class _LogFile:
 
 
 DAY_FOLDER = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
+#: The names this logger gives: the file in use and its numbered parts, no copy.
+SERVER_LOG_NAME = re.compile(r"server\.log(\.[1-9][0-9]*)?\Z")
 #: A longer ``server.log`` goes on in a new file, so that no single file, which
 #: is never removed while in use, can hold more than a part of the limit.
 SERVER_LOG_PART_BYTES = 64 * 1024 * 1024
@@ -222,8 +224,8 @@ class ServerEventLogger:
         files = []
         for folder in self._root.iterdir():
             if DAY_FOLDER.match(folder.name) and folder.is_dir() and not folder.is_symlink():
-                for path in folder.glob("server.log*"):
-                    if path.is_file() and not path.is_symlink():
+                for path in folder.iterdir():
+                    if SERVER_LOG_NAME.match(path.name) and path.is_file() and not path.is_symlink():
                         info = path.stat()
                         files.append((folder.name, info.st_mtime_ns, path, info.st_size))
         used = sum(size for *_, size in files)

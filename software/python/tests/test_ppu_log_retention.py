@@ -104,6 +104,23 @@ def test_log_leaves_by_age_and_the_file_in_use_and_unknown_files_stay(tmp_path):
     assert not young.exists() and "now" in log.path.read_text()
 
 
+@pytest.mark.parametrize("name", [
+    "server.log.backup", "server.log.1.backup", "server.log.bak", "server.log.1.gz", "server.log.gz",
+    "server.log.", "server.log.0", "server.log.01", "server.log.-1", "server.log.1\n", "server.log2",
+    "server.log~", "server.log.\u0661", "my-server.log", "SERVER.LOG"])
+def test_only_names_of_the_logger_leave_or_count(tmp_path, name):
+    log = ServerEventLogger(tmp_path)
+    kept = old_log(tmp_path, 40, size=5000, name=name)
+    young = old_log(tmp_path, 2)
+    # Neither the age nor the size of such a file removes anything.
+    assert prune(log, max_days=30, max_bytes=2000) == 0
+    assert kept.stat().st_size == 5000 and young.exists()
+    # The logger's own files of the same day still leave; the folder stays.
+    own = [old_log(tmp_path, 40, name=part) for part in ("server.log", "server.log.1", "server.log.12")]
+    assert prune(log, max_days=30, max_bytes=10**9) == 3
+    assert not any(path.exists() for path in own) and kept.exists() and young.exists()
+
+
 def test_log_leaves_oldest_first_at_the_size_limit(tmp_path):
     log = ServerEventLogger(tmp_path)
     files = [old_log(tmp_path, age) for age in (3, 2, 1)]
