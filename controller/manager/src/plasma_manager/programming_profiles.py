@@ -232,6 +232,7 @@ class ProgrammingProfileService:
                 "snapshot_sha256": snapshot.sha256, "profile": snapshot.data,
                 "status": "VALID", "errors": [],
                 "constraints": profile_v2.profile_constraints(route),
+                "effective_programming": profile_v2.effective_programming(snapshot.data),
                 "electrical": self._electrical_view(route.icpn, snapshot.data, electrical)}
 
     # ------------------------------------------------------------------ API

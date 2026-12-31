@@ -76,7 +76,7 @@ import EngineeringLogPanel, {
   type EngineeringLogEntry,
 } from "./engineering-log-panel";
 import {
-  ProgrammingProfileSelector, selectedProfileOf, type ProfileSelection,
+  ProgrammingProfileSelector, programmingRows, selectedProfileOf, type ProfileSelection,
 } from "./programming-profile-editor";
 import type { CompletionPolicy, ProgrammingProfileView } from "./bundle-programming-api";
 import "./programming-workspace-base.css";
@@ -1195,6 +1195,7 @@ export default function ManagedProgrammingWorkspace() {
                   [t("pmode.stopPolicy"), stopPolicy.kind === "never" ? t("pmode.never") : String(stopPolicy.threshold)],
                   [t("programming.replaceIc"), replaceIc ? "YES" : "NO"],
                   [t("programming.profile"), selectedProfile?.view.display_name ?? "Default"],
+                  ...programmingRows(selectedProfile?.view ?? null, operations, locale),
                   [t("programming.finalization"), finalization],
                 ],
               }}
