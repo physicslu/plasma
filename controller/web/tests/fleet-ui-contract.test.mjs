@@ -207,8 +207,10 @@ test("Fleet contract forwards the Manager's enrollment-proven PPU class (built-i
 });
 
 test("the storage state is told as reported, never guessed, and never blocks", async () => {
-  const load = async (name, drop = "") => import(`data:text/javascript;base64,${Buffer.from(ts.transpileModule(
-    (await readFile(new URL(name, import.meta.url), "utf8")).replace(drop, ""), {
+  const { readFile } = await import("node:fs/promises");
+  const { default: ts } = await import("typescript");
+  const load = async name => import(`data:text/javascript;base64,${Buffer.from(ts.transpileModule(
+    await readFile(new URL(name, import.meta.url), "utf8"), {
       compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 } }).outputText).toString("base64")}`);
   const { sanitizeManagerFleet } = await load("../app/fleet/fleet-contract.ts");
   const { healthState, storageWarning } = await load("../app/engineering/ppu-ui-state.ts");
