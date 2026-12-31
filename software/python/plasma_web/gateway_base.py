@@ -6,7 +6,6 @@ import base64
 import json
 import mimetypes
 import os
-import queue
 import sys
 import time
 from http import HTTPStatus
@@ -16,6 +15,7 @@ from typing import Any, Callable
 from urllib.parse import parse_qs, unquote, urlparse
 
 from plasma_client.client import PlasmaClient
+from plasma_core import idle_loops
 from plasma_core.assets import ProgrammingAsset
 from plasma_core.enums import JobState, Operation
 from plasma_core.errors import ErrorCode, PlasmaError
@@ -44,47 +44,8 @@ def _gateway_diagnostic(event: str, **fields: Any) -> None:
     )
 
 
-# Windows: every new event loop opens a local TCP pair (socket.socketpair), and its
-# ports stay in use for minutes after the loop is closed. One loop per request used
-# up to a third of all local ports (#1912), so finished loops are used again.
-_IDLE_LOOPS: queue.LifoQueue[asyncio.AbstractEventLoop] = queue.LifoQueue(maxsize=32)
-
-
 def _run(coro: Any) -> Any:
-    if sys.platform != "win32":
-        return asyncio.run(coro)
-    return _run_on_idle_loop(coro)
-
-
-def _run_on_idle_loop(coro: Any) -> Any:
-    try:
-        loop = _IDLE_LOOPS.get_nowait()
-    except queue.Empty:
-        loop = asyncio.new_event_loop()
-    clean = False
-    try:
-        return loop.run_until_complete(coro)
-    finally:
-        # Same end state as asyncio.run: no task of this request may live on.
-        try:
-            clean = not asyncio.all_tasks(loop)
-            if clean:
-                _IDLE_LOOPS.put_nowait(loop)
-        except queue.Full:
-            clean = False
-        if not clean:
-            _close_loop(loop)
-
-
-def _close_loop(loop: asyncio.AbstractEventLoop) -> None:
-    try:
-        tasks = asyncio.all_tasks(loop)
-        for task in tasks:
-            task.cancel()
-        if tasks:
-            loop.run_until_complete(asyncio.gather(*tasks, return_exceptions=True))
-    finally:
-        loop.close()
+    return idle_loops.run(coro) if sys.platform == "win32" else asyncio.run(coro)
 
 
 def _parse_site_id(value: Any) -> int:

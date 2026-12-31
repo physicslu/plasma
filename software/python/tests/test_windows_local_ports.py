@@ -8,7 +8,9 @@ import unittest
 from unittest import mock
 
 from plasma_client import client as client_module
+from plasma_core import idle_loops
 from plasma_core.errors import ErrorCode, PlasmaError
+from plasma_server.mock_ppu import _windows_pipe
 from plasma_web import gateway_base
 
 
@@ -18,8 +20,8 @@ class LocalPortTests(unittest.TestCase):
 
     @staticmethod
     def _close_idle_loops() -> None:
-        while not gateway_base._IDLE_LOOPS.empty():
-            gateway_base._IDLE_LOOPS.get_nowait().close()
+        while not idle_loops._IDLE.empty():
+            idle_loops._IDLE.get_nowait().close()
 
     def test_windows_connects_without_a_local_port_chosen_before(self) -> None:
         bound = []
@@ -63,8 +65,8 @@ class LocalPortTests(unittest.TestCase):
     def test_finished_loops_are_used_again(self) -> None:
         async def current():
             return asyncio.get_running_loop()
-        first = gateway_base._run_on_idle_loop(current())
-        self.assertIs(gateway_base._run_on_idle_loop(current()), first)
+        first = idle_loops.run(current())
+        self.assertIs(idle_loops.run(current()), first)
 
     def test_two_requests_at_once_never_share_a_loop(self) -> None:
         barrier, loops = threading.Barrier(2, timeout=10), []
@@ -72,7 +74,7 @@ class LocalPortTests(unittest.TestCase):
         async def current():
             loops.append(asyncio.get_running_loop())
             await asyncio.to_thread(barrier.wait)
-        threads = [threading.Thread(target=gateway_base._run_on_idle_loop, args=(current(),)) for _ in range(2)]
+        threads = [threading.Thread(target=idle_loops.run, args=(current(),)) for _ in range(2)]
         for thread in threads:
             thread.start()
         for thread in threads:
@@ -90,12 +92,87 @@ class LocalPortTests(unittest.TestCase):
             seen.append(asyncio.get_running_loop())
             seen.append(asyncio.ensure_future(asyncio.sleep(3600)))
         with self.assertRaises(OSError):
-            gateway_base._run_on_idle_loop(fail())
-        gateway_base._run_on_idle_loop(leave_a_task())
+            idle_loops.run(fail())
+        idle_loops.run(leave_a_task())
         self.assertIs(seen[0], seen[1])
         self.assertTrue(seen[2].cancelled())
         self.assertTrue(seen[1].is_closed())
-        self.assertTrue(gateway_base._IDLE_LOOPS.empty())
+        self.assertTrue(idle_loops._IDLE.empty())
+
+    def test_only_windows_uses_loops_again(self) -> None:
+        async def current():
+            return asyncio.get_running_loop()
+        with mock.patch.object(gateway_base.sys, "platform", "linux"):
+            self.assertTrue(gateway_base._run(current()).is_closed())
+        self.assertTrue(idle_loops._IDLE.empty())
+        with mock.patch.object(gateway_base.sys, "platform", "win32"):
+            self.assertFalse(gateway_base._run(current()).is_closed())
+
+
+class PipeClientLoopTests(unittest.TestCase):
+    """The loop rules of the Mock pipe client; a socket pair stands in for the pipe."""
+
+    def setUp(self) -> None:
+        self.addCleanup(LocalPortTests._close_idle_loops)
+        self.peers: list[socket.socket] = []
+        self.addCleanup(lambda: [peer.close() for peer in self.peers])
+
+        async def open_pair(_connection):
+            ours, theirs = socket.socketpair()
+            theirs.settimeout(10)
+            self.peers.append(theirs)
+            return await asyncio.open_connection(sock=ours)
+        for patch in (mock.patch.object(_windows_pipe.sys, "platform", "win32"),
+                      mock.patch.object(_windows_pipe.MockPipeConnection, "_open", open_pair)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def connect(self, timeout_s: float = 10):
+        return _windows_pipe.MockPipeConnection("0" * 32, "runtime", timeout_s=timeout_s)
+
+    def exchange(self, connection) -> bytes:
+        self.peers[-1].sendall(b"{}\n")
+        return connection.exchange(b"ask\n", 100)
+
+    def test_a_closed_connection_leaves_its_loop_to_the_next_one(self) -> None:
+        first = self.connect()
+        loop = first._loop
+        self.assertEqual(self.exchange(first), b"{}\n")
+        first.close()
+        self.assertEqual(self.peers[0].recv(100), b"ask\n")
+        self.assertEqual(self.peers[0].recv(100), b"")  # the server sees the end at once
+        second = self.connect()
+        self.assertIs(second._loop, loop)
+        self.assertEqual(self.exchange(second), b"{}\n")
+        second.close()
+
+    def test_an_open_connection_never_shares_its_loop(self) -> None:
+        held, other = self.connect(), self.connect()
+        self.assertIsNot(held._loop, other._loop)
+        other.close()
+        self.assertIsNot(self.connect()._loop, held._loop)
+
+    def test_a_second_close_cannot_touch_the_next_user(self) -> None:
+        first = self.connect()
+        first.close()
+        second = self.connect()
+        first.close()
+        with self.assertRaises(OSError):
+            first.exchange(b"late\n", 100)
+        self.assertTrue(idle_loops._IDLE.empty())
+        self.assertEqual(self.exchange(second), b"{}\n")
+        second.close()
+
+    def test_a_failed_connection_does_not_keep_its_loop(self) -> None:
+        silent = self.connect(timeout_s=0.05)
+        loop = silent._loop
+        with self.assertRaises(TimeoutError):
+            silent.exchange(b"ask\n", 100)
+        silent.close()
+        self.assertEqual(self.peers[0].recv(100), b"ask\n")  # sent once, never again
+        self.assertEqual(self.peers[0].recv(100), b"")
+        self.assertTrue(loop.is_closed())
+        self.assertTrue(idle_loops._IDLE.empty())
 
 
 if __name__ == "__main__":

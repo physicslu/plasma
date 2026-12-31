@@ -17,6 +17,8 @@ import re
 import sys
 from weakref import WeakSet
 
+from plasma_core import idle_loops
+
 
 class SecurityAttributes(c.Structure):
     # One class per process: ctypes keeps every class given to POINTER() forever.
@@ -207,12 +209,26 @@ class MockPipeConnection:
         self.timeout_s = timeout_s
         if sys.platform != "win32":
             raise OSError("Windows Mock pipes require native Windows")
-        self._runner = asyncio.Runner()
+        # Owned by this connection alone until close(); see plasma_core.idle_loops.
+        self._loop: asyncio.AbstractEventLoop | None = idle_loops.take()
+        self._reusable = True
         try:
-            self._reader, self._writer = self._runner.run(self._open())
+            self._reader, self._writer = self._run(self._open())
         except BaseException:
-            self._runner.close()
+            self._release()
             raise
+
+    def _run(self, coro):
+        try:
+            return self._loop.run_until_complete(coro)
+        except BaseException:
+            self._reusable = False  # the connection may still be active on this loop
+            raise
+
+    def _release(self) -> None:
+        loop, self._loop = self._loop, None
+        if loop is not None:
+            idle_loops.give_back(loop, reusable=self._reusable)
 
     async def _open(self) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
         from asyncio.windows_events import ProactorEventLoop
@@ -228,6 +244,9 @@ class MockPipeConnection:
         return reader, asyncio.StreamWriter(transport, protocol, reader, loop)
 
     def exchange(self, message: bytes, limit: int) -> bytes:
+        if self._loop is None:
+            raise OSError("Windows Mock pipe connection is closed")
+
         async def run() -> bytes:
             self._writer.write(message)
             await self._writer.drain()
@@ -236,18 +255,22 @@ class MockPipeConnection:
                 raise OSError("malformed Windows Mock pipe response")
             return data
 
-        return self._runner.run(asyncio.wait_for(run(), self.timeout_s))
+        return self._run(asyncio.wait_for(run(), self.timeout_s))
 
     def close(self) -> None:
         async def close_writer() -> None:
             self._writer.close()
-            with contextlib.suppress(OSError):
+            try:
                 await asyncio.wait_for(self._writer.wait_closed(), self.timeout_s)
+            except OSError:  # includes TimeoutError: it may not be closed yet
+                self._reusable = False
 
+        if self._loop is None:
+            return
         try:
-            self._runner.run(close_writer())
+            self._run(close_writer())
         finally:
-            self._runner.close()
+            self._release()
 
 
 def runtime_call(instance: str, request: dict) -> dict:
