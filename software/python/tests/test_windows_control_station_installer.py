@@ -722,6 +722,127 @@ finally:
     assert lock.read_bytes() == b"protected-state"
 
 
+def _link(kind, link, folder):
+    import subprocess
+    if kind == "symlink":
+        link.symlink_to(folder, target_is_directory=True)
+    elif sys.platform != "win32":
+        pytest.skip("requires native Windows junctions")
+    else:
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(folder)],
+                       check=True, capture_output=True, timeout=10)
+
+
+def _stored_set(tmp_path, monkeypatch, declared="fpga/image.json", stored="SET/fpga/image.json"):
+    """One real stored Set. ``read`` gets the real path of every file that is read."""
+    import os
+    spec = importlib.util.spec_from_file_location("native_asset_set", REPO_ROOT / "scripts/ppu_asset_set.py")
+    assert spec and spec.loader
+    assets = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(assets)
+    sha = lambda data: hashlib.sha256(data).hexdigest()  # noqa: E731
+    name, prefix = "a" * 64, "payload/packages/image/"
+    target = tmp_path / "assets/staged" / name
+    package = target / prefix
+    (package / "fpga").mkdir(parents=True)
+    image = json.dumps({
+        "schema": "plasma.fpga.image.v1", "image_id": "image", "firmware_name": "i.bin",
+        "firmware_sha256": sha(b"bin"), "board_id": "board", "fpga_part": "part",
+        "recovery_name": "base.bin", "recovery_sha256": "0" * 64, "abi_version": 5}).encode()
+    place = package / stored[4:] if stored.startswith("SET/") else tmp_path / "assets" / stored
+    place = Path(os.path.normpath(place))
+    place.parent.mkdir(parents=True, exist_ok=True)
+    files = {"fpga/i.bin": b"bin", "fpga/i.hwh": b"hwh", declared: image}
+    for path, data in ((package / "fpga/i.bin", b"bin"), (package / "fpga/i.hwh", b"hwh"), (place, image)):
+        path.write_bytes(data)
+    manifest = json.dumps({
+        "schema": assets.BUNDLE, "name": "bundle", "actions": ["install", "verify"],
+        "target": {"board": "board", "fpga_part": "part"},
+        "packages": [{"id": "image", "kind": "fpga-image", "version": "1", "requires": [], "files": [
+            {"path": prefix + path, "sha256": sha(data), "size": len(data), "executable": False}
+            for path, data in files.items()]}]}).encode()
+    (target / "manifest.json").write_bytes(manifest)
+    (target / "b3-install.json").write_text(json.dumps({
+        "schema": "plasma.ppu.b3-install.v1", "archive_sha256": name, "manifest_sha256": sha(manifest),
+        "bundle_name": "bundle", "bundle_version": "1", "files_verified": 3}))
+    read = []
+    for reader in ("_json_file", "_digest"):
+        real = getattr(assets, reader)
+        monkeypatch.setattr(assets, reader, lambda path, _real=real, **kw: (
+            read.append(os.path.realpath(path)), _real(path, **kw))[1])
+    return assets, target, place, read
+
+
+@pytest.mark.parametrize(("declared", "stored", "link"), [
+    ("fpga/image.json", "SET/fpga/image.json", None),
+    ("../other/image.json", "SET/../other/image.json", None),
+    ("..\\other\\image.json", "SET/../other/image.json", None),
+    ("..\\..\\..\\..\\..\\outside\\image.json", "outside/image.json", None),
+    (".. /other/image.json", "SET/../other/image.json", None),
+    (".../other/image.json", "SET/../other/image.json", None),
+    ("fpga/link/image.json", "outside/image.json", "symlink"),
+    ("fpga\\link\\image.json", "outside/image.json", "symlink"),
+    ("fpga/link/image.json", "outside/image.json", "junction"),
+    ("fpga\\link\\image.json", "outside/image.json", "junction"),
+])
+def test_a_stored_manifest_never_leads_out_of_its_set(tmp_path, monkeypatch, declared, stored, link):
+    """#2050: real files under the path rules of the system that runs this test."""
+    import os
+    assets, target, place, read = _stored_set(tmp_path, monkeypatch, declared, stored)
+    if link:
+        _link(link, target / "payload/packages/image/fpga/link", place.parent)
+    listed = assets.fpga_library(tmp_path, verify=())
+    if declared == "fpga/image.json":
+        assert [entry["image_id"] for entry in listed] == ["image"]
+        assert assets.verify_staged(tmp_path, target.name)["state"] == "VERIFIED"
+        assert os.path.realpath(place) in read
+        return
+    assert listed == []
+    with pytest.raises(assets.AssetSetError, match="DESCRIPTOR_INVALID|PARENT_UNTRUSTED"):
+        assets.verify_staged(tmp_path, target.name)
+    assert os.path.realpath(place) not in read
+
+
+@pytest.mark.parametrize("kind", ["symlink", "junction"])
+@pytest.mark.parametrize("folder", ["set", "staged", "assets"])
+def test_a_linked_set_folder_is_never_read(tmp_path, monkeypatch, folder, kind):
+    """#2050: the Set, or a folder above it, leads out of the store of this PPU."""
+    assets, target, _place, read = _stored_set(tmp_path, monkeypatch)
+    linked = {"set": target, "staged": target.parent, "assets": target.parents[1]}[folder]
+    linked.rename(tmp_path / "outside")
+    _link(kind, linked, tmp_path / "outside")
+    try:
+        listed = assets.fpga_library(tmp_path, verify=())
+    except assets.AssetSetError as exc:
+        assert str(exc) == "ASSET_SET_ROOT_UNTRUSTED" and folder != "set"
+    else:
+        assert listed == []
+    with pytest.raises(assets.AssetSetError, match="ASSET_SET_NOT_STAGED|ASSET_SET_ROOT_UNTRUSTED"):
+        assets.verify_staged(tmp_path, target.name)
+    assert read == []
+
+
+@pytest.mark.parametrize("kind", ["symlink", "junction"])
+@pytest.mark.parametrize("where", ["set", "inside"])
+def test_a_clean_up_changes_nothing_behind_a_link(tmp_path, monkeypatch, where, kind):
+    assets, target, _place, _read = _stored_set(tmp_path, monkeypatch)
+    (tmp_path / "assets/active.json").write_text(json.dumps({
+        "schema": assets.SCHEMA, "generation": 1, "asset_set_sha256": target.name,
+        "previous_asset_set_sha256": None}))
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "file").write_bytes(b"outside")
+    (outside / "file").chmod(0o444)
+    old = target.with_name("b" * 64)
+    if where == "inside":
+        old.mkdir()
+    _link(kind, old if where == "set" else old / "link", outside)
+    removed = assets.prune_staged(tmp_path, runtime_quiesced=True, limit=1)
+    assert removed == ([] if where == "set" else [old.name])
+    assert (outside / "file").read_bytes() == b"outside"
+    assert (outside / "file").stat().st_mode & 0o222 == 0
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="requires native Windows journal ACLs")
 def test_native_b3_reconciles_private_coordinator_journal(tmp_path, monkeypatch):
     import os

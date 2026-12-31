@@ -156,6 +156,8 @@ class ProgrammingError(Exception):
 class _StepFailure(Exception):
     """Definitive, safe failure: the device state is known (no unknown write)."""
 
+    refusal: Mapping[str, Any] = {}  # the PPU's own reason, for the step record
+
     def __init__(self, reason: str, outcome: str = "FAIL", *,
                  failure_domain: str = TARGET_NOT_READY) -> None:
         super().__init__(reason)
@@ -166,6 +168,16 @@ class _StepFailure(Exception):
 
 class _EvidenceInvalid(Exception):
     """A Run's evidence line is missing or does not verify: no ACK (CR08)."""
+
+
+def _refusal(answer: Any) -> dict[str, Any]:
+    """The PPU's own reason for a refused request, for the step record."""
+    answer = answer if isinstance(answer, dict) else {}
+    error = answer.get("error")
+    named = error if isinstance(error, dict) else {"code": error}
+    found = {key: answer.get(key) or named.get(key) for key in ("code", "message")}
+    return {**{key: value[:300] for key, value in found.items() if type(value) is str},
+            **{key: answer[key] for key in ("free_bytes", "required_bytes") if type(answer.get(key)) is int}}
 
 
 class _OutcomeUnknown(Exception):
@@ -2549,6 +2561,10 @@ class BundleProgrammingWorkflow:
         ``_OutcomeUnknown`` and is never resubmitted.
         """
         archive, digest = bundle.archive, bundle.archive_sha256
+
+        def rejected(reason: str, answer: Any) -> _StepFailure:
+            step("B1_UPLOAD", "FAIL", **_refusal(answer))
+            return _StepFailure(reason)
         if not self.gate.try_begin_platform_launch(alias):
             raise _StepFailure("PPU_CONTROL_PLANE_BUSY", outcome="BLOCKED")
         try:
@@ -2559,7 +2575,7 @@ class BundleProgrammingWorkflow:
                 upload = created.get("upload") if isinstance(created, dict) else None
                 upload_id = upload.get("upload_id") if isinstance(upload, dict) else None
                 if status not in (200, 201) or type(upload_id) is not str:
-                    raise _StepFailure("B1_UPLOAD_REJECTED")
+                    raise rejected("B1_UPLOAD_REJECTED", created)
                 # The PPU still holds these bytes and has just hashed them.
                 reused = upload.get("state") == "committed" and upload.get("sha256") == digest
                 for offset in range(0, 0 if reused else len(archive), UPLOAD_CHUNK_BYTES):
@@ -2569,13 +2585,13 @@ class BundleProgrammingWorkflow:
                         "sha256": bundle_v3.sha256_hex(part)})
                     got = receipt.get("upload") if isinstance(receipt, dict) else None
                     if status != 200 or not isinstance(got, dict) or got.get("received_bytes") != offset + len(part):
-                        raise _StepFailure("B1_CHUNK_REJECTED")
+                        raise rejected("B1_CHUNK_REJECTED", receipt)
                 if not reused:
                     status, created = self.coordinator.commit_upload(alias, upload_id)
                 got = created.get("upload") if isinstance(created, dict) else None
                 if status != 200 or not isinstance(got, dict) or got.get("state") != "committed" \
                         or got.get("sha256") != digest:
-                    raise _StepFailure("B1_COMMIT_REJECTED")
+                    raise rejected("B1_COMMIT_REJECTED", created)
                 step("B1_UPLOAD", "PASS", upload_id=upload_id, size=len(archive), reused=reused)
                 status, admitted = self.coordinator.start_deployment(
                     alias, {"kind": "bundle", "upload_id": upload_id, "archive_sha256": digest})
@@ -2598,7 +2614,11 @@ class BundleProgrammingWorkflow:
                     "b3_transaction_id": b3_tx, "mode": "activate", "fpga_load": False})
         finally:
             self.gate.end_platform_launch(alias)
-        self._await_deployment(alias, b3_tx, "B3")
+        try:
+            self._await_deployment(alias, b3_tx, "B3")
+        except _StepFailure as exc:
+            step("B3_ACTIVATE", "FAIL", transaction_id=b3_tx, **exc.refusal)
+            raise
         step("B3_ACTIVATE", "PASS", transaction_id=b3_tx)
 
     def _submit_deployment(self, alias: str, body: Mapping[str, Any], replaces: str,
@@ -2680,7 +2700,12 @@ class BundleProgrammingWorkflow:
                     raise _OutcomeUnknown(f"{prefix}_SUCCESS_EVIDENCE_MISSING")
                 return deployment
             if state in ("failed",):
-                raise _StepFailure(f"{prefix}_FAILED")
+                failure = _StepFailure(f"{prefix}_FAILED")
+                result = deployment.get("result")
+                storage = result.get("storage") if isinstance(result, dict) else None
+                failure.refusal = _refusal({"code": deployment.get("error_code"),
+                                            **(storage if isinstance(storage, dict) else {})})
+                raise failure
             if state not in ("queued", "running"):
                 raise _OutcomeUnknown(f"{prefix}_STATE_{str(state).upper()}")
             if self.monotonic() >= deadline:

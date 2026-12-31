@@ -48,11 +48,15 @@ def _m0_timing(event: str, **fields: Any) -> None:
 
 
 def _json_file(path: Path, *, max_bytes: int = 65536) -> dict[str, Any]:
-    if path.is_symlink() or not path.is_file() or path.stat().st_size > max_bytes:
+    try:
+        info = os.lstat(path)
+    except (OSError, ValueError) as exc:
+        raise AssetSetError("ASSET_SET_FILE_UNTRUSTED") from exc
+    if not stat.S_ISREG(info.st_mode) or info.st_size > max_bytes:
         raise AssetSetError("ASSET_SET_FILE_UNTRUSTED")
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError, UnicodeDecodeError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         raise AssetSetError("ASSET_SET_JSON_INVALID") from exc
     if not isinstance(value, dict):
         raise AssetSetError("ASSET_SET_JSON_INVALID")
@@ -79,6 +83,16 @@ def _digest(path: Path) -> str:
                        duration_ms=round((time.monotonic() - started) * 1000, 3))
 
 
+def _own_folder(path: Path | str) -> bool:
+    """A real folder: no symlink and, on Windows, no reparse point. A junction
+    is a folder for ``is_dir`` and ``lstat``, but it leads somewhere else."""
+    try:
+        info = os.lstat(path)
+    except (OSError, ValueError):
+        return False
+    return stat.S_ISDIR(info.st_mode) and not getattr(info, "st_file_attributes", 0) & 0x400
+
+
 def _root(product_root: Path) -> tuple[Path, Path, Path]:
     if not isinstance(product_root, Path) or not product_root.is_absolute():
         raise AssetSetError("ASSET_SET_ROOT_INVALID")
@@ -86,7 +100,7 @@ def _root(product_root: Path) -> tuple[Path, Path, Path]:
     staged = root / "staged"
     active = root / "active.json"
     for directory in (product_root, root, staged):
-        if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
+        if os.path.lexists(directory) and not _own_folder(directory):
             raise AssetSetError("ASSET_SET_ROOT_UNTRUSTED")
     if active.is_symlink():
         raise AssetSetError("ASSET_SET_ACTIVE_SYMLINK_DENIED")
@@ -99,6 +113,33 @@ def _inventory_fingerprint(root: Path) -> tuple:
                  for path in [root, *sorted(root.rglob("*"))] for info in [path.lstat()])
 
 
+def _declared_file(target: Path, package_id: str, entry: Any, parents: set[str]) -> Path:
+    """The staged file that one Manifest entry names: inside its own Package
+    and behind no symlinked folder. It reads no content. ``parents`` holds the
+    folders of this Set that this caller has already checked."""
+    if type(entry) is not dict:
+        raise AssetSetError("ASSET_SET_FILE_DESCRIPTOR_INVALID")
+    name, checksum, size = entry.get("path"), entry.get("sha256"), entry.get("size")
+    if (type(name) is not str
+            or not name.startswith("payload/packages/" + package_id + "/")
+            or "\\" in name or ".." in name.split("/")
+            or type(checksum) is not str or not HEX64.fullmatch(checksum)
+            or type(size) is not int or size < 0):
+        raise AssetSetError("ASSET_SET_FILE_DESCRIPTOR_INVALID")
+    # Reject symlinked intermediate directories BEFORE reading any
+    # content; a leaf-only symlink check would be insufficient.
+    # One lstat for each folder, on plain text: the list does this for 100 Sets.
+    parent = str(target)
+    for part in name.split("/")[:-1]:
+        parent += "/" + part
+        if parent in parents:
+            continue
+        if not _own_folder(parent):
+            raise AssetSetError("ASSET_SET_PARENT_UNTRUSTED")
+        parents.add(parent)
+    return target / name
+
+
 def verify_staged(product_root: Path, asset_set_sha256: str, *, _proofs: dict | None = None) -> dict[str, Any]:
     """Independently verify an immutable B3 Set before use or activation.
 
@@ -109,7 +150,7 @@ def verify_staged(product_root: Path, asset_set_sha256: str, *, _proofs: dict | 
         raise AssetSetError("ASSET_SET_SHA_INVALID")
     _assets, staged, _active = _root(product_root)
     target = staged / asset_set_sha256
-    if target.is_symlink() or not target.is_dir():
+    if not _own_folder(target):
         raise AssetSetError("ASSET_SET_NOT_STAGED")
     # Inventory passes a fresh per-request dictionary. Cache only a successful
     # full proof with unchanged filesystem identity; no programming caller uses it.
@@ -136,27 +177,13 @@ def verify_staged(product_root: Path, asset_set_sha256: str, *, _proofs: dict | 
         if type(entries) is not list or not entries:
             raise AssetSetError("ASSET_SET_PACKAGE_INVALID")
         for entry in entries:
-            if type(entry) is not dict:
+            dest = _declared_file(target, package["id"], entry, set())
+            if entry["path"] in expected:
                 raise AssetSetError("ASSET_SET_FILE_DESCRIPTOR_INVALID")
-            name, checksum, size = entry.get("path"), entry.get("sha256"), entry.get("size")
-            if (type(name) is not str
-                    or not name.startswith("payload/packages/" + package["id"] + "/")
-                    or ".." in Path(name).parts or name.startswith("/")
-                    or type(checksum) is not str or not HEX64.fullmatch(checksum)
-                    or type(size) is not int or size < 0 or name in expected):
-                raise AssetSetError("ASSET_SET_FILE_DESCRIPTOR_INVALID")
-            dest = target / name
-            # Reject symlinked intermediate directories BEFORE reading any
-            # content; a leaf-only symlink check would be insufficient.
-            parent = target
-            for part in Path(name).parts[:-1]:
-                parent = parent / part
-                if parent.is_symlink() or not parent.is_dir():
-                    raise AssetSetError("ASSET_SET_PARENT_UNTRUSTED")
             if (dest.is_symlink() or not dest.is_file()
-                    or dest.stat().st_size != size or _digest(dest) != checksum):
+                    or dest.stat().st_size != entry["size"] or _digest(dest) != entry["sha256"]):
                 raise AssetSetError("ASSET_SET_FILE_MISMATCH")
-            expected.add(name)
+            expected.add(entry["path"])
     if receipt.get("files_verified") != len(expected) - 2:
         raise AssetSetError("ASSET_SET_FILE_COUNT_MISMATCH")
     # Deny any extra file, symlink or unexpected filesystem object. One walk
@@ -195,6 +222,17 @@ def read_active(product_root: Path, *, _proofs: dict | None = None) -> dict[str,
     return _verified_active(product_root, _proofs=_proofs)[0]
 
 
+def _active_record(active: Path) -> dict[str, Any]:
+    record = _json_file(active)
+    if (record.get("schema") != SCHEMA
+            or type(record.get("generation")) is not int
+            or record["generation"] < 1
+            or type(record.get("asset_set_sha256")) is not str
+            or not HEX64.fullmatch(record["asset_set_sha256"])):
+        raise AssetSetError("ASSET_SET_ACTIVE_RECORD_INVALID")
+    return record
+
+
 def _verified_active(product_root: Path, *, _proofs: dict | None = None) -> tuple[dict[str, Any], str | None]:
     """``read_active`` plus the manifest SHA256 its full verification proved.
 
@@ -208,13 +246,7 @@ def _verified_active(product_root: Path, *, _proofs: dict | None = None) -> tupl
             "schema": SCHEMA, "state": "EMPTY",
             "asset_set_sha256": None, "ready": False, "fpga": "NOT_VERIFIED",
         }, None
-    record = _json_file(active)
-    if (record.get("schema") != SCHEMA
-            or type(record.get("generation")) is not int
-            or record["generation"] < 1
-            or type(record.get("asset_set_sha256")) is not str
-            or not HEX64.fullmatch(record["asset_set_sha256"])):
-        raise AssetSetError("ASSET_SET_ACTIVE_RECORD_INVALID")
+    record = _active_record(active)
     verified = verify_staged(product_root, record["asset_set_sha256"], _proofs=_proofs)
     return {
         "schema": SCHEMA, "state": "ACTIVE",
@@ -475,8 +507,11 @@ def bundle_has_fpga_image(product_root: Path, asset_set_sha256: str, *, _proofs:
 
 def _declared_fpga_image(target: Path) -> dict[str, Any]:
     """The one FPGA Image a staged Set declares. It proves no content:
-    ``resolve_staged_fpga_handoff`` adds the hashes that a use needs."""
+    ``resolve_staged_fpga_handoff`` adds the hashes that a use needs. A path is
+    checked before it is read, because the Manifest itself may be damaged."""
     manifest = _json_file(target / "manifest.json")
+    if manifest.get("schema") != BUNDLE:
+        raise AssetSetError("ASSET_SET_MANIFEST_OR_RECEIPT_INVALID")
     packages = manifest["packages"]
     fpga_packages = [p for p in packages if type(p) is dict and p.get("kind") == "fpga-image"]
     if len(fpga_packages) != 1:
@@ -486,9 +521,13 @@ def _declared_fpga_image(target: Path) -> dict[str, Any]:
         if (type(value) is not str or not 0 < len(value) <= 128
                 or not re.fullmatch(r"[A-Za-z0-9_.-]+", value)):
             raise AssetSetError("ASSET_HANDOFF_IDENTITY_INVALID")
+    parents: set[str] = set()
+    for item in fpga["files"]:
+        _declared_file(target, fpga["id"], item, parents)
+
     def files_with_suffix(suffix: str) -> list[dict[str, Any]]:
         return [item for item in fpga["files"]
-                if type(item) is dict and item.get("path", "").endswith(suffix)]
+                if item["path"].endswith(suffix)]
 
     binaries = files_with_suffix(".bin")
     bitstreams = files_with_suffix(".bit")
@@ -699,6 +738,7 @@ def activate_verified(
 
 #: Stored Sets kept on a PPU. An older one is sent again when it is needed.
 STAGED_SET_LIMIT = 100
+UNFINISHED_REMOVAL = re.compile(r"\.[0-9a-f]{64}\.removed\Z")
 
 
 def prune_staged(product_root: Path, *, runtime_quiesced: bool = False,
@@ -707,27 +747,37 @@ def prune_staged(product_root: Path, *, runtime_quiesced: bool = False,
 
     Same rule as ``activate_verified``: only under the Coordinator lock and a
     held Runtime lease, so no Site works. The Active Set, the one before it and
-    every catalogued Set stay; without a readable Active record nothing goes.
+    every catalogued Set stay. Nothing goes, not even the rest of an earlier
+    removal, unless the Active record is valid, its Set verifies in full and
+    the one before it is stored. Without anything to remove, nothing is hashed.
     """
     if runtime_quiesced is not True:
         raise AssetSetError("ASSET_SET_RUNTIME_QUIESCE_NOT_QUALIFIED")
     _assets, staged, active = _root(product_root)
-    record = _json_file(active)
+    record = _active_record(active)
     current, previous = record["asset_set_sha256"], record["previous_asset_set_sha256"]
-    if not (staged / current).is_dir() or not (previous is None or HEX64.fullmatch(previous)):
+    if previous is not None and (type(previous) is not str or not HEX64.fullmatch(previous)
+                                 or not _own_folder(staged / previous)):
         raise AssetSetError("ASSET_SET_ACTIVE_RECORD_INVALID")
     kept = {current, previous, *(entry["asset_set_sha256"] for entry in FPGA_LIBRARY)}
     stored = sorted((path.stat().st_mtime_ns, path.name) for path in staged.iterdir()
-                    if HEX64.fullmatch(path.name) and path.is_dir() and not path.is_symlink())
+                    if HEX64.fullmatch(path.name) and _own_folder(path))
     excess = max(0, len(stored) - limit)
     removed = [name for _age, name in stored if name not in kept][:excess]
+    unfinished = [path for path in staged.iterdir()
+                  if UNFINISHED_REMOVAL.fullmatch(path.name) and _own_folder(path)]
+    if not removed and not unfinished:
+        return []
+    verify_staged(product_root, current)
     for name in removed:
         # The name goes first: an interrupted removal is never half a Set.
-        (staged / name).rename(staged / f".{name}.removed")
-    for path in staged.glob(".*.removed"):
-        if sys.platform == "win32":  # a read-only file cannot be deleted there
-            for item in path.rglob("*"):
-                item.chmod(0o600)
+        unfinished.append((staged / name).rename(staged / f".{name}.removed"))
+    for path in unfinished:
+        if sys.platform == "win32":  # nothing read-only can be deleted there
+            for folder, folders, files in os.walk(path):
+                folders[:] = [name for name in folders if _own_folder(os.path.join(folder, name))]
+                for name in folders + files:
+                    os.chmod(os.path.join(folder, name), 0o600)
         shutil.rmtree(path)
     return removed
 
@@ -798,7 +848,7 @@ def fpga_library(product_root: Path, *, verify: Collection[str | None] | None = 
     if not staged.is_dir():
         return entries
     for candidate in sorted(staged.iterdir()):
-        if not HEX64.fullmatch(candidate.name) or candidate.is_symlink() or not candidate.is_dir():
+        if not HEX64.fullmatch(candidate.name) or not _own_folder(candidate):
             continue
         verified = verify is None or candidate.name in verify
         try:
