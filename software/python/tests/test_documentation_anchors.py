@@ -30,6 +30,17 @@ def test_anchors_follow_the_rules_of_github():
         "see-the-plan", "gate-1", "gate-1-1", "部署-規則"}
 
 
+@pytest.mark.parametrize("headings,anchors", [
+    (["Gate", "Gate-1", "Gate"], {"gate", "gate-1", "gate-2"}),
+    (["Gate", "Gate", "Gate-1"], {"gate", "gate-1", "gate-1-1"}),
+    (["Gate-1", "Gate", "Gate", "Gate"], {"gate-1", "gate", "gate-2", "gate-3"}),
+    (["Gate", "Gate-1", "Gate-2", "Gate", "Gate-1"],
+     {"gate", "gate-1", "gate-2", "gate-3", "gate-1-1"})])
+def test_two_headings_never_share_an_anchor(headings, anchors):
+    found = check.markdown_anchors("".join(f"## {heading}\n" for heading in headings))
+    assert found == anchors and len(found) == len(headings)
+
+
 @pytest.mark.parametrize("link,errors", [
     ("#verification-and-evidence", 0), ("other.md#gate-1-1", 0),
     ("#no-such-heading", 1), ("other.md#not-a-heading", 1)])

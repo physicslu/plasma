@@ -90,9 +90,11 @@ def markdown_anchors(text: str) -> set[str]:
             fence = ""
         elif not fence and (heading := re.match(r"^ {0,3}#{1,6}\s+(.+)$", line)):
             slug = github_anchor(heading.group(1))
-            count = duplicates.get(slug, 0)
-            duplicates[slug] = count + 1
-            anchors.add(slug if count == 0 else f"{slug}-{count}")
+            anchor = slug
+            while anchor in anchors:  # also taken by a heading "Gate 1" before
+                duplicates[slug] = duplicates.get(slug, 0) + 1
+                anchor = f"{slug}-{duplicates[slug]}"
+            anchors.add(anchor)
     return anchors
 
 
