@@ -898,6 +898,8 @@ jobs:
 
       # #2052 P5: the same released Programmers with licence texts and source, for
       # exported Projects. The result must be the file that the Controller pins.
+      # Never uploaded: this repository is public, and a Package goes to nobody
+      # before the licence questions of #2052 are answered.
       - name: Build the Programmer Packages of exactly these Programmers
         shell: bash
         env:
@@ -917,14 +919,6 @@ jobs:
           python scripts/programmer-package.py openocd-engine --check-pin --upstream "$upstream" \
             --payload "$RUNNER_TEMP"/openocd-artifact/plasma-openocd-*-linux-armv7l.tar.gz \
             --output "$out/plasma-programmer-openocd.zip"
-      - name: Upload the Programmer Packages
-        uses: actions/upload-artifact@v4
-        with:
-          name: plasma-programmer-packages-${{ steps.release.outputs.identity }}
-          path: ${{ runner.temp }}/programmer-packages/
-          if-no-files-found: error
-          retention-days: 14
-
       - name: Upload complete Z2 PS release candidate kit
         uses: actions/upload-artifact@v4
         with:
