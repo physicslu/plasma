@@ -530,7 +530,8 @@ class SiteManager:
     def _recovery_record(self, base: dict[str, Any], reason: str,
                          unproven: list[str] | None = None) -> dict[str, Any]:
         keep = {key: base.get(key) for key in (
-            "ppu_id", "owner_id", "asset_set_sha256", "generation", "resource_set_sha256")
+            "ppu_id", "owner_id", "asset_set_sha256", "generation", "resource_set_sha256",
+            "pinned_fpga_image_id", "observed_fpga_image_id")
             if base.get(key) is not None}
         reserved_epoch = base.get("reserved_epoch") or base.get("epoch")
         if type(reserved_epoch) is str:
@@ -596,8 +597,11 @@ class SiteManager:
                 return
             if observed == pinned:
                 return
+            images = {"pinned_fpga_image_id": pinned.get("image_id"),
+                      "observed_fpga_image_id": (observed or {}).get("image_id")}
             reservation = self._recovery_record(
-                record, "RESERVED_FPGA_IDENTITY_CHANGED",
+                {**record, **{key: value for key, value in images.items() if type(value) is str}},
+                "RESERVED_FPGA_IDENTITY_CHANGED",
                 sorted(job for job in record["job_ids"] if not self._job_safe_off_proven(job)))
             self._isolate(reservation)
         self.server_log.event("ERROR", "ppu_reserved_fpga_identity_changed",
@@ -837,6 +841,7 @@ class SiteManager:
         view = {key: record[key] for key in (
             "state", "ppu_id", "owner_id", "epoch", "asset_set_sha256", "generation",
             "resource_set_sha256", "reason", "recovery_id", "reserved_epoch",
+            "pinned_fpga_image_id", "observed_fpga_image_id",
             "unreadable_receipts", "unreadable_receipt_count") if key in record}
         view["epoch"] = self._runtime_epoch
         if isinstance(record.get("fpga_identity"), dict):
@@ -1004,6 +1009,8 @@ class SiteManager:
         self.server_log.event("WARNING", "ppu_resource_reservation_recovered",
                               ppu_id=self.config.ppu.id, recovery_id=recovery_id,
                               reason=record["reason"], owner_id=record.get("owner_id"),
+                              pinned_fpga_image_id=record.get("pinned_fpga_image_id"),
+                              observed_fpga_image_id=record.get("observed_fpga_image_id"),
                               proof=proof, unproven_job_ids=record.get("unproven_job_ids", []))
         self.server_log.flush()  # in a thread; this line is the only record of a recovery
         return self.resource_reservation_snapshot()
