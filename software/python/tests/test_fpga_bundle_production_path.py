@@ -28,7 +28,7 @@ from plasma_opf import bundle_v3
 from . import ppu_operation_state
 from .ppu_controller_fixture import seed_controller
 from .test_bundle_programming_workflow import (
-    EXTRA_RESOURCES, ICPN, ROUTES, custom_fpga_bundle, image,
+    EXTRA_RESOURCES, ICPN, ROUTES, custom_fpga_bundle, image, released_inventory,
 )
 from .test_ppu_b3_fpga_load_gate1 import engine, root_sandbox
 from .test_ppu_b3_z2_install_gate1 import make_coordinator
@@ -90,6 +90,9 @@ class Ppu:
         def with_runtime(alias):          # no Runtime release is installed here
             answer = status(alias)
             answer["bootstrap"]["runtime"] = {"state": "runtime_active"}
+            inventory = answer["bootstrap"].get("inventory") or {}
+            if "components" in inventory:   # served, but with no Programmer installed here
+                answer["bootstrap"]["inventory"] = released_inventory()
             return answer
 
         self.manager.status = with_runtime
@@ -278,7 +281,9 @@ def test_a_batch_reads_the_full_status_only_where_its_content_is_used(ppu, monke
         assert ppu.run(name)["outcome"] == "PASS"
         observed[kind] = (len(reads), len(ppu.loads) - loads)
     # The admission check of the Batch and, for new Resources, the upload's contracts.
-    assert observed == {"same": (1, 0), "firmware": (1, 0), "reuse": (2, 0), "switch": (2, 1)}
+    # Right before each change also the Programmer (#2052). A Manager takes that from
+    # the status its Platform gate just read; this one has no such gate.
+    assert observed == {"same": (1, 0), "firmware": (1, 0), "reuse": (3, 0), "switch": (4, 1)}
 
 
 def test_a_refused_fpga_load_leaves_the_set_active_and_starts_no_job(ppu):

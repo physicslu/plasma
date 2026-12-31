@@ -15,6 +15,7 @@ import json
 import re
 import sys
 import threading
+import time
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -265,6 +266,18 @@ def test_platform_inventory_is_deferred_while_a_platform_transaction_runs(ppu, m
     status, raw, _headers, _header, _context = _signed(server.server_port, "GET", "/v1/status", None)
     assert status == 200 and "components" in json.loads(raw)["inventory"]
     assert calls == [1]
+
+
+def test_the_inventory_is_there_as_soon_as_a_transaction_shows_its_end(ppu, monkeypatch):
+    """The terminal record comes before the end of the worker thread (#2052): a Batch
+    that starts then must not find its Programmer unreported."""
+    server, _paths = ppu
+    monkeypatch.setattr(service, "_deployment_api_record", lambda *_a: {
+        "transaction_id": "a" * 32, "state": "succeeded"})
+    server.deployment_thread = threading.Thread(target=lambda: time.sleep(.5), daemon=True)
+    server.deployment_thread.start()
+    status, raw, *_rest = _signed(server.server_port, "GET", "/v1/status", None)
+    assert status == 200 and "components" in json.loads(raw)["inventory"]
 
 
 @pytest.mark.parametrize("state,served", [("BOOTING", False), ("DEPLOYMENT", False), ("RECOVERY", True)])

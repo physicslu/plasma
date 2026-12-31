@@ -3421,8 +3421,9 @@ class BootstrapHandler(BaseHTTPRequestHandler):
                 # POLL-1: while a platform transaction runs, the deployment
                 # record above is the progress view; Inventory is deferred.
                 deploying = ((payload["deployment"] or {}).get("state") in {"queued", "running"}
-                             or (self.owner.deployment_thread is not None
-                                 and self.owner.deployment_thread.is_alive())
+                             # Not the tail of an ended worker: whoever saw its terminal
+                             # record may start a Batch, which needs this Inventory.
+                             or self.owner._deployment_running()
                              or payload["operation"]["operation_state"] in {"DEPLOYMENT", "BOOTING"})
                 payload["inventory"] = (
                     None if self._auth_context is None

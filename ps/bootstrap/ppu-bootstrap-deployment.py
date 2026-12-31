@@ -1466,6 +1466,22 @@ class DeploymentCoordinator:
                           driver_abi={engine_identity.get("adapter_driver"): engine_identity.get("driver_abi")})
         elif engine_identity:
             engine["detail"] = engine_identity.get("code")
+        # The Controller compares these with its released Programmers before START.
+        native = component("native-programmer")
+        try:
+            reports = self._site_engine().programmer_reports(
+                engine_identity, product, require_root=self.engine_require_root)
+        except Exception as exc:  # noqa: BLE001 - no report: the Controller refuses
+            native["detail"] = f"engine verifier unavailable: {type(exc).__name__}"
+        else:
+            engine["programmer"] = reports["openocd-engine"].get("programmer")
+            native["programmer"] = seen = reports["native-programmer"].get("programmer")
+            if seen is None:
+                native["detail"] = reports["native-programmer"]["code"]
+            else:
+                native.update(version=seen["version"], installed=True, active=True,
+                              integrity="VERIFIED",
+                              running=_running(units, ("plasma-site-worker.service",)))
         if isinstance(identity, dict) and engine.get("driver_abi"):
             declared = (identity.get("site_adapter") or {}).get("driver_abi") or {}
             (driver, abi), = engine["driver_abi"].items()
