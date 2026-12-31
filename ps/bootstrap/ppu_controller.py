@@ -1399,12 +1399,21 @@ class AdmissionServer(socketserver.ThreadingMixIn, getattr(socketserver, "UnixSt
         except FileNotFoundError:
             pass
         super().__init__(str(path), _AdmissionHandler)
-        gid = -1
-        if group is not None:
-            try:
-                gid = grp.getgrnam(group).gr_gid
-            except KeyError:
-                gid = -1
-        if gid >= 0 and os.geteuid() == 0:
-            os.chown(path, 0, gid)
-        os.chmod(path, 0o660 if gid >= 0 else 0o600)
+        self.path, self.missing_group = path, group
+        os.chmod(path, 0o600)
+        self.service_actions()
+
+    def service_actions(self) -> None:
+        """Open the socket to its group. On a new device the Bootstrap starts
+        before the Runtime installation creates that group, so the serving loop
+        looks again until it exists (#2024 F9); until then only root gets in."""
+        if self.missing_group is None:
+            return
+        try:
+            gid = grp.getgrnam(self.missing_group).gr_gid
+        except KeyError:
+            return
+        if os.geteuid() == 0:
+            os.chown(self.path, 0, gid)
+        os.chmod(self.path, 0o660)
+        self.missing_group = None
