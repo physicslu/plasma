@@ -242,6 +242,8 @@
     {"source": "catalog/tools/ic-support-kl25-live.sh", "component": "catalog.tools"},
     {"source": "tools/qualification/macos-control-station-installer-acceptance.py", "component": "tools.qualification"},
     {"source": "controller/packaging/tools/macos-control-station-pkg.py", "component": "tools.packaging"},
+    {"source": "controller/packaging/tools/linux-control-station-package.py", "component": "tools.packaging"},
+    {"source": "tools/qualification/linux-control-station-package-acceptance.py", "component": "tools.qualification"},
     {"source": "tools/qualification/manager-network-commissioning-crash-injector.py", "component": "tools.qualification"},
     {"source": "catalog/tools/microchip-phase1-swpc-vault-handoff-v1.py", "component": "catalog.tools"},
     {"source": "demo/tools/mock-cd-browser-stack.py", "component": "demo.tools"},

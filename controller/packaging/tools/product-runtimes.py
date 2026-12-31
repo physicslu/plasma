@@ -126,7 +126,7 @@ def fetch(platform: str, output: Path, archives: Path | None = None) -> dict[str
 
 
 def stage_unix_runtimes(platform: str, archives: Path, target: Path) -> dict[str, dict]:
-    """Unpack the locked archives and stage what PLASMA runs; return the lock records."""
+    """Unpack the locked archives and stage what PLASMA runs; return their manifest entries."""
     with tempfile.TemporaryDirectory(prefix="plasma-unix-runtimes-") as temporary:
         unpacked = Path(temporary) / "runtimes"
         records = fetch(platform, unpacked, archives)
@@ -143,17 +143,24 @@ def stage_unix_runtimes(platform: str, archives: Path, target: Path) -> dict[str
                 raise RuntimeLockError(f"bundled Python has a link to a file outside: {link.relative_to(unpacked)}")
         for name in RUNTIMES:
             (target / name / "bin").mkdir(parents=True)
-        # The interpreter needs only libraries of the system; libpython and Tcl/Tk stay out.
+        # The interpreter needs only libraries of the system. Left out: libpython,
+        # Tcl/Tk, and the Linux modules with Berkeley DB (license) and ncurses.
+        leave_out = ["site-packages", "__pycache__", "*.pyc", "tkinter", "idlelib", "turtledemo", "turtle.py", "_tkinter.*"]
+        if platform.startswith("linux-"):
+            leave_out += ["_dbm.*", "_curses.*", "_curses_panel.*", "readline.*"]
         shutil.copy2(python / "bin/python3.12", target / "python/bin/python3.12")
         shutil.copytree(library, target / "python/lib/python3.12", symlinks=True,
-                        ignore=shutil.ignore_patterns("site-packages", "__pycache__", "*.pyc", "tkinter",
-                                                      "idlelib", "turtledemo", "turtle.py", "_tkinter.*"))
+                        ignore=shutil.ignore_patterns(*leave_out))
         (target / "python/lib/python3.12/site-packages").mkdir()
         shutil.copy2(node / "bin/node", target / "node/bin/node")
         shutil.copy2(node / "LICENSE", target / "node/LICENSE")
         for program in ("python/bin/python3.12", "node/bin/node"):
             (target / program).chmod(0o755)
-    return records
+    return {name: {"version": records[name]["version"], "executable": f"host-runtime/{name}/{program}",
+                   "source": records[name]["url"], "archive_sha256": records[name]["archive_sha256"],
+                   "license": f"host-runtime/{name}/{license_file}"}
+            for name, program, license_file in (("python", "bin/python3.12", "lib/python3.12/LICENSE.txt"),
+                                                ("node", "bin/node", "LICENSE"))}
 
 
 def archive_all(output: Path, platform: str | None = None) -> None:

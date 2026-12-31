@@ -1,0 +1,24 @@
+[Unit]
+Description=PLASMA Control Station Console
+After=plasma-cs-manager.service
+Wants=plasma-cs-manager.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/plasma/control-station/current/runtime/console
+# Settings of this computer's own Node.js must not reach the product.
+UnsetEnvironment=NODE_OPTIONS NODE_PATH
+Environment=HOST=127.0.0.1
+Environment=PORT=18000
+Environment=PLASMA_FLEET_UI_ENABLED=1
+Environment=PLASMA_CONTROL_STATION_MODE=managed
+Environment=PLASMA_MANAGER_API_URL=http://127.0.0.1:18180
+Environment=PLASMA_MANAGER_MOCK_SETTINGS_ALIAS=mock-ppu-01
+EnvironmentFile=%h/.config/plasma/control-station/console.env
+ExecStart=/opt/plasma/control-station/current/host-runtime/node/bin/node /opt/plasma/control-station/current/runtime/console/server.js
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

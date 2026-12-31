@@ -10,6 +10,7 @@ on:
       - "tools/ci/component-artifact-cache.py"
       - "tools/qualification/control-station-runtime-acceptance.py"
       - "tools/qualification/control-station-runtime-smoke.py"
+      - "tools/qualification/linux-control-station-package-acceptance.py"
       - "controller/utilities/install/control-station-wheelhouse.py"
       - "controller/packaging/**"
       - "software/python/requirements/**"
@@ -111,6 +112,7 @@ jobs:
           software/python/tests/test_control_station_release.py
           software/python/tests/test_product_release.py
           software/python/tests/test_macos_control_station_installer.py
+          software/python/tests/test_linux_control_station_package.py
           software/python/tests/test_windows_control_station_installer.py
           controller/manager/tests/test_manager_registry_deployment_seeds.py
           software/python/tests/test_legacy_gateway_retirement.py
@@ -209,6 +211,36 @@ jobs:
             "$(command -v python)" tools/qualification/control-station-runtime-acceptance.py \
             --work-dir "$RUNNER_TEMP/controller-wheel-candidate" \
             --wheelhouse "$RUNNER_TEMP/controller-wheelhouse" "${catalog_args[@]}"
+      - name: Build the Linux package, and an earlier one to update from
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/controller-wheel-candidate" archives="$RUNNER_TEMP/plasma-runtime-archives"
+          python -I controller/packaging/tools/product-runtimes.py archive --platform linux-x86_64 --output "$archives"
+          # Same content under the identity of the parent commit. Never a product.
+          python controller/packaging/tools/control-station-release.py --runtime-dir "$root/runtime" \
+            --output-dir "$RUNNER_TEMP/earlier-release" --platform linux --architecture x86_64 --git-sha "$(git rev-parse HEAD^)"
+          for pair in "$root/releases:plasma-linux-package" "$RUNNER_TEMP/earlier-release:plasma-linux-earlier"; do
+            release="$(find "${pair%:*}" -maxdepth 1 -name '*.tar.gz' -print -quit)"
+            python controller/packaging/tools/linux-control-station-package.py --release-artifact "$release" \
+              --output-dir "$RUNNER_TEMP/${pair#*:}" --runtime-archives "$archives"
+          done
+      - name: Upload the unsigned Linux package
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-control-station-linux-package-${{ github.sha }}
+          path: ${{ runner.temp }}/plasma-linux-package/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload the earlier Linux package (test input only)
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-linux-earlier-${{ github.sha }}
+          path: ${{ runner.temp }}/plasma-linux-earlier/
+          if-no-files-found: error
+          retention-days: 1
       - name: Publish Product Catalog artifact (platform smoke only; explicit Engineering Publisher step)
         if: runner.os != 'Linux'
         shell: bash
@@ -251,3 +283,27 @@ jobs:
             ${{ runner.temp }}/console-component-sealed/receipt.json
           if-no-files-found: error
           retention-days: 30
+
+  linux-package:
+    needs: runtime-package
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ["ubuntu-22.04", "ubuntu-24.04"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: plasma-control-station-linux-package-${{ github.sha }}
+          path: ${{ runner.temp }}/candidate
+      - uses: actions/download-artifact@v4
+        with:
+          name: plasma-linux-earlier-${{ github.sha }}
+          path: ${{ runner.temp }}/earlier
+      - name: Install, use, update, go back and uninstall without a network
+        run: >-
+          sudo /usr/bin/python3 -I -B tools/qualification/linux-control-station-package-acceptance.py
+          --package "$RUNNER_TEMP"/candidate/*.tar.gz --earlier "$RUNNER_TEMP"/earlier/*.tar.gz

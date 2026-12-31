@@ -228,13 +228,13 @@ Platform adapters consume the same common application contract:
 Control Station runtime payload
         |
         +-- macOS launchd adapter      # unsigned .pkg pilot implemented
-        +-- Linux systemd adapter      # source-reference profile
+        +-- Linux systemd adapter      # offline package pilot; source profile for development hosts
         +-- Windows SCM adapter        # unsigned MSI pilot implemented
 ```
 
 The adapters own filesystem placement, service definitions, privileges, install lifecycle and host-specific logging integration. They must not fork the Console/BFF or Manager application behavior by operating system.
 
-macOS requires compatible local Node.js and full CPython with ensurepip. Windows stages a full pinned CPython and Node.js with the MSI. Both prepare a version-specific offline venv and separate immutable payload from mutable configuration/state/logs. Final native installer, upgrade/rollback, and air-gapped evidence remain required before Gate 2. Signing/notarization is outside this migration.
+Every package brings the locked CPython and Node.js ([Runtime Policy](runtime-policy.md)). All prepare a version-specific offline venv and separate immutable payload from mutable configuration/state/logs. Final native installer, upgrade/rollback, and air-gapped evidence remain required before Gate 2. Signing/notarization is outside this migration.
 
 ### Product Catalog authority and recovery
 
