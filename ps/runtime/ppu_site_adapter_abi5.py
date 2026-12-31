@@ -761,7 +761,7 @@ class Abi5OpenocdAdapter:
             elif "program" in operations:
                 written = self._commands(argv, _WRITE_CMD)
                 if (len(written) != 1 or int(written[0][0], 16) != address
-                        or wrote != [str(length)]):
+                        or not self._wrote_exactly(log, length)):
                     return failed("PROGRAM_RANGE_NOT_OBSERVED", rc, failed_step="program")
                 steps["program"] = {"write_address": address, "bytes_written": length,
                                     "image_sha256": image.sha256}
@@ -805,15 +805,19 @@ class Abi5OpenocdAdapter:
 
 
     @staticmethod
+    def _wrote_exactly(log: str, length: int) -> bool:
+        """OpenOCD skips bytes the real IC has no Flash for and says so only at
+        debug level: its count must be the Image plus the padding it reports."""
+        return ([int(n) for n in WROTE.findall(log)]
+                == [length + sum(map(int, _PADDED.findall(log)))])
+
+    @staticmethod
     def _hex_error(operations: tuple[str, ...], log: str, kept: list[tuple[int, bytes]],
                    dumps: list[tuple[Path, int, int]], *, checked: bool) -> tuple[str, str] | None:
         """(step, code) of the first HEX step not proven by what OpenOCD did."""
         total = sum(len(data) for _, data in kept)
         if "program" in operations:
-            # OpenOCD skips bytes the real IC has no Flash for and says so only at
-            # debug level: its count must be the file plus the padding it reports.
-            wrote = [int(n) for n in WROTE.findall(log)]
-            if wrote != [total + sum(map(int, _PADDED.findall(log)))]:
+            if not Abi5OpenocdAdapter._wrote_exactly(log, total):
                 return "program", "PROGRAM_RANGE_NOT_OBSERVED"
         if operations[-1] != "verify":
             return None

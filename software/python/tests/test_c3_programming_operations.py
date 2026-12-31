@@ -263,6 +263,45 @@ def test_every_legal_list_is_one_job_one_session_one_receipt(operations):
     run(scenario())
 
 
+@pytest.mark.parametrize("operations", [["program"], ["erase", "program"], ["program", "verify"],
+                                        ["erase", "program", "verify"]], ids="+".join)
+@pytest.mark.parametrize("length", [1, 1023, 1025])
+def test_an_image_of_odd_length_is_a_pass_and_stays_as_it_is(operations, length):
+    """OpenOCD pads the last half-word and counts the padding it reports (#2032)."""
+    image = FW_A[:1] * length
+
+    async def scenario():
+        with short_tmp() as folder:
+            stack, resource = ops_stack(folder)
+            async with stack:
+                status, job = await submit(stack, ops_body(resource, operations, image))
+                assert status == 202 and job["state"] == "success", json.dumps(job)
+                assert job["result"]["details"]["programming"]["steps"]["program"] == {
+                    "write_address": BASE, "bytes_written": length,
+                    "image_sha256": hashlib.sha256(image).hexdigest()}
+                assert bytes(stack.sim.memory[:length + 1]) == image + b"\xff"
+    run(scenario())
+
+
+@pytest.mark.parametrize("log", [
+    b"wrote 1026 bytes from file image in 0.1s\n",
+    b"Info : Padding image section 0 at 0x08000401 with 1 bytes (bank write end alignment)\n"
+    b"wrote 1025 bytes from file image in 0.1s\n",
+    b"Info : Padding image section 0 at 0x08000401 with 1 bytes (bank write end alignment)\n"
+    b"wrote 1024 bytes from file image in 0.1s\n"],
+    ids=["extra byte without padding", "count without the padding", "short write"])
+def test_a_count_that_the_reported_padding_does_not_explain_is_a_fail(log):
+    async def scenario():
+        with short_tmp() as folder:
+            stack, resource = ops_stack(folder)
+            async with stack:
+                stack.sim.write_log = log
+                _, job = await submit(stack, ops_body(resource, ["program"], b"\x5a" * 1025))
+                assert job["state"] != "success"
+                assert "PROGRAM_RANGE_NOT_OBSERVED" in json.dumps(job)
+    run(scenario())
+
+
 def test_program_only_never_erases_and_fails_on_a_non_erased_ic():
     async def scenario():
         with short_tmp() as folder:

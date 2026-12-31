@@ -288,6 +288,7 @@ class FlashSim:
         self.erase_report: tuple[int, int] | None = None  # forged OpenOCD erase report
         self.write_skew = 0  # simulated write landing away from the command
         self.flash_size = size  # what the IC really has; may be less than the Route states
+        self.write_log: bytes | None = None  # forged OpenOCD write report
         self.nor = False  # True: a write can only clear bits (real NOR Flash)
         # Command recorder: the -c commands OpenOCD actually reached, per run
         # (a failing command is recorded, nothing after it is).
@@ -379,6 +380,11 @@ class FlashSim:
                     log += self.write_ihex(Path(path.group(1)).read_bytes())
                     continue
                 data, start = Path(path.group(1)).read_bytes(), address(tail[0])
+                report = b""
+                if len(data) % 2:  # the STM32F1 driver writes half-words
+                    report = (b"Info : Padding image section 0 at 0x%08x with 1 bytes "
+                              b"(bank write end alignment)\n" % (self.base + start + len(data)))
+                    data += b"\xff"
                 start += self.write_skew
                 current = bytes(self.memory[start:start + len(data)])
                 if self.nor and any(new & ~old for old, new in zip(current, data)):
@@ -386,7 +392,8 @@ class FlashSim:
                     rc = 5
                     break
                 self.memory[start:start + len(data)] = data
-                log += b"wrote %d bytes from file image in 0.1s\n" % len(data)
+                report += b"wrote %d bytes from file image in 0.1s\n" % len(data)
+                log += self.write_log or report
             elif command.startswith("flash verify_image "):
                 if self.fail_at == "verify":
                     rc = 5
