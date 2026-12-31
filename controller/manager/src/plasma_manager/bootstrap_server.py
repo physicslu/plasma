@@ -63,6 +63,8 @@ CANONICAL_PROFILE_RE = re.compile(r"^/api/programming/profiles/([0-9a-f]{32})$")
 #: them. The user keeps the files; both Project routes answer and keep nothing.
 CANONICAL_PROJECTS = "/api/programming/projects"
 CANONICAL_PROJECT_OPEN = CANONICAL_PROJECTS + "/open"
+CANONICAL_PROJECT_EXPORT = CANONICAL_PROJECTS + "/export"
+CANONICAL_PROJECT_IMPORT = CANONICAL_PROJECTS + "/import"
 CANONICAL_FPGA_IMAGES = "/api/programming/fpga-images"
 #: PERF-04-01 unified production log: Console events, log files, settings.
 PRODUCTION_LOG = "/api/programming/production-log"
@@ -845,7 +847,8 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
     def _projects_request(self, parsed) -> bool:
         """Project files and the FPGA Images of this Controller; False: neither."""
         expected = {CANONICAL_FPGA_IMAGES: "GET", CANONICAL_PROJECTS: "POST",
-                    CANONICAL_PROJECT_OPEN: "POST"}.get(parsed.path)
+                    CANONICAL_PROJECT_OPEN: "POST", CANONICAL_PROJECT_EXPORT: "POST",
+                    CANONICAL_PROJECT_IMPORT: "POST"}.get(parsed.path)
         if expected is None:
             return False
         if self.command != expected:
@@ -864,8 +867,9 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
             projects = self._programming().projects
             return HTTPStatus.OK, (
                 {"ok": True, "fpga_images": projects.images.list()} if body is None
-                else projects.save(body) if parsed.path == CANONICAL_PROJECTS
-                else projects.open(body))
+                else {CANONICAL_PROJECTS: projects.save, CANONICAL_PROJECT_OPEN: projects.open,
+                      CANONICAL_PROJECT_EXPORT: projects.export,
+                      CANONICAL_PROJECT_IMPORT: projects.import_}[parsed.path](body))
         self._programming_call(action)
         return True
 

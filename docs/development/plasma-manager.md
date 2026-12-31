@@ -349,6 +349,8 @@ GET  /api/programming/fpga-images
 POST /api/programming/projects        icpn, config, image_base64, image_filename
                                       -> project, project_base64 (the file)
 POST /api/programming/projects/open   project_base64 -> project
+POST /api/programming/projects/export project_base64 -> project, export_base64
+POST /api/programming/projects/import export_base64 -> project, project_base64
 ```
 
 `config` is `{"profile_id", "revision"}`, `{"official": "physical" | "mock"}`, or
@@ -373,6 +375,20 @@ Batch. The Batch holds what it read at START; the file may then move or go.
 - The PPU must run the programming engine that the Project names. This proves the
   program file, not a complete package. The Project holds the identity of that engine,
   not its files.
+
+**Export and Import.** An export (`.plasma-export`) is a ZIP with the unchanged Project
+file, the Programmer Package it needs and, for a customer Route, `route.json`. It is
+never started itself: Import checks every part, keeps the Package and gives the Project
+file back. Import installs no Route and no Programmer. A customer Route that is missing
+is refused; an administrator takes `route.json` out of the file and adds it with
+`plasmactl route add`. An export may have at most 21.7 MiB, what one request can carry.
+
+A **Programmer Package** is one released Programmer, unchanged, with its licence texts
+and source (`scripts/programmer-package.py`). Its SHA-256 and size are pinned in
+`programmer_identity.PACKAGES`; the whole file is compared before anything in it is
+read, and no other file is ever kept. Packages are in `programmer-packages/` next to
+the registry state; `plasmactl programmer-package list|add|remove` manages them on the
+host. They do not reach a PPU: a PPU gets its Programmers with its own release.
 - A Profile saved without `job` still runs as before, but no Project can use it
   (`422 config_incomplete`). `job` is never taken over from an earlier revision.
 - An Official Config exists only where Route, FPGA Image and direct hardware

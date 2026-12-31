@@ -233,6 +233,26 @@ def fpga_image(manager_config: Path, action: str, value: Path | str | None) -> d
         raise FleetError(f"refused: {exc}") from exc
 
 
+def programmer_package(manager_config: Path, action: str, value: Path | str | None) -> dict:
+    """Programmer Packages of the Controller on this host, for exported Projects (#2052)."""
+    from .api import FleetError
+    try:
+        from plasma_manager.config import load_manager_config
+        from plasma_manager.programmer_packages import ProgrammerPackages
+    except ImportError as exc:
+        raise FleetError(f"a Controller library is unavailable: {exc.name or exc}") from exc
+    try:
+        packages = ProgrammerPackages(load_manager_config(manager_config).registry_state_path)
+        if action == "add":
+            value = packages.add(value)
+        elif action == "remove":
+            packages.remove(value)
+        return {"ok": True, **({"programmer_packages": packages.list()} if action == "list"
+                               else {"component": value, "action": action})}
+    except (ValueError, OSError, RuntimeError) as exc:
+        raise FleetError(f"refused: {exc}") from exc
+
+
 def customer_route(manager_config: Path, action: str, value: Path | str | None) -> dict:
     """Customer Programming Routes of the Controller on this host (#2012)."""
     from .api import FleetError

@@ -28,9 +28,10 @@ from typing import Any, Callable, Mapping
 
 from plasma_opf import bundle_v3, profile_v2
 
-from . import fpga_images, programmer_identity
+from . import fpga_images, programmer_identity, programmer_packages
 from .customer_routes import QUALIFICATION, CustomerRouteError, is_customer, parse_frozen
 from .fpga_images import FpgaImage, FpgaImageError, FpgaImages
+from .programmer_packages import ProgrammerPackageError, ProgrammerPackages
 from .programming import ProgrammingError, _strict_base64
 from .registry import write_state
 
@@ -87,6 +88,9 @@ def read_project(raw: bytes) -> tuple[dict[str, Any], bytes]:
         with zipfile.ZipFile(io.BytesIO(raw)) as source:
             infos = source.infolist()
             names = {item.filename for item in infos}
+            if programmer_packages.PACKAGE_MEMBER in names:
+                raise _refuse(409, "project_is_an_export",
+                              "this file is an exported Project; import it first")
             # Bounded before any member is read (a deflated member may expand).
             need(len(names) == len(infos) <= 65 and PROJECT_MEMBER in names
                  and source.getinfo(PROJECT_MEMBER).file_size <= MAX_DOCUMENT_BYTES
@@ -117,6 +121,7 @@ class ProjectService:
         self.workflow = workflow
         self._state = state_path
         self.images = FpgaImages(state_path, self._official_images)
+        self.packages = ProgrammerPackages(state_path)
 
     def _routes_root(self) -> Path:
         try:
@@ -360,6 +365,68 @@ class ProjectService:
             raise ProgrammingError(400, "invalid_request", "open carries exactly project_base64")
         return {"ok": True, "project": self._prove(*read_project(
             _strict_base64(body["project_base64"], "project")))[1]}
+
+    def export(self, body: object) -> dict[str, Any]:
+        """A Project, unchanged, with what another Controller may lack: the Package
+        of its Programmer and its customer Route."""
+        if not isinstance(body, Mapping) or set(body) != {"project_base64"}:
+            raise ProgrammingError(400, "invalid_request", "export carries exactly project_base64")
+        raw = _strict_base64(body["project_base64"], "project")
+        request, view = self._prove(*read_project(raw))
+        if view["programmer"] is None:
+            raise _refuse(422, "project_export_not_needed",
+                          "a Mock Project needs no Programmer; pass on the Project file itself")
+        component = view["programmer"]["component"]
+        try:
+            package = self.packages.get(programmer_packages.pin_of(view["programmer"]))
+        except ProgrammerPackageError as exc:
+            raise _refuse(409, "programmer_package_unavailable",
+                          f"the Programmer Package of {component} is not usable on this Controller "
+                          f"({exc}); add it with plasmactl programmer-package add") from exc
+        exported = programmer_packages.write_export(
+            raw, package, request.get("customer_route", {}).get("document"))
+        if len(exported) > programmer_packages.MAX_EXPORT_BYTES:
+            raise _refuse(413, "project_export_too_large",
+                          f"the export would have {len(exported)} bytes; at most "
+                          f"{programmer_packages.MAX_EXPORT_BYTES} can be imported again")
+        return {"ok": True, "project": view, "export_base64": base64.b64encode(exported).decode()}
+
+    def import_(self, body: object) -> dict[str, Any]:
+        """The Project file inside an export, after every check. Keeps the Programmer
+        Package; installs no Route and no Programmer."""
+        if not isinstance(body, Mapping) or set(body) != {"export_base64"}:
+            raise ProgrammingError(400, "invalid_request", "import carries exactly export_base64")
+        try:
+            raw, package, route = programmer_packages.read_export(
+                _strict_base64(body["export_base64"], "export"), MAX_PROJECT_BYTES)
+            component = programmer_packages.component_of(package)
+        except ProgrammerPackageError as exc:
+            raise _refuse(422, "project_export_invalid", f"the export was refused: {exc}") from exc
+        document, archive = read_project(raw)
+        named = document["route"]
+        customer = isinstance(named, Mapping) and is_customer(named.get("route_id"))
+        if (route is not None) is not customer or customer and _sha256(route) != named.get("route_sha256"):
+            raise _refuse(422, "project_export_invalid",
+                          "the Programming Route in the export is not the one of its Project")
+        try:
+            view = self._prove(document, archive)[1]
+        except ProgrammingError as exc:
+            if customer and exc.code == "project_route_unavailable":
+                raise _refuse(409, exc.code,
+                              f"the customer Programming Route {named['route_id']} is not usable on "
+                              "this Controller; an administrator can take route.json out of the "
+                              "export and add it with plasmactl route add") from exc
+            raise
+        if view["programmer"] is None or view["programmer"]["component"] != component:
+            raise _refuse(422, "project_export_invalid",
+                          "the Programmer Package in the export is not the one of its Project")
+        try:
+            programmer_packages.pin_of(view["programmer"])
+            self.packages.keep(package)
+        except (ProgrammerPackageError, OSError) as exc:
+            raise ProgrammingError(503, "programmer_package_unavailable",
+                                   f"the Programmer Package cannot be kept: {exc}") from exc
+        return {"ok": True, "project": view, "project_base64": base64.b64encode(raw).decode()}
 
     def _document(self, route: bundle_v3.ProgrammingRoute, route_sha: str,
                   profile: Mapping[str, Any] | None, job: Mapping[str, Any],

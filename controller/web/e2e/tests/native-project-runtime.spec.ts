@@ -163,6 +163,34 @@ async function runProject(page: Page) {
   return settled(page, traffic, 0);
 }
 
+test("Export Project -> Import on a Controller without the Programmer Package -> START", async ({ page }) => {
+  const traffic = observeManagedTraffic(page);
+  const first = await openEMode(page);
+  await first.job.getByRole("radio", { name: "Project", exact: true }).click();
+  await first.job.getByLabel("Project file to open").setInputFiles(project);
+  const download = page.waitForEvent("download");
+  await first.files.getByRole("button", { name: "Export Project…" }).click();
+  const exported = test.info().outputPath("line.plasma-export");
+  expect((await download).suggestedFilename()).toBe("line.plasma-export");
+  await (await download).saveAs(exported);
+
+  const packages = (files: string[]) => files.filter(name => /^programmer-packages\/./.test(name));
+  expect(packages((await ask()).files)).toHaveLength(1);
+  expect(packages((await ask("forget-package")).files)).toEqual([]);
+  await page.goto("about:blank");
+  const { job, start, status, site } = await openEMode(page);
+  await job.getByRole("radio", { name: "Project", exact: true }).click();
+  await job.getByLabel("Project file to open").setInputFiles(exported);
+  await expect(job.locator("[data-project-name]")).toHaveText("line.plasma");
+  expect(packages((await ask()).files)).toHaveLength(1);
+  await site.check();
+  await expect(status).toHaveText("BATCH READY");
+  await confirmProgrammingStart(start);
+  const { batch, runs } = await settled(page, traffic, 0);
+  expect(batch).toMatchObject({ outcome: "PASS", project: { qualification: MARK } });
+  expect(runs).toHaveLength(1);
+});
+
 test("Job Retry of the Config takes effect: a chip that loses a write fails three times", async ({ page }) => {
   await ask("fault drop-write=100");
   const { batch, runs } = await runProject(page);

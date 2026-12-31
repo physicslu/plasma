@@ -1,0 +1,19 @@
+PLASMA native STM32F1 Programmer
+================================
+The file payload/plasma-stm32f1 is a static program for linux-armv7l.
+
+License of the program: GNU General Public License, version 2 or later
+(GPL-2.0.txt). It comes WITHOUT ANY WARRANTY.
+
+Source, complete, in this package: source/plasma/software/native.
+Build: build_native_programmer() in source/plasma/scripts/ppu-runtime.py, with
+arm-linux-gnueabihf-gcc. With these files the program can be linked again with
+another version of the libraries below.
+
+Linked into the program:
+  GNU C Library   GNU Lesser General Public License, version 2.1 or later (LGPL-2.1.txt)
+  libgcc          GNU General Public License, version 3 (GPL-3.0.txt), with the
+                  GCC Runtime Library Exception, version 3.1:
+                  https://www.gnu.org/licenses/gcc-exception-3.1.html
+Both come from the Ubuntu cross compiler packages. The compiler version is recorded
+in the program (section .comment). Their source is not in this package.

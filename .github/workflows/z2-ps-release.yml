@@ -39,6 +39,8 @@ on:
       - "controller/manager/src/plasma_manager/programmer_identity.py"
       - "data/ic-support/target/plasma_stm32f103xl.cfg"
       - "scripts/ppu-runtime.py"
+      - "scripts/programmer-package.py"
+      - "release/licenses/**"
       - "tools/ci/component-artifact-cache.py"
       - "tools/ci/merged-validation-evidence.py"
       - ".github/cbo-impact-shadow.py"
@@ -214,6 +216,8 @@ on:
       - "controller/manager/src/plasma_manager/programmer_identity.py"
       - "data/ic-support/target/plasma_stm32f103xl.cfg"
       - "scripts/ppu-runtime.py"
+      - "scripts/programmer-package.py"
+      - "release/licenses/**"
       - "tools/ci/component-artifact-cache.py"
       - "tools/ci/merged-validation-evidence.py"
       - ".github/cbo-impact-shadow.py"
@@ -892,6 +896,29 @@ jobs:
             --volume "$PWD/software/python/tests/z2_kit_clean_install.py:/test/z2_kit_clean_install.py:ro" \
             plasma-z2-os-baseline python3 /test/z2_kit_clean_install.py "/input/$(basename "$KIT")"
 
+      # #2052 P5: the same released Programmers with licence texts and source, for
+      # exported Projects. The result must be the file that the Controller pins.
+      # Never uploaded: this repository is public, and a Package goes to nobody
+      # before the licence questions of #2052 are answered.
+      - name: Build the Programmer Packages of exactly these Programmers
+        shell: bash
+        env:
+          PPU_ARCHIVE: ${{ steps.release.outputs.archive }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/programmer-packages"; mkdir "$out"
+          tar -xzf "$PPU_ARCHIVE" -C "$RUNNER_TEMP" plasma-release/runtime/ppu/native/plasma-stm32f1
+          python scripts/programmer-package.py native-programmer --check-pin \
+            --payload "$RUNNER_TEMP/plasma-release/runtime/ppu/native/plasma-stm32f1" \
+            --output "$out/plasma-programmer-native-stm32f1.zip"
+          upstream="$RUNNER_TEMP/openocd-source"; commit="$(jq -r .upstream.commit release/plasma-openocd-engine.json)"
+          git init -q "$upstream"
+          git -C "$upstream" fetch -q --depth 1 "$(jq -r .upstream.repository release/plasma-openocd-engine.json)" "$commit"
+          git -C "$upstream" checkout -q "$commit"
+          git -C "$upstream" submodule --quiet update --init --depth 1 jimtcl
+          python scripts/programmer-package.py openocd-engine --check-pin --upstream "$upstream" \
+            --payload "$RUNNER_TEMP"/openocd-artifact/plasma-openocd-*-linux-armv7l.tar.gz \
+            --output "$out/plasma-programmer-openocd.zip"
       - name: Upload complete Z2 PS release candidate kit
         uses: actions/upload-artifact@v4
         with:

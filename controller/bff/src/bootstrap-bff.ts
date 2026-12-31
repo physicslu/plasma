@@ -45,7 +45,7 @@ const BOOTSTRAP_GET_ACTIONS = [
 const PROGRAMMING_POST_RESOURCES = [
   /^profiles$/,
   // A Config and Programming Image become the file the user keeps; or what a file is (#2052).
-  /^projects(?:\/open)?$/,
+  /^projects(?:\/(?:open|export|import))?$/,
   /^batches$/,
   new RegExp(`^batches/${RUN_ID}/stop$`),
   // Manual Repeat: the operator's Continue of one paused Site (WP-02).
@@ -339,7 +339,7 @@ async function authorizedAliases(
   // the same declared-PPU boundary as issuing a start.
   if (resource === "profiles" || PROFILE_RESOURCE.test(resource)) return declared ? [declared] : null;
   // Making or opening a Project file belongs to the Controller as well: same boundary.
-  if (resource === "projects" || resource === "projects/open") return declared ? [declared] : null;
+  if (/^projects(?:\/|$)/.test(resource)) return declared ? [declared] : null;
   // The production log belongs to this Controller too: same boundary.
   if (resource === "production-log/operator-events") {
     // Bind the recorded PPU to the same PPU whose capability is checked.
@@ -414,7 +414,7 @@ export async function relayManagerProgrammingRequest(
     }
     // Only a Batch and a Project carry a Bundle: they have the Manager's own body limit.
     body = request.method === "DELETE" ? undefined : await readManagedBody(
-      request, /^(?:batches|projects(?:\/open)?)$/.test(normalizedResource) ? undefined : MAX_BOOTSTRAP_BROWSER_REQUEST_BYTES);
+      request, /^(?:batches|projects(?:\/(?:open|export|import))?)$/.test(normalizedResource) ? undefined : MAX_BOOTSTRAP_BROWSER_REQUEST_BYTES);
     if (request.method !== "DELETE" && !body) {
       return json(413, {
         ok: false,

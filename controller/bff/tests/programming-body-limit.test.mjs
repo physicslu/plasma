@@ -96,7 +96,7 @@ test("a Batch with a Bundle of up to 21 MiB reaches the Manager unchanged", asyn
 test("a Project file of up to one Bundle reaches the Manager to be made, opened and started", async () => {
   const bytes = Buffer.from(JSON.stringify({ targets: [{ ppu_alias: "z2", site_ids: [1] }],
     project_base64: Buffer.alloc(21 * MIB + 256 * 1024, 0x5a).toString("base64") }));
-  for (const resource of ["projects", "projects/open", "batches"]) {
+  for (const resource of ["projects", "projects/open", "projects/export", "projects/import", "batches"]) {
     assert.equal((await relay(post(`programming/${resource}?ppu_alias=z2`, bytes).request, resource)).status, 200);
     assert.ok(forwarded.pop().equals(bytes));
   }
