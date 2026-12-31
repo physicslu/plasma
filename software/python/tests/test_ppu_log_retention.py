@@ -736,7 +736,9 @@ async def test_one_request_ends_the_round_for_every_program(tmp_path, monkeypatc
 
         def step(name, real):
             def run(*args, **options):
-                steps.append((name, unit.manager.resource_reservation_snapshot()["state"]))
+                if str(args[0]).endswith("/retention.tmp"):
+                    return real(*args, **options)  # the size list is written at the end
+                steps.append((name if name != "unlink" else str(args[0]), unit.manager.resource_reservation_snapshot()["state"]))
                 if len(steps) == 1:  # production comes during the first step of all
                     waiting.append(asyncio.run_coroutine_threadsafe(
                         asyncio.to_thread(unit.batch.acquire), loop))
