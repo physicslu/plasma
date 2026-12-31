@@ -212,6 +212,8 @@ class FakeGateway:
     """PPU Gateway fake. ``coordinator`` is the PPU's Active Set; the fake PPU
     reports the Resource identity it would derive (``resource_for``) and echoes
     the Binding it accepted, as the OFE-1B SiteManager does."""
+    evidence_extra: dict = {}  # more keys in the evidence of a programming Job
+
 
     def __init__(self, *, image: bytes, safe_off=True, readback_ok=True,
                  post_status=202, post_raises=False, post_rejection_pre_dispatch=False,
@@ -407,7 +409,7 @@ class FakeGateway:
                     steps.pop(name, None)
                 evidence = {"result": result, "operations": operations, "steps": steps,
                             "finalization": self._finalization(post),
-                            "safe_off": self.safe_off}
+                            "safe_off": self.safe_off, **self.evidence_extra}
             else:
                 data = self._read_bytes(length)
                 evidence = {"result": result, "read_address": address, "read_length": length,

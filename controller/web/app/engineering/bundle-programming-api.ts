@@ -722,7 +722,7 @@ export type ProfileRegion = {
 export type ProfileDocument = {
   schema: "plasma.programming-profile.v2";
   identity: { profile_id: string; part_number: string; manufacturer_icpn: string };
-  provider: { id: string; settings: { swd_clock_hz?: number } };
+  provider: { id: string; settings: { swd_clock_hz?: number; programming_pacing_us?: number; busy_check_enable?: boolean } };
   memory: { regions: ProfileRegion[] };
   workflows: Record<string, { steps: Array<Record<string, unknown>> }>;
   completion: { permitted: CompletionPolicy[] };
@@ -740,11 +740,12 @@ export type ProfileConstraints = {
     operations: string[]; max_regions: number; editable: string[];
     backends: Record<string, CapabilityState>;
   };
-  provider_settings: Record<string, {
+  // Other settings exist only for the Providers that declare them.
+  provider_settings: Record<string, unknown> & { swd_clock_hz?: {
     type: "integer"; unit: string; minimum: number; maximum: number; multiple_of: number;
     default: number | null; provider_range: { minimum: number; maximum: number };
     manufacturer_limit: number | null; route_value: number | null; editable: boolean;
-  }>;
+  } };
   read_only_settings: Record<string, string>;
   completion: { policies: CompletionPolicy[]; default: CompletionPolicy; route_permitted: CompletionPolicy[] };
   power_sources: Record<string, CapabilityState>;

@@ -635,6 +635,9 @@ class Abi5OpenocdAdapter:
         """
         bound, address, length, erase_address, erase_length = self._bound(
             operations, image, flash_range)
+        if bound.profile.programming_settings is not None:
+            # The loader of OpenOCD keeps its own time; never ignore a setting.
+            raise TransportDenied("PROGRAMMING_SETTINGS_UNSUPPORTED")
         base = {"icpn": bound.icpn, "target_config": bound.profile.target_config,
                 **self._clock_evidence(bound.profile)}
         def emit(stage: str, event: str) -> None:

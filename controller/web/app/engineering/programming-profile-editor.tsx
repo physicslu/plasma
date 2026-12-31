@@ -425,8 +425,13 @@ function ProfileEditor({ draft, view, dirty, saving, disabled, onChange, onSave,
                 onChange={event => {
                   setClockText(event.target.value);
                   const khz = parseNumber(event.target.value);
-                  update(next => ({ ...next, provider: { ...next.provider, settings: event.target.value.trim() === "" || khz == null
-                    ? {} : { swd_clock_hz: khz * 1000 } } }));
+                  // Only the clock changes here; every other Provider setting stays.
+                  update(next => {
+                    const others = { ...next.provider.settings };
+                    delete others.swd_clock_hz;
+                    return { ...next, provider: { ...next.provider, settings: event.target.value.trim() === "" || khz == null
+                      ? others : { ...others, swd_clock_hz: khz * 1000 } } };
+                  });
                 }} />
             </label>
             <table aria-label="SWD clock limits">
