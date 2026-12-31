@@ -107,9 +107,30 @@ jobs:
 
       - name: Install PPU build and test dependencies
         # The Runtime ships the PyYAML of this environment, so it is locked first.
+        # The project is installed without resolving, so pip cannot replace it;
+        # a project that needs another version stops the job.
         run: |
-          python -m pip install --require-hashes --only-binary=:all: -r software/python/requirements/ppu.lock
-          python -m pip install ./software/python pytest
+          cat > "$RUNNER_TEMP/locked-install.sh" <<'EOF'
+          set -euo pipefail
+          "$1" -m pip install --require-hashes --only-binary=:all: -r "$2/requirements/ppu.lock"
+          "$1" -m pip install --no-deps "$2"
+          "$1" -m pip check
+          EOF
+          bash "$RUNNER_TEMP/locked-install.sh" python ./software/python
+          python -m pip install pytest
+
+      - name: Refuse a project that does not accept the locked PyYAML
+        run: |
+          locked="$(sed -n 's/^pyyaml==\([^ ]*\).*/\1/p' software/python/requirements/ppu.lock)"
+          other="$RUNNER_TEMP/incompatible"
+          git worktree add --detach "$other" HEAD
+          sed -i 's/"PyYAML>=6\.0"/"PyYAML!='"$locked"'"/' "$other/software/python/pyproject.toml"
+          python -m venv "$RUNNER_TEMP/incompatible-venv"
+          if bash "$RUNNER_TEMP/locked-install.sh" "$RUNNER_TEMP/incompatible-venv/bin/python" "$other/software/python" > "$RUNNER_TEMP/incompatible.log" 2>&1; then
+            echo "an incompatible project was accepted" >&2; exit 1
+          fi
+          grep -i "has requirement PyYAML!=$locked, but you have pyyaml $locked" "$RUNNER_TEMP/incompatible.log"
+          git worktree remove --force "$other"
 
       - name: Verify merged PR validation evidence for PPU packaging regression
         id: packaging-evidence
