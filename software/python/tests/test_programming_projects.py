@@ -535,7 +535,8 @@ def test_a_running_batch_needs_neither_the_file_nor_the_page(bench, monkeypatch)
     seen = []
     real = programming_projects.read_project
     monkeypatch.setattr(programming_projects, "read_project", lambda raw: (seen.append(1), real(raw))[1])
-    batch = start(bench, monkeypatch, project_base64=project["file"], repeat=3)
+    batch = start(bench, monkeypatch, project_base64=project["file"], repeat=3,
+                  replace_ic_before_next_cycle=False)
     assert batch["outcome"] == "PASS" and len(bench.gateway.posts) == 3
     assert seen == [1]
 
