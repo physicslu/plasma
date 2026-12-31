@@ -38,7 +38,10 @@ if [[ -f "$product/install/user" && "$(<"$product/install/user")" != "$user" ]];
   fail "the Control Station is installed for $(<"$product/install/user"). Uninstall it first."
 fi
 
+# Fixed modes: a default ACL on /opt overrides the umask.
+private() { chmod -R u=rwX,go=rX "$@"; }
 mkdir -p "$product/releases" "$product/install"
+chmod 0755 /opt/plasma "$product" "$product/releases" "$product/install"
 exec 9>"$product/install/lock"
 flock -n 9 || fail "another installation is running"
 
@@ -132,7 +135,7 @@ trap finish EXIT
 if [[ ! -e "$target" ]]; then
   staging="$(mktemp -d "$product/releases/.new.XXXXXX")"
   cp -R --no-preserve=ownership "$package/release/." "$staging/"
-  chmod -R u=rwX,go=rX "$staging"
+  private "$staging"
   (cd "$staging" && sha256sum --check --strict --quiet SHA256SUMS >&2) || fail "the package is damaged. Nothing was changed."
   mv -T "$staging" "$target"
   staging=""
@@ -146,6 +149,7 @@ python="$target/host-runtime/python/bin/python3.12"
 "$target/host-runtime/node/bin/node" --version >/dev/null || fail "the Node.js of this package does not run on this computer"
 "$python" -I -B "$target/runtime/manager/prepare-venv.py" prepare-release \
   --runtime "$target/runtime" --venv "$target/manager-venv" || fail "the Manager could not be prepared. The active release is unchanged."
+private "$target/manager-venv"
 
 # The services run without a login and start with the computer.
 if [[ "$(loginctl show-user "$user" -p Linger --value 2>/dev/null)" != yes ]]; then
@@ -201,6 +205,7 @@ mkdir -p /etc/systemd/user
 for name in "${units[@]}"; do install -m 0644 "$target/systemd/$name.service" "/etc/systemd/user/$name.service"; done
 set_current "$target"
 printf '%s\n' "$user" > "$product/install/user"
+private "$product/install"
 start_services || fail "the new release did not start"
 activating=0
 

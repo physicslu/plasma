@@ -180,10 +180,10 @@ def assert_installed(host: Host, package: Path) -> None:
     wanted = json.loads((package / "release/linux-installer.json").read_text())
     if manifest != wanted or release.name != wanted["release_id"]:
         raise Failure(f"active release is {release.name}, expected {wanted['release_id']}")
-    for path in (PRODUCT, release, *release.rglob("*")):
+    for path in (PRODUCT.parent, PRODUCT, *PRODUCT.rglob("*")):
         info = path.lstat()
         if info.st_uid != 0 or (not path.is_symlink() and info.st_mode & 0o022):
-            raise Failure(f"release path can be changed by others: {path}")
+            raise Failure(f"path can be changed by others: {path} uid={info.st_uid} mode={info.st_mode:o}")
     if not (host.active(MANAGER) and host.active(CONSOLE)):
         raise Failure("the services are not active")
     host.ready()
@@ -333,7 +333,7 @@ def main() -> int:
             accept(host, args.package.resolve(), args.earlier.resolve(), Path(work))
     except Failure as exc:
         print(f"linux-control-station-package-acceptance: {exc}", file=sys.stderr)
-        print(run("journalctl", f"_UID={host.uid}", "-n", "150", "--no-pager", check=False).stdout, file=sys.stderr)
+        print(run("journalctl", f"_UID={host.uid}", "-n", "60", "--no-pager", check=False).stdout, file=sys.stderr)
         return 2
     finally:
         host.cleanup()
