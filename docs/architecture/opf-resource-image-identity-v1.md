@@ -433,8 +433,9 @@ held Reservation refuses the asset quiesce lease B3 needs, so no activation
 can happen inside a Batch run; a Batch plan that would need one is refused
 (`batch_resource_not_active`). A definite B1/B2/B3 failure blocks that PPU's
 Sites; a B3 whose outcome is unknown blocks them with failure domain
-`TARGET_TRANSACTION_UNKNOWN` and is never resubmitted. No DUT is touched in
-either case. The evidence is kept in the Batch's `resource_activation`.
+`TARGET_TRANSACTION_UNKNOWN` and is never resubmitted; a B3 whose answer was
+lost is first looked up in the PPU's own record (`unified-event-log-v2.md`,
+section 3). No DUT is touched in either case. The evidence is kept in the Batch's `resource_activation`.
 **U2:** the alias-scoped single run (`programming/plans` + `runs`) is retired
 (`410 programming_route_retired`); every programming and Read Memory Job is a
 Batch attempt, a plan never activates (`batch_resource_not_active`), and
