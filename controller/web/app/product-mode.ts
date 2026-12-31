@@ -10,3 +10,9 @@ export function productModeForPath(pathname: string): ProductMode | null {
   if (pathname === "/engineering" || pathname.startsWith("/engineering/")) return "engineering";
   return null;
 }
+
+/** While a Batch runs, its Product Mode may not be left. */
+export function modeSwitchLocked(fromPath: string, toPath: string, executionCount: number): boolean {
+  const mode = productModeForPath(fromPath);
+  return mode !== null && executionCount > 0 && productModeForPath(toPath.split(/[?#]/)[0]) !== mode;
+}

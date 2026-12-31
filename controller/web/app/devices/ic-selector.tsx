@@ -167,7 +167,7 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
   const levels: Array<1 | 2 | 3> = useMemo(() => usage === "picker"
     ? [2, 3]
     : levelFilter === "all" ? [1, 2, 3] : [levelFilter], [levelFilter, usage]);
-  const { query, searchResult, pageOffset, selected, catalogSize, loading, error,
+  const { query, searchResult, pageOffset, selected, catalogSize, catalogSizeLoading, catalogSizeError, retryCatalogSize, loading, error,
     history, historyIndex, showHistory, updateQuery, resetSearch, changePage,
     choose: chooseResult, chooseHistory, focusSearch, closeSearch, onSearchKeyDown,
     clearHistory, deleteHistory } = useICSelection({ levels, pageSize: SEARCH_PAGE_SIZE, initialHistoryOpen: usage === "lookup" });
@@ -200,13 +200,21 @@ export function ICSelector({ usage = "lookup", onSelect }: ICSelectorProps) {
           </div>
           <div className="icSelectorCatalogMeta">
             <span>{zh ? "目前可見 ICPNs" : "Visible ICPNs"}</span>
-            <b>{catalogSize?.toLocaleString() ?? "—"}</b>
+            <b aria-busy={catalogSizeLoading}>{catalogSize?.toLocaleString() ?? "—"}</b>
+            <small role="status">{catalogSizeLoading ? (zh ? "正在載入總數…" : "Loading total…") : ""}</small>
             <small>{usage === "picker"
               ? (zh ? "Job Picker · L2/L3" : "Job Picker · L2/L3")
               : levelFilter === "all" ? "L1–L3" : `L${levelFilter}`}
             </small>
           </div>
         </div>
+
+        {catalogSizeError !== null && (
+          <div className="icSelectorError" role="alert">
+            {zh ? "無法載入 ICPN 總數：" : "Could not load the ICPN total: "}{catalogSizeError}{" "}
+            <button type="button" onClick={retryCatalogSize}>{zh ? "重試" : "Retry"}</button>
+          </div>
+        )}
 
         {usage === "lookup" && (
           <div className="icSelectorLevelFilters" role="group" aria-label={zh ? "Catalog Level 篩選" : "Catalog Level filter"}>
