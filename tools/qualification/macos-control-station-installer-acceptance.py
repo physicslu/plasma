@@ -9,12 +9,15 @@ import getpass
 import hashlib
 import json
 import os
+import plistlib
+import re
 import shutil
 import signal
 import socket
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Sequence
@@ -248,19 +251,17 @@ def _mock_batch() -> None:
           f"{json.dumps({k: v for k, v in records.items() if not isinstance(v, (list, dict))})}", flush=True)
 
 
-def _mock_acceptance(pkg: Path) -> None:
+def _mock_acceptance(pkg: Path, host: dict[str, str]) -> None:
     """The installed built-in Mock: off by default, then only as asked."""
-    def manager_pid() -> str:
-        shown = _run(["/bin/launchctl", "print", f"gui/{os.getuid()}/com.plasma.manager"]).stdout
-        return next(line for line in shown.splitlines() if line.startswith("\tpid = "))
-
     _wait_mock("stopped", 10)
     print("macOS built-in Mock is loaded and not running after installation: PASS", flush=True)
-    manager = manager_pid()
+    manager = _service_pid("com.plasma.manager")
     _mock_action("start", "running", through_console=True)
     fleet = _mock_fleet()[1]["mock_fleet"]
     if (fleet["ready_ppus"], fleet["expected_ppus"]) != (1, 1) or set(_mock_processes()) != set(MOCK_ROLES):
         raise InstallerAcceptanceError(f"Mock started incompletely: {fleet} {_mock_processes()}")
+    _assert_own_runtimes((PRODUCT_ROOT / "current").resolve(),
+                         {role: str(pid) for role, pid in _mock_processes().items()}, host)
     _mock_batch()
     _mock_action("stop", "stopped", through_console=True)
     for _ in range(9):
@@ -272,7 +273,7 @@ def _mock_acceptance(pkg: Path) -> None:
     _wait_mock("failed", 15)
     _mock_action("stop", "stopped")
     _mock_action("start", "running")
-    if manager_pid() != manager:
+    if _service_pid("com.plasma.manager") != manager:
         raise InstallerAcceptanceError("the Manager restarted during the Mock acceptance")
     print("macOS built-in Mock killed launcher: no process left, failed, startable again: PASS", flush=True)
     # The same package again, while the Mock runs: an update never leaves it behind.
@@ -281,6 +282,105 @@ def _mock_acceptance(pkg: Path) -> None:
     _wait_console()
     _wait_mock("stopped", 10)
     print("macOS reinstall ends a running Mock: PASS", flush=True)
+
+
+def _service_pid(label: str) -> str:
+    shown = _run(["/bin/launchctl", "print", f"gui/{os.getuid()}/{label}"]).stdout
+    return next(line for line in shown.splitlines() if line.startswith("\tpid = ")).rpartition(" ")[2]
+
+
+def _assert_bundled_runtimes(release: Path) -> None:
+    """The installed programs are the ones the installer manifest names; no path of the Mac is recorded."""
+    manifest = json.loads((release / "macos-installer.json").read_text(encoding="utf-8"))
+    if "external_prerequisites" in manifest or manifest.get("runtime_ownership") != "bundled":
+        raise InstallerAcceptanceError("the package does not bring its own runtimes")
+    for name in ("python", "node"):
+        runtime = manifest["bundled_runtimes"][name]
+        shown = _run([str(release / runtime["executable"]), "--version"]).stdout.strip()
+        if shown.removeprefix("Python ").removeprefix("v") != runtime["version"]:
+            raise InstallerAcceptanceError(f"bundled {name} is not {runtime['version']}: {shown}")
+        if (PRODUCT_ROOT / "install" / f"{name}-path").exists():
+            raise InstallerAcceptanceError(f"a {name} of the Mac is still recorded")
+
+
+def _host_runtimes() -> dict[str, str]:
+    """The Python and Node.js that this Mac already had, with the Python packages."""
+    found = {}
+    for name in ("python3", "node"):
+        path = shutil.which(name)
+        if path is None:
+            raise InstallerAcceptanceError(f"this check needs a {name} of the Mac itself")
+        path = os.path.realpath(path)
+        with open(path, "rb") as stream:
+            found[path] = hashlib.file_digest(stream, "sha256").hexdigest()
+        found[path + " version"] = _run([path, "--version"]).stdout.strip()
+        if name == "python3":
+            found[path + " packages"] = _run([path, "-I", "-m", "pip", "list", "--format=freeze"]).stdout
+    return found
+
+
+def _assert_own_runtimes(release: Path, pids: dict[str, str], host: dict[str, str]) -> None:
+    """Each process runs a program of the release and maps no file of the Mac's own runtimes."""
+    foreign = {str(Path(path).parent.parent) + "/" for path in host if os.path.isfile(path)} - {"/usr/"}
+    for role, pid in pids.items():
+        shown = _run(["/usr/sbin/lsof", "-a", "-p", pid, "-d", "txt", "-Fn"]).stdout
+        mapped = [line[1:] for line in shown.splitlines() if line.startswith("n")]
+        if not mapped or not mapped[0].startswith(f"{release}/"):
+            raise InstallerAcceptanceError(f"{role} does not run a program of the release: {mapped[:3]}")
+        used = [path for path in mapped if path.startswith(tuple(foreign))]
+        if used:
+            raise InstallerAcceptanceError(f"{role} uses a runtime of the Mac: {used[:3]}")
+        print(f"{role} runs {mapped[0].removeprefix(str(release) + '/')}", flush=True)
+
+
+def _assert_customer_environment_is_ignored(release: Path) -> None:
+    """Start the services with settings that would break a Node.js or Python that reads them."""
+    hostile = {"NODE_OPTIONS": "--require=/plasma-missing/customer.cjs", "NODE_PATH": "/plasma-missing",
+               "PYTHONHOME": "/plasma-missing", "PYTHONPATH": "/plasma-missing"}
+    agents = Path.home() / "Library" / "LaunchAgents"
+    originals = {agents / f"com.plasma.{name}.plist": b"" for name in ("manager", "console", "mock")}
+    originals = {path: path.read_bytes() for path in originals}
+    control = str(release / "bin" / "service-control.sh")
+    launcher = release / "bin" / "run-console.sh"
+    product = launcher.read_text(encoding="utf-8")
+    without = re.sub(r"(?m)^unset NODE_OPTIONS.*\n", "", product)
+    if without == product:
+        raise InstallerAcceptanceError("the Console launcher does not clear the Node.js settings")
+
+    def write_launcher(text: str) -> None:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8") as stream:
+            stream.write(text)
+            stream.flush()
+            _run(["sudo", "/bin/cp", stream.name, str(launcher)])  # cp keeps owner and mode
+
+    try:
+        for path, content in originals.items():
+            agent = plistlib.loads(content)
+            agent["EnvironmentVariables"] = {**agent.get("EnvironmentVariables", {}), **hostile}
+            path.write_bytes(plistlib.dumps(agent))
+        _run([control, "restart"], timeout=60)
+        _wait_manager()
+        _wait_console()
+        _mock_action("start", "running")
+        _mock_action("stop", "stopped")
+        # Control: without that line of the product the same settings stop the Console.
+        write_launcher(without)
+        _run([control, "restart"], timeout=60)
+        _wait_manager()
+        try:
+            _wait_console(10)
+        except InstallerAcceptanceError:
+            pass
+        else:
+            raise InstallerAcceptanceError("the settings of the Mac do not reach the service: this check proves nothing")
+    finally:
+        write_launcher(product)
+        for path, content in originals.items():
+            path.write_bytes(content)
+        _run([control, "restart"], timeout=60)
+    _wait_manager()
+    _wait_console()
+    print("macOS installer ignores the Python and Node.js settings of the Mac: PASS", flush=True)
 
 
 def run_acceptance(pkg: Path) -> None:
@@ -303,6 +403,7 @@ def run_acceptance(pkg: Path) -> None:
     if uninstall.is_file():
         _run(["sudo", str(uninstall), "--user", user], check=False)
 
+    host = _host_runtimes()
     install = _run(["sudo", "installer", "-pkg", str(pkg), "-target", "/"], check=False, timeout=INSTALL_TIMEOUT_S)
     if install.returncode != 0:
         raise InstallerAcceptanceError(f"installer failed:\n{install.stdout}")
@@ -315,8 +416,11 @@ def run_acceptance(pkg: Path) -> None:
         current / "runtime" / "manager" / "run-manager.py",
         current / "manager-venv" / ".plasma-wheel-lock",
         current / "manager-venv" / "pyvenv.cfg",
-        PRODUCT_ROOT / "install" / "node-path",
-        PRODUCT_ROOT / "install" / "python-path",
+        current / "host-runtime" / "python" / "bin" / "python3.12",
+        current / "host-runtime" / "python" / "lib" / "python3.12" / "os.py",
+        current / "host-runtime" / "node" / "bin" / "node",
+        current / "host-runtime" / "node" / "LICENSE",
+        current / "THIRD_PARTY_LICENSES" / "Python-components.txt",
     )
     user_paths = (
         launch_root / "com.plasma.manager.plist",
@@ -337,16 +441,15 @@ def run_acceptance(pkg: Path) -> None:
         _assert_user_owned(path, user_id)
     print("macOS installer ownership boundary: PASS", flush=True)
 
-    node_path = Path((PRODUCT_ROOT / "install" / "node-path").read_text(encoding="utf-8").strip())
-    python_path = Path((PRODUCT_ROOT / "install" / "python-path").read_text(encoding="utf-8").strip())
-    if not node_path.is_absolute() or not node_path.is_file():
-        raise InstallerAcceptanceError(f"recorded Node.js path is invalid: {node_path}")
-    if not python_path.is_absolute() or not python_path.is_file():
-        raise InstallerAcceptanceError(f"recorded Python path is invalid: {python_path}")
+    release = current.resolve(strict=True)
+    node_path = release / "host-runtime" / "node" / "bin" / "node"
+    _assert_bundled_runtimes(release)
 
     venv_python = current / "manager-venv" / "bin" / "python"
     _run([str(venv_python), "-I", "-c",
-          "import sys, fastapi, uvicorn, pydantic_core; assert sys.prefix != sys.base_prefix"])
+          "import os, sys, fastapi, uvicorn, pydantic_core; "
+          "assert os.path.realpath(sys.base_prefix) == sys.argv[1], sys.base_prefix",
+          str(release / "host-runtime" / "python")])
     if (current / "runtime" / "manager" / "manager.pyz").exists():
         raise InstallerAcceptanceError("legacy Manager zipapp shipped in new installer")
 
@@ -355,7 +458,9 @@ def run_acceptance(pkg: Path) -> None:
     _wait_manager()
     _wait_console()
     print("macOS installer initial launch: PASS", flush=True)
-    _mock_acceptance(pkg)
+    _assert_own_runtimes(release, {name: _service_pid(f"com.plasma.{name}") for name in ("manager", "console")}, host)
+    _mock_acceptance(pkg, host)
+    _assert_customer_environment_is_ignored(release)
 
     _write_smoke_config(home)
     service_control = current / "bin" / "service-control.sh"
@@ -404,6 +509,9 @@ def run_acceptance(pkg: Path) -> None:
     if not mutable_root.exists() or not log_root.exists():
         raise InstallerAcceptanceError("pilot uninstall should preserve mutable user config/state/logs")
     print("macOS installer basic uninstall: PASS", flush=True)
+    if _host_runtimes() != host:
+        raise InstallerAcceptanceError("the Python or Node.js of the Mac changed")
+    print("macOS installer leaves the Python and Node.js of the Mac unchanged: PASS", flush=True)
 
     shutil.rmtree(mutable_root, ignore_errors=True)
     shutil.rmtree(log_root, ignore_errors=True)
@@ -521,7 +629,8 @@ def run_upgrade_acceptance(pkg: Path, previous: Path, candidate_sha: str, failur
     _wait_manager()
     _wait_console()
     _verify_upgrade_state(mutable, preserved)
-    _browser_fetch(Path((PRODUCT_ROOT / "install/node-path").read_text(encoding="utf-8").strip()))
+    _assert_bundled_runtimes(new)
+    _browser_fetch(new / "host-runtime/node/bin/node")
     status, payload = _request_json(
         f"http://127.0.0.1:{MANAGER_PORT}/api/devices/search?q=STM32F103C8T6&limit=1",
         timeout=30,

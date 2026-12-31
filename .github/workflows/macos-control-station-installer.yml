@@ -34,6 +34,10 @@ jobs:
           version="$(python -c 'import json; print(json.load(open("release/product.json"))["product_version"])')"
           sha_prefix="$(git rev-parse --short=12 HEAD)"
           echo "value=$version-$sha_prefix" >> "$GITHUB_OUTPUT"
+      - name: Fetch the locked Python and Node.js of the product
+        run: >-
+          python -I controller/packaging/tools/product-runtimes.py fetch
+          --platform "macos-$(uname -m)" --output "$RUNNER_TEMP/plasma-product-runtimes"
       - name: Install build/test dependencies
         run: python -m pip install ./software/python pytest
       - name: Install Web build dependencies
@@ -116,19 +120,21 @@ jobs:
           test -n "$RELEASE"
           python controller/packaging/tools/macos-control-station-pkg.py \
             --release-artifact "$RELEASE" \
-            --output-dir "${{ runner.temp }}/plasma-macos-installer"
-      - name: Expose stable external runtimes to installer pilot
+            --output-dir "${{ runner.temp }}/plasma-macos-installer" \
+            --python-runtime-dir "$RUNNER_TEMP/plasma-product-runtimes/python" \
+            --node-runtime-dir "$RUNNER_TEMP/plasma-product-runtimes/node"
+      - name: Install, launch, restart, stop/start, and uninstall
+        run: |
+          PKG="$(find "${{ runner.temp }}/plasma-macos-installer" -maxdepth 1 -name '*.pkg' -print -quit)"
+          test -n "$PKG"
+          python tools/qualification/macos-control-station-installer-acceptance.py --pkg "$PKG"
+      - name: Give the legacy PKG the external runtimes that it needs
         run: |
           sudo mkdir -p /usr/local/bin
           sudo ln -sf "$(command -v node)" /usr/local/bin/node
           sudo ln -sf "$(command -v python3)" /usr/local/bin/python3
           /usr/local/bin/node --version
           /usr/local/bin/python3 --version
-      - name: Install, launch, restart, stop/start, and uninstall
-        run: |
-          PKG="$(find "${{ runner.temp }}/plasma-macos-installer" -maxdepth 1 -name '*.pkg' -print -quit)"
-          test -n "$PKG"
-          python tools/qualification/macos-control-station-installer-acceptance.py --pkg "$PKG"
       - name: Build pinned pre-FastAPI legacy PKG for upgrade acceptance
         run: |
           set -euo pipefail
@@ -154,7 +160,9 @@ jobs:
           release="$(find "$RUNNER_TEMP/plasma-control-station-release" -maxdepth 1 -name '*.tar.gz' -print -quit)"
           test -f "$release"
           python scripts/control-station-installer-rollback-fixture.py --release-artifact "$release" \
-            --output-dir "$RUNNER_TEMP/controller-rollback-fixture"
+            --output-dir "$RUNNER_TEMP/controller-rollback-fixture" \
+            --python-runtime-dir "$RUNNER_TEMP/plasma-product-runtimes/python" \
+            --node-runtime-dir "$RUNNER_TEMP/plasma-product-runtimes/node"
       - name: Upgrade legacy PKG to current wheel PKG and verify durable state
         run: |
           set -euo pipefail

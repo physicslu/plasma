@@ -43,6 +43,22 @@ def _minimal_runtime(root: Path) -> Path:
     return runtime
 
 
+def _locked_runtimes(root: Path, platform: str = "macos-arm64") -> dict[str, Path]:
+    """Directories as product-runtimes.py leaves them, with small stand-in programs."""
+    tool = pkg._runtimes_tool()
+    library = "python/lib/python3.12/"
+    for name in ("python/bin/python3.12", "python/lib/libpython3.12.dylib", library + "os.py", library + "LICENSE.txt",
+                 library + "venv/__init__.py", library + "ensurepip/_bundled/pip-1-py3-none-any.whl",
+                 library + "tkinter/__init__.py", library + "site-packages/pip/__init__.py",
+                 library + "lib-dynload/_tkinter.cpython-312-darwin.so",
+                 library + "lib-dynload/_sqlite3.cpython-312-darwin.so", "node/bin/node", "node/LICENSE"):
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(name, encoding="utf-8")
+    for name in ("python", "node"):
+        (root / name / tool.RECORD).write_text(json.dumps(tool.record(tool.load_lock(), name, platform)), encoding="utf-8")
+    return {"python_runtime_dir": root / "python", "node_runtime_dir": root / "node"}
+
+
 def _standalone(root: Path) -> Path:
     standalone = root / "standalone"
     standalone.mkdir()
@@ -106,6 +122,7 @@ def test_stage_payload_separates_immutable_runtime_from_user_state(tmp_path: Pat
         release_id=release_id,
         architecture="arm64",
         source_release=source_release,
+        **_locked_runtimes(tmp_path / "runtimes"),
     )
     assert release == (
         stage / "Library" / "Application Support" / "Plasma" / "releases" / release_id
@@ -128,7 +145,16 @@ def test_stage_payload_separates_immutable_runtime_from_user_state(tmp_path: Pat
         f"/Library/Application Support/Plasma/releases/{release_id}/runtime"
     )
     assert manifest["service_manager"] == "launchd-launchagent"
-    assert manifest["external_prerequisites"] == {"node": ">=22.13", "python": ">=3.11"}
+    assert "external_prerequisites" not in manifest
+    lock = pkg._runtimes_tool().load_lock()
+    for name, runtime in manifest["bundled_runtimes"].items():
+        assert runtime["version"] == lock[name]["version"]
+        assert runtime["archive_sha256"] == lock[name]["archives"]["macos-arm64"]["sha256"]
+        assert (release / runtime["executable"]).is_file() and (release / runtime["license"]).is_file()
+    assert (release / "THIRD_PARTY_LICENSES/Python-components.txt").is_file()
+    shipped = {path.name for path in (release / "host-runtime").rglob("*")}
+    assert "_sqlite3.cpython-312-darwin.so" in shipped
+    assert not shipped & {"libpython3.12.dylib", "tkinter", "_tkinter.cpython-312-darwin.so", "pip"}
     assert manifest["console"] == {"host": "127.0.0.1", "port": 18000}
     assert manifest["manager"] == {"host": "127.0.0.1", "port": 18180}
     assert manifest["architecture"] == "arm64"
@@ -187,7 +213,17 @@ def test_public_pkg_cli_requires_release_artifact_not_raw_runtime() -> None:
     assert 'release_id(version, source_git_sha)' in source
 
 
-def test_launch_wrappers_use_recorded_absolute_runtime_paths_not_shell_path() -> None:
+@pytest.mark.parametrize("fault, message", [("record", "was not fetched"), ("platform", "not the locked runtime")])
+def test_package_refuses_a_runtime_that_is_not_the_locked_one(tmp_path: Path, fault: str, message: str) -> None:
+    directories = _locked_runtimes(tmp_path, "macos-x86_64" if fault == "platform" else "macos-arm64")
+    if fault == "record":
+        (directories["node_runtime_dir"] / "plasma-runtime.json").unlink()
+    with pytest.raises(pkg.MacOSInstallerError, match=message):
+        pkg._stage_bundled_runtimes(release_root=tmp_path / "release", architecture="arm64", **directories)
+    assert not (tmp_path / "release").exists()
+
+
+def test_scripts_use_only_the_runtimes_of_the_package() -> None:
     manager = (REPO_ROOT / "controller" / "packaging" / "macos" / "run-manager.sh").read_text(encoding="utf-8")
     console = (REPO_ROOT / "controller" / "packaging" / "macos" / "run-console.sh").read_text(encoding="utf-8")
     postinstall = (REPO_ROOT / "controller" / "packaging" / "macos" / "postinstall.sh").read_text(encoding="utf-8")
@@ -199,13 +235,21 @@ def test_launch_wrappers_use_recorded_absolute_runtime_paths_not_shell_path() ->
     assert 'set_current "$PREVIOUS_RELEASE"' in postinstall
     assert "os.replace(link, root / " in postinstall
     assert 'wait_health "http://127.0.0.1:18180/api/health/live"' in postinstall
-    assert 'NODE_PATH_FILE="$INSTALL_ROOT/node-path"' in console
+    mock = (REPO_ROOT / "controller" / "packaging" / "macos" / "run-mock.sh").read_text(encoding="utf-8")
+    for script in (manager, console, mock, postinstall):
+        for foreign in ("homebrew", "/usr/local", "/usr/bin/python", "/usr/bin/node", ".pyenv", ".nvm", "command -v"):
+            assert foreign not in script
+    # A setting of the Mac's own runtime is cleared before the product starts one.
+    assert console.index("unset NODE_OPTIONS NODE_PATH") < console.index("exec ")
+    assert manager.index("unset PYTHONHOME PYTHONPATH") < manager.index("--seed-catalog")
+    assert mock.index("unset PYTHONHOME PYTHONPATH") < mock.index("exec ")
+    assert postinstall.index("unset PYTHONHOME PYTHONPATH NODE_OPTIONS NODE_PATH") < postinstall.index('"$PYTHON" -I')
+    # Paths recorded by an older release go away, and come back with a rollback.
+    assert 'rm -f "$INSTALL_ROOT/python-path" "$INSTALL_ROOT/node-path"' in postinstall
+    assert postinstall.count("for name in python-path node-path user; do") == 2
     assert 'exec "$PYTHON_PATH"' in manager
-    assert 'exec "$NODE_PATH"' in console
-    assert ".nvm/versions/node/*/bin/node" in postinstall
-    assert ".pyenv/versions/*/bin/python3" in postinstall
-    assert "Python 3.12" in postinstall
-    assert "Node.js >= 22.13" in postinstall
+    assert 'NODE="$CURRENT_ROOT/host-runtime/node/bin/node"' in console
+    assert 'exec "$NODE"' in console
     assert 'RELEASE_ID="__PLASMA_RELEASE_ID__"' in postinstall
     assert 'RELEASE_ROOT="$PRODUCT_ROOT/releases/$RELEASE_ID"' in postinstall
     assert "source " not in manager

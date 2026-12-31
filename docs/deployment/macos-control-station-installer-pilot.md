@@ -38,7 +38,7 @@ release_id = <product-version>-<first-12-git-sha>
 
 The package manifest retains the full source Git SHA and source release artifact SHA-256.
 
-The pilot does **not** add bundled Python/Node runtimes, Developer ID signing, notarization, full upgrade migration, deterministic rollback, PPU/Z2 deployment, FPGA execution, or real IC programming.
+The pilot does **not** add Developer ID signing, notarization, full upgrade migration, deterministic rollback, PPU/Z2 deployment, FPGA execution, or real IC programming.
 
 ## 2. Filesystem boundary
 
@@ -49,13 +49,13 @@ System-owned immutable payload:
 ├── releases/
 │   └── <release-id>/
 │       ├── runtime/
+│       ├── host-runtime/      # Python and Node.js of the package
+│       ├── manager-venv/      # made during installation
 │       ├── bin/
 │       ├── launchd/
 │       └── macos-installer.json
 ├── current -> releases/<release-id>/
 └── install/
-    ├── node-path
-    ├── python-path
     └── user
 ```
 
@@ -88,22 +88,19 @@ Per-user mutable data remains separate:
 
 The `.pkg` does not guess a user's home while laying down immutable payload. Postinstall identifies the operator account and creates only per-user mutable/service state.
 
-Acceptance verifies the system application root, activation symlink, runtime payload, and recorded runtime bindings are root-owned and not group/world writable. Generated operator config and LaunchAgent files must belong to the operator user.
+Acceptance verifies the system application root, activation symlink, runtime payload, and bundled Python and Node.js are root-owned and not group/world writable. Generated operator config and LaunchAgent files must belong to the operator user.
 
-## 3. External runtime prerequisites
+## 3. Runtimes
 
-The pilot currently requires:
+The package brings the locked Python and Node.js of `release/product-runtimes.json` ([Runtime Policy](runtime-policy.md)). The operator installs nothing. It needs **macOS 11 or later** on the architecture in the package name.
 
-```text
-Python 3.12
-Node.js >= 22.13
-```
+- **Place:** `releases/<release-id>/host-runtime/`. The Manager and the Mock run in `manager-venv`, made from that Python; the Console runs that Node.js.
+- **The Mac's own runtimes** are neither searched for, used nor changed. The launchers clear `NODE_OPTIONS`, `NODE_PATH`, `PYTHONHOME` and `PYTHONPATH`.
+- **Left out:** Tcl/Tk with `tkinter`, `libpython`, the installed pip, and npm. PLASMA runs none of them.
+- **Wrong Mac:** if one of the two programs cannot start, the installation stops and the active release stays.
+- **Older releases** used a Python and Node.js of the Mac. A rollback to one restores the paths it recorded, so it still needs them.
 
-Python must be exactly 3.12 (any patch release): the package carries wheels built for that version, so a newer Python alone is refused. The installer looks for `python3` in `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin` and `~/.pyenv/versions/*/bin`. Homebrew's `python@3.12` provides only `python3.12` there and is not found; the python.org 3.12 installer provides `/usr/local/bin/python3`. Other versions may stay installed.
-
-The target does not run `pip install`, `npm install`, Git, Vite, Vinext CLI, or Wrangler.
-
-`launchd` must not depend on an interactive shell profile or PATH. Installation resolves concrete executable paths from stable locations, records them under `/Library/Application Support/Plasma/install/`, and LaunchAgents execute those recorded paths.
+The target does not run `npm install`, Git, Vite, Vinext CLI, or Wrangler. The Manager packages come from the wheels in the package, without a network.
 
 ## 4. Service contract
 
@@ -151,10 +148,15 @@ python3 controller/packaging/tools/control-station-release.py \
   --architecture "$ARCH" \
   --git-sha "$(git rev-parse HEAD)"
 
+python3.12 -I controller/packaging/tools/product-runtimes.py fetch \
+  --platform "macos-$ARCH" --output /tmp/plasma-product-runtimes
+
 RELEASE="$(find /tmp/plasma-control-station-release -maxdepth 1 -name '*.tar.gz' -print -quit)"
 python3 controller/packaging/tools/macos-control-station-pkg.py \
   --release-artifact "$RELEASE" \
-  --output-dir /tmp/plasma-macos-installer
+  --output-dir /tmp/plasma-macos-installer \
+  --python-runtime-dir /tmp/plasma-product-runtimes/python \
+  --node-runtime-dir /tmp/plasma-product-runtimes/node
 ```
 
 For product version `0.1.1` and source SHA prefix `abcdef123456`, the installer filename is:
@@ -172,6 +174,8 @@ source_release.git_sha          # full 40-character source SHA
 source_release.artifact_sha256  # Common Release Format input bytes
 source_release.target
 source_release.contracts
+bundled_runtimes                # version, source and archive SHA-256
+minimum_macos
 ```
 
 The package itself remains unsigned in this pilot.
@@ -188,8 +192,6 @@ sudo installer \
 
 After LaunchAgents are healthy, Console is local at `http://127.0.0.1:18000/`.
 
-The installer fails if it cannot resolve Python 3.12 or Node.js >=22.13 for the operator account.
-
 ## 7. Basic uninstall
 
 The pilot ships:
@@ -202,7 +204,7 @@ Uninstall removes LaunchAgent jobs/definitions, immutable releases/current/insta
 
 ## 8. CI acceptance
 
-`.github/workflows/macos-control-station-installer.yml` performs build, Common Release Format verification, `.pkg` construction, installation, ownership checks, absolute runtime binding checks, LaunchAgent lifecycle, Manager/Console readiness, Browser-style Console/BFF→Manager smoke, restart, stop/start, and uninstall. It also starts the installed Mock, programs 8 Sites x 20 Cycles, repeats start/stop ten times, kills the launcher, and reinstalls while the Mock runs.
+`.github/workflows/macos-control-station-installer.yml` performs build, Common Release Format verification, `.pkg` construction, installation, ownership checks, checks that every process runs the bundled Python or Node.js, LaunchAgent lifecycle, Manager/Console readiness, Browser-style Console/BFF→Manager smoke, restart, stop/start, and uninstall. It also starts the installed Mock, programs 8 Sites x 20 Cycles, repeats start/stop ten times, kills the launcher, and reinstalls while the Mock runs. It starts the services with Python and Node.js settings that would break them, proves with a control that these settings do reach the service, and compares the Mac's own Python and Node.js before and after.
 
 The downloadable GitHub Actions artifact itself is also identity-qualified:
 

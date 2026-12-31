@@ -19,6 +19,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 PRODUCT_ROOT_REL = Path("Library") / "Application Support" / "Plasma"
 PACKAGE_ID = "com.plasma.control-station"
 RELEASE_ROOT = "plasma-release"
+MINIMUM_MACOS = "11.0"  # of the locked Node.js; the locked Python needs no newer one
 
 
 class MacOSInstallerError(RuntimeError):
@@ -47,6 +48,10 @@ def _release_tool(repo_root: Path):
         repo_root / "scripts" / "product-release.py",
         "plasma_macos_product_release",
     )
+
+
+def _runtimes_tool():
+    return _load_script(Path(__file__).with_name("product-runtimes.py"), "plasma_macos_product_runtimes")
 
 
 def normalize_architecture(machine: str) -> str:
@@ -102,6 +107,42 @@ def verify_release_input(
     return dict(manifest), release_root
 
 
+def _stage_bundled_runtimes(
+    *, release_root: Path, architecture: str, python_runtime_dir: Path, node_runtime_dir: Path,
+) -> dict[str, dict]:
+    """Ship the locked Python and Node.js, without the parts PLASMA does not run."""
+    # Only the locked archives may ship, not a runtime that the build host has.
+    tool = _runtimes_tool()
+    try:
+        records = {name: tool.verify_runtime(directory, name, f"macos-{architecture}")
+                   for name, directory in (("python", python_runtime_dir), ("node", node_runtime_dir))}
+    except tool.RuntimeLockError as exc:
+        raise MacOSInstallerError(str(exc)) from exc
+    library = python_runtime_dir / "lib" / "python3.12"
+    for required in (python_runtime_dir / "bin/python3.12", library / "venv/__init__.py", library / "LICENSE.txt",
+                     node_runtime_dir / "bin/node", node_runtime_dir / "LICENSE"):
+        if not required.is_file():
+            raise MacOSInstallerError(f"bundled runtime file is missing: {required}")
+    if not list((library / "ensurepip/_bundled").glob("pip-*.whl")):
+        raise MacOSInstallerError("bundled Python is missing its offline pip wheel")
+
+    python_target = release_root / "host-runtime" / "python"
+    node_target = release_root / "host-runtime" / "node"
+    for target in (python_target, node_target):
+        (target / "bin").mkdir(parents=True)
+    # The interpreter links only to macOS itself; libpython and Tcl/Tk stay out.
+    shutil.copy2(python_runtime_dir / "bin/python3.12", python_target / "bin/python3.12")
+    shutil.copytree(library, python_target / "lib/python3.12", symlinks=True,
+                    ignore=shutil.ignore_patterns("site-packages", "__pycache__", "*.pyc", "tkinter",
+                                                  "idlelib", "turtledemo", "turtle.py", "_tkinter.*"))
+    (python_target / "lib/python3.12/site-packages").mkdir()
+    shutil.copy2(node_runtime_dir / "bin/node", node_target / "bin/node")
+    shutil.copy2(node_runtime_dir / "LICENSE", node_target / "LICENSE")
+    for program in (python_target / "bin/python3.12", node_target / "bin/node"):
+        program.chmod(0o755)
+    return records
+
+
 def stage_payload(
     *,
     repo_root: Path,
@@ -111,6 +152,8 @@ def stage_payload(
     release_id: str,
     architecture: str,
     source_release: Mapping[str, object],
+    python_runtime_dir: Path,
+    node_runtime_dir: Path,
 ) -> Path:
     """Stage installer-owned files from an already verified release runtime."""
     repo_root = repo_root.resolve()
@@ -125,6 +168,10 @@ def stage_payload(
     launchd_target = release_root / "launchd"
     runtime_target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(runtime_dir, runtime_target)
+    runtimes = _stage_bundled_runtimes(
+        release_root=release_root, architecture=architecture,
+        python_runtime_dir=python_runtime_dir.resolve(), node_runtime_dir=node_runtime_dir.resolve(),
+    )
     bin_target.mkdir()
     launchd_target.mkdir()
 
@@ -141,6 +188,10 @@ def stage_payload(
         if not source.is_file():
             raise MacOSInstallerError(f"missing macOS packaging file: {source}")
         shutil.copy2(source, launchd_target / name)
+
+    licenses = release_root / "THIRD_PARTY_LICENSES"
+    licenses.mkdir()
+    shutil.copy2(repo_root / "controller/packaging/licenses/python-components.txt", licenses / "Python-components.txt")
 
     source_summary = {
         "artifact_sha256": source_release.get("artifact_sha256"),
@@ -163,7 +214,19 @@ def stage_payload(
         "console": {"host": "127.0.0.1", "port": 18000},
         "manager": {"host": "127.0.0.1", "port": 18180},
         "built_in_mock": {"ppus": 1, "sites": 8, "starts_by_itself": False},
-        "external_prerequisites": {"node": ">=22.13", "python": ">=3.11"},
+        "runtime_ownership": "bundled",
+        "minimum_macos": MINIMUM_MACOS,
+        "bundled_runtimes": {
+            name: {
+                "version": runtimes[name]["version"],
+                "executable": f"host-runtime/{name}/{executable}",
+                "source": runtimes[name]["url"],
+                "archive_sha256": runtimes[name]["archive_sha256"],
+                "license": f"host-runtime/{name}/{license_file}",
+            }
+            for name, executable, license_file in (
+                ("python", "bin/python3.12", "lib/python3.12/LICENSE.txt"), ("node", "bin/node", "LICENSE"))
+        },
         "source_release": source_summary,
         "signed": False,
         "notarized": False,
@@ -208,6 +271,8 @@ def build_pkg(
     repo_root: Path,
     release_artifact: Path,
     output_dir: Path,
+    python_runtime_dir: Path,
+    node_runtime_dir: Path,
     pkgbuild: str = "pkgbuild",
     system: str | None = None,
     machine: str | None = None,
@@ -253,6 +318,8 @@ def build_pkg(
             release_id=identity,
             architecture=architecture,
             source_release=manifest,
+            python_runtime_dir=python_runtime_dir,
+            node_runtime_dir=node_runtime_dir,
         )
         _stage_scripts(
             repo_root=repo_root,
@@ -292,6 +359,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--release-artifact", required=True, type=Path)
     parser.add_argument("--output-dir", required=True, type=Path)
+    parser.add_argument("--python-runtime-dir", required=True, type=Path)
+    parser.add_argument("--node-runtime-dir", required=True, type=Path)
     parser.add_argument("--repo-root", type=Path, default=REPO_ROOT)
     args = parser.parse_args(argv)
     try:
@@ -299,6 +368,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             repo_root=args.repo_root,
             release_artifact=args.release_artifact,
             output_dir=args.output_dir,
+            python_runtime_dir=args.python_runtime_dir,
+            node_runtime_dir=args.node_runtime_dir,
         )
     except (MacOSInstallerError, OSError) as exc:
         print(f"macos-control-station-pkg: {exc}", file=sys.stderr)

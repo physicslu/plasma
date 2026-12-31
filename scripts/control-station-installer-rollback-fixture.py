@@ -65,6 +65,8 @@ def main() -> None:
         parser.error("rollback fixture must use its dedicated non-published output directory")
     if output.exists():
         parser.error("rollback fixture directory already exists")
+    if not all((args.python_runtime_dir, args.node_runtime_dir)):
+        parser.error("the fixture requires the locked Python and Node.js")
     if sys.platform == "darwin":
         builder = _load("macos-control-station-pkg.py")
         stage = builder._stage_scripts
@@ -75,10 +77,12 @@ def main() -> None:
             path.write_text(inject_pkg_failure(path.read_text(encoding="utf-8")), encoding="utf-8")
 
         builder._stage_scripts = stage_failure
-        artifact = builder.build_pkg(repo_root=ROOT, release_artifact=args.release_artifact, output_dir=output)
+        artifact = builder.build_pkg(repo_root=ROOT, release_artifact=args.release_artifact, output_dir=output,
+                                    python_runtime_dir=args.python_runtime_dir,
+                                    node_runtime_dir=args.node_runtime_dir)
     elif sys.platform == "win32":
-        if not all((args.winsw_exe, args.python_runtime_dir, args.node_runtime_dir)):
-            parser.error("Windows fixture requires pinned native runtime inputs")
+        if not args.winsw_exe:
+            parser.error("Windows fixture requires the pinned WinSW")
         builder = _load("windows-control-station-msi.py")
         generate = builder.generate_wix_source
 
