@@ -103,7 +103,7 @@ from .programming import (
 from .bootstrap import (PPU_CLASS_MOCK, PPU_CLASS_PHYSICAL, PPU_CLASS_UNKNOWN,
                         BootstrapManagerError)
 from . import production_log, work_orders
-from .client import PPUHTTPError
+from .client import PPUHTTPError, PPUTransportError
 from .customer_routes import QUALIFICATION, CustomerRouteError, is_customer, parse_frozen
 from .machine_auth import ACTOR_PREFIX, Machine, owned
 
@@ -111,6 +111,8 @@ BATCH_SCHEMA = "plasma.manager.programming-batch.v2"
 MAX_RETRY_LIMIT = 5
 #: Manual Repeat: Cycles per selected Site in one Manual Session (WP-02).
 MAX_REPEAT = 10000
+#: Seconds between renewals of a held Reservation, and after a lost answer.
+RENEW_EVERY_S, RENEW_AGAIN_S = 30, 5
 RELEASE_NOT_CONFIRMED = "RESOURCE_RELEASE_NOT_CONFIRMED"
 #: After a settled Cycle the PPU may not show THIS Site released yet. The
 #: next Cycle re-reads the same gates for at most this long before it pauses
@@ -2628,6 +2630,9 @@ class ProgrammingBatchCoordinator:
         # The one Set each PPU must keep Active once its FPGA Image was accepted.
         fpga_sets: dict[str, str] = {}
         reserved: list[str] = []
+        # Per PPU: start of the last request that acquired or renewed, next renewal.
+        held: dict[str, float] = {}
+        renew_at: dict[str, float] = {}
 
         def refuse(alias: str, exc: Exception) -> None:
             """A PPU-local refusal blocks that PPU; anything else is shared."""
@@ -2706,6 +2711,7 @@ class ProgrammingBatchCoordinator:
             alias = target["ppu_alias"]
             if alias in blocks:
                 continue
+            asked = time.monotonic()
             try:
                 self.workflow.begin_batch_resource(alias, owner_id, resource_sha,
                                                    target["site_ids"][0],
@@ -2713,8 +2719,29 @@ class ProgrammingBatchCoordinator:
                                                    dispatch_sites=len(target["site_ids"]),
                                                    expected_asset_set_sha256=fpga_sets.get(alias))
                 reserved.append(alias)
+                held[alias], renew_at[alias] = asked, asked + RENEW_EVERY_S
             except Exception as exc:
                 refuse(alias, exc)
+
+        def renewed(alias: str, asked: float, future: Future) -> None:
+            """One lost answer is not a lost Reservation (#1918): the PPU keeps it
+            for its own ``ttl_s``, so ask again until just before that. Every
+            refusal or untrusted answer still ends the dispatch at once, and the
+            PPU itself checks the token of every Job."""
+            try:
+                future.result()
+            except (PPUTransportError, TimeoutError, ConnectionError):
+                if time.monotonic() + RENEW_AGAIN_S < (
+                        held[alias] + self.workflow.batch_resource_hold_s(alias, owner_id)):
+                    renew_at[alias] = time.monotonic() + RENEW_AGAIN_S
+                    return
+            except Exception:
+                pass
+            else:
+                held[alias], renew_at[alias] = asked, asked + RENEW_EVERY_S
+                return
+            blocks[alias] = (TARGET_NOT_READY, "RESOURCE_RESERVATION_LOST")
+
         for unit in batch["units"]:
             if unit["outcome"] is not None:
                 continue
@@ -2726,23 +2753,31 @@ class ProgrammingBatchCoordinator:
                 batch, unit, plan_body, future, leader, preparation, sync_future)))
         failure = None
         if lanes:
-            with ThreadPoolExecutor(max_workers=len(lanes),
-                                    thread_name_prefix="plasma-batch-lane") as pool:
+            # Renewals have their own threads: a PPU that does not answer holds
+            # up neither the lanes nor the renewal of another PPU.
+            with (ThreadPoolExecutor(max_workers=max(1, len(reserved)),
+                                     thread_name_prefix="plasma-batch-renew") as renewer,
+                  ThreadPoolExecutor(max_workers=len(lanes),
+                                     thread_name_prefix="plasma-batch-lane") as pool):
                 try:
                     pending = {pool.submit(advance, *lane): lane for lane in lanes}
-                    next_renew = time.monotonic() + 30
+                    renewing: dict[Future, tuple[str, float]] = {}
                     while pending:
-                        ready, _ = wait(pending, timeout=max(0, next_renew - time.monotonic()),
+                        now = time.monotonic()
+                        asking = {alias for alias, _ in renewing.values()}
+                        idle = [alias for alias in reserved
+                                if alias not in blocks and alias not in asking]
+                        for alias in idle:
+                            if now >= renew_at[alias]:
+                                renewing[renewer.submit(self.workflow.renew_batch_resource,
+                                                        alias, owner_id)] = (alias, now)
+                        due = [renew_at[alias] - now for alias in idle if now < renew_at[alias]]
+                        ready, _ = wait([*pending, *renewing], timeout=min(due, default=RENEW_EVERY_S),
                                         return_when=FIRST_COMPLETED)
-                        if time.monotonic() >= next_renew:
-                            for alias in reserved:
-                                if alias not in blocks:
-                                    try:
-                                        self.workflow.renew_batch_resource(alias, owner_id)
-                                    except Exception:
-                                        blocks[alias] = (TARGET_NOT_READY, "RESOURCE_RESERVATION_LOST")
-                            next_renew = time.monotonic() + 30
                         for future in ready:
+                            if future in renewing:
+                                renewed(*renewing.pop(future), future)
+                                continue
                             lane = pending.pop(future)
                             try:
                                 finished = future.result()

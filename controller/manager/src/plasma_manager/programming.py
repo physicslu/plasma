@@ -1326,6 +1326,13 @@ class BundleProgrammingWorkflow:
             self._batch_resources.pop((owner_id, alias), None)
             raise ProgrammingError(409, "resource_reservation_changed", "Batch Resource changed")
 
+    def batch_resource_hold_s(self, alias: str, owner_id: str) -> float:
+        """How long after a renewal was asked for one more request still ends
+        inside the PPU's own limit; 0 when the PPU did not name one."""
+        session = self._batch_session(alias, owner_id)
+        ttl_s = session["reservation"].get("ttl_s") if session is not None else None
+        return max(0.0, ttl_s - self.request_timeout_s) if type(ttl_s) is int else 0.0
+
     def end_batch_resource(self, alias: str, owner_id: str) -> None:
         """Return only when the PPU itself confirmed the release."""
         session = self._batch_resources.pop((owner_id, alias), None)
