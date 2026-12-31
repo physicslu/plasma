@@ -32,6 +32,7 @@ Failure = checks.InstallerAcceptanceError
 
 OPERATOR = "plasma-operator"
 PRODUCT = Path("/opt/plasma/control-station")
+ENVIRONMENT = Path("/etc/environment")
 MANAGER, CONSOLE, MOCK = "plasma-cs-manager", "plasma-cs-console", "plasma-cs-mock"
 OFFLINE = ("-p", "IPAddressDeny=any", "-p", "IPAddressAllow=localhost")
 CONNECT = "import socket; socket.create_connection(('1.1.1.1', 443), 5)"
@@ -51,6 +52,12 @@ def passed(text: str) -> None:
 
 class Host:
     def __init__(self) -> None:
+        # The GitHub image gives the session paths of its own account to every account.
+        self.environment = ENVIRONMENT.read_bytes()
+        lines = self.environment.decode().splitlines(keepends=True)
+        foreign = [line for line in lines if re.match(r"(XDG_|DBUS_)", line)]
+        ENVIRONMENT.write_text("".join(line for line in lines if line not in foreign))
+        print(f"  removed from {ENVIRONMENT} for this test: {[line.strip() for line in foreign]}", flush=True)
         run("useradd", "--create-home", "--shell", "/bin/bash", OPERATOR)
         account = pwd.getpwnam(OPERATOR)
         self.uid, self.home = account.pw_uid, Path(account.pw_dir)
@@ -88,6 +95,7 @@ class Host:
         return {str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in files}
 
     def cleanup(self) -> None:
+        ENVIRONMENT.write_bytes(self.environment)
         run("loginctl", "disable-linger", OPERATOR, check=False)
         run("systemctl", "stop", f"user@{self.uid}.service", check=False)
         shutil.rmtree(self.dropin, ignore_errors=True)
@@ -159,7 +167,7 @@ def mock(host: Host, action: str, state: str) -> None:
     deadline = time.monotonic() + 30
     while True:  # a Stop right after a Batch is refused until the Reservation is released
         status, payload = checks._mock_fleet(action, through_console=True)
-        if status != 409 or time.monotonic() > deadline:
+        if status != 409 or payload["error"]["code"] != "mock_fleet_busy" or time.monotonic() > deadline:
             break
         time.sleep(0.5)
     if status != 202:
