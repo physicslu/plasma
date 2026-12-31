@@ -19,6 +19,7 @@ import json
 import os
 import py_compile
 import shutil
+import subprocess
 import sys
 import tempfile
 import zipapp
@@ -435,6 +436,24 @@ def _manifest(*, python_requirement: str, pyyaml_version: str,
 
 
 PIN_ROUTER_LIBRARY = "ppu/native/libplasma_pin_router.so"
+NATIVE_PROGRAMMER = "ppu/native/plasma-stm32f1"
+#: The native Programmer: its own file and the unchanged Site owner of the SWD IP.
+NATIVE_PROGRAMMER_SOURCES = (
+    "software/native/stm32f1/plasma_stm32f1.c",
+    *(f"software/native/swd/plasma_swd_{name}.c" for name in (
+        "fifo_core", "native_words", "owner_lock", "lease_word_port", "ps_mapping",
+        "openocd5088_ps_owner", "site_route")),
+    "software/native/pin_router/plasma_pin_router.c")
+
+
+def build_native_programmer(repo_root: Path, output: Path, compiler: str) -> Path:
+    subprocess.run([compiler, "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-O2",
+                    "-static", "-I", str(repo_root / "software/native/swd"),
+                    "-I", str(repo_root / "software/native/pin_router"),
+                    *(str(repo_root / name) for name in NATIVE_PROGRAMMER_SOURCES),
+                    "-o", str(output)], check=True)
+    output.chmod(0o755)
+    return output
 
 
 def build_runtime(*, repo_root: Path, output_dir: Path,
@@ -460,6 +479,8 @@ def build_runtime(*, repo_root: Path, output_dir: Path,
             native.build_library(library, repo_root / native.SOURCE_RELATIVE,
                                  compiler=pin_router_compiler)
             native.validate_armv7_library(library)
+            native.validate_armv7_library(build_native_programmer(
+                repo_root, output_dir / NATIVE_PROGRAMMER, pin_router_compiler), kind=2)
         if client_protocol != worker_protocol:
             raise PPURuntimePackagingError(
                 f"Site Worker protocol mismatch: Runtime {client_protocol!r} vs Worker {worker_protocol!r}")
@@ -584,14 +605,15 @@ def validate_runtime(runtime_dir: Path) -> dict[str, object]:
     if any(boundary.get(key) is not False for key in ("loads_fpga", "accesses_pl", "changes_target_power", "programs_real_ic")):
         raise PPURuntimePackagingError("PPU runtime must keep the PL/target hardware boundary closed")
     _validate_control_plane(runtime_dir, manifest, app)
-    library = runtime_dir / PIN_ROUTER_LIBRARY
-    if library.exists() or library.is_symlink():
+    for library in (runtime_dir / PIN_ROUTER_LIBRARY, runtime_dir / NATIVE_PROGRAMMER):
+        if not (library.exists() or library.is_symlink()):
+            continue
         native = _load_script(REPO_ROOT / "software/python/plasma_interfaces/pin_router.py",
                               "plasma_pin_router_validate")
         if library.is_symlink() or not library.is_file():
-            raise PPURuntimePackagingError("PIN_ROUTER_LIBRARY_UNTRUSTED")
+            raise PPURuntimePackagingError("NATIVE_FILE_UNTRUSTED:" + library.name)
         try:
-            native.validate_armv7_library(library)
+            native.validate_armv7_library(library, kind=3 if library.suffix == ".so" else 2)
         except ValueError as exc:
             raise PPURuntimePackagingError(str(exc)) from exc
     return manifest

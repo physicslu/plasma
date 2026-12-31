@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import importlib.util
 import io
 import json
 import os
@@ -18,12 +17,9 @@ from unittest import mock
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
-spec = importlib.util.spec_from_file_location(
-    "plasma_trusted_z2_ci_artifact", ROOT / "scripts/plasma_trusted_z2_ci_artifact.py")
-assert spec and spec.loader
-mod = importlib.util.module_from_spec(spec)
-sys.modules[spec.name] = mod
-spec.loader.exec_module(mod)
+sys.path.insert(0, str(ROOT / "scripts"))
+# The one shared module: a second copy would escape the patches of other tests.
+import plasma_trusted_z2_ci_artifact as mod  # noqa: E402
 
 SOURCE = "e949d1bcbf0941eb034c76e842bd90cc943152dc"
 RUN_ID = 42064496761

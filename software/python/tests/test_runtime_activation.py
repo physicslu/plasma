@@ -1169,11 +1169,35 @@ def test_a_changed_fpga_image_under_a_reservation_isolates_the_ppu(tmp_path: Pat
     manager.resource_reservation("acquire", owner_id="batch-1", expected=expected)
     manager._reservation["job_ids"].update({"job-1", "job-2"})
     manager._guard_reserved_fpga_identity("job-1", dict(FPGA))
-    with pytest.raises(PlasmaError, match="reserved FPGA identity changed"):
+    with pytest.raises(PlasmaError, match="reserved FPGA identity changed") as refused:
         manager._guard_reserved_fpga_identity("job-2", {**FPGA, change: "other"})
     snap = manager.resource_reservation_snapshot()
     assert snap["state"] == "RECOVERY_REQUIRED" and snap["reason"] == "RESERVED_FPGA_IDENTITY_CHANGED"
     assert _m3_b3_refused(manager)
+    # Both Images are in the isolation and in the refused Job's own error, not only in the log.
+    seen = {"pinned_fpga_image_id": FPGA["image_id"],
+            "observed_fpga_image_id": "other" if change == "image_id" else FPGA["image_id"]}
+    for view in (snap, refused.value.context["resource_reservation"]):
+        assert {key: view.get(key) for key in seen} == seen
+
+
+@pytest.mark.parametrize("identity", [None, {**FPGA, "image_id": None}])
+def test_an_image_that_was_not_reported_is_not_named(tmp_path: Path, identity) -> None:
+    """Unreadable damage found later keeps what the isolation knows; so does its recovery line."""
+    manager, _identity, expected = _m3_manager(tmp_path)
+    manager.resource_reservation("acquire", owner_id="batch-1", expected=expected)
+    manager._reservation["job_ids"].update({"job-1", "job-2"})
+    manager._guard_reserved_fpga_identity("job-1", dict(FPGA))
+    with pytest.raises(PlasmaError, match="reserved FPGA identity changed"):
+        manager._guard_reserved_fpga_identity("job-2", identity)
+    manager.output.unreadable.add("f" * 32)
+    snap = manager.resource_reservation_snapshot()
+    assert snap["reason"] == "RESERVED_FPGA_IDENTITY_CHANGED" and snap["unreadable_receipt_count"] == 1
+    assert snap["pinned_fpga_image_id"] == FPGA["image_id"] and "observed_fpga_image_id" not in snap
+    manager.recover_resource_reservation(snap["recovery_id"])
+    line = [text for text in manager.server_log.path.read_text().splitlines()
+            if "ppu_resource_reservation_recovered" in text][-1]
+    assert f"pinned_fpga_image_id='{FPGA['image_id']}'" in line and "observed_fpga_image_id" not in line
 
 
 def test_an_unverifiable_identity_never_pins_and_a_job_outside_the_reservation_is_untouched(tmp_path: Path) -> None:

@@ -252,6 +252,9 @@ def test_a_restart_of_the_manager_after_the_target(floor, transport):
     shop = floor()
     shop.order(2)
     line = Machine(transport(shop))
+    read = line.transport.read
+    # It stands still before any unload, also when both Jobs end during one turn (#2056).
+    line.transport.read = lambda: {key: site for key, site in read().items() if site["state"] != "UNLOAD"}
 
     def stuck():                                    # the machine stands still after the last Job
         if shop.view()["counts"]["pass"] < 2:
@@ -264,7 +267,8 @@ def test_a_restart_of_the_manager_after_the_target(floor, transport):
     shop.turn = stuck
     shop.session()
     inside = dict(line.sockets)
-    assert inside and shop.view()["counts"]["pass"] == 2 and len(jobs(shop)) == 2
+    assert len(inside) == 2 and shop.view()["counts"]["pass"] == 2 and len(jobs(shop)) == 2
+    line.transport.read = read
     shop.restart()
     time.sleep(.11)
     seen = line.transport.read()

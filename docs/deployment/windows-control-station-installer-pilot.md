@@ -83,6 +83,12 @@ The pilot uses WinSW `2.12.0` as the thin SCM adapter. The workflow downloads th
 ```
 
 SCM services are installed by Windows Installer; Task Scheduler is not used.
+
+After an abnormal end SCM starts `PlasmaManager` again after 10 s, at most twice; the third time it stays
+stopped until an operator starts it (#1868). The count starts again after one day without a failure. A normal
+stop stays stopped. The Mock PPUs do not start by themselves after a restart. The MSI sets this policy, because
+it creates the service: an `onfailure` entry in the WinSW XML alone has no effect there. The Console has no such policy.
+WinSW keeps the console output of the last two starts only; the Production Log keeps the rest.
 Console declares an SCM dependency on Manager. WinSW starts the bundled
 Manager Python and Console Node directly, with no resident PowerShell
 launchers. Node reads the selected alias at start; Manager seeds only a

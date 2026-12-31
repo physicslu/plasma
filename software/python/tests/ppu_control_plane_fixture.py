@@ -66,13 +66,19 @@ def real_control_plane():
     same-commit control plane, built once by the release builder."""
     global _REAL
     if _REAL is None:
+        import os
         import tempfile
         root = Path(__file__).resolve().parents[3]
         core = _script("ppu-z2-installer.py", "ppu_control_plane_fixture_installer_core")
         runtime_tool = _script("ppu-runtime.py", "ppu_control_plane_fixture_runtime_tool")
         runtime = Path(tempfile.mkdtemp(prefix="plasma-full-copy-runtime-"))
-        protocol = runtime_tool._build_control_plane(root, runtime / "control-plane")
-        runtime_tool._build_root_code(root, runtime / "root-code")
+        # A device tree is never group-writable, whatever the umask of the test host.
+        umask = os.umask(0o022)
+        try:
+            protocol = runtime_tool._build_control_plane(root, runtime / "control-plane")
+            runtime_tool._build_root_code(root, runtime / "root-code")
+        finally:
+            os.umask(umask)
         _REAL = (core, runtime, {"control_plane": {
             "path": "control-plane", "manifest": "control-plane-manifest.json",
             "site_worker_protocol": protocol}})

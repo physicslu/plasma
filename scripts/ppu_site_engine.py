@@ -53,6 +53,7 @@ RUNTIME_ID = re.compile(r"[0-9A-Za-z][0-9A-Za-z.+_-]{0,127}\Z")
 HEX64 = re.compile(r"[0-9a-f]{64}\Z")
 # SWCLK for a first selection (no previous record): the HIL-qualified default.
 DEFAULT_ADAPTER_KHZ = 2000
+NATIVE_PROGRAM = "plasma-stm32f1"
 WORKER_UNIT = "plasma-site-worker.service"
 
 
@@ -71,6 +72,32 @@ class EngineSelection:
     driver_abi: int
     adapter_khz: int
     record_sha256: str
+
+
+@dataclass(frozen=True)
+class NativeEngine:
+    """The native Programmer of the installed PPU release (no OpenOCD file)."""
+    program: Path
+    admission: Path
+    adapter_driver: str
+    driver_abi: int
+    adapter_khz: int
+    record_sha256: str  # of the program itself: it has no selection record
+
+
+def native_engine(product_root: Path = Path("/opt/plasma"), *,
+                  require_root: bool = True) -> NativeEngine:
+    """Part of the release, so it is installed, verified and rolled back with it."""
+    try:
+        runtime = (Path(product_root) / "current").resolve(strict=True) / "runtime"
+    except (OSError, RuntimeError):
+        raise EngineNotReady("NATIVE_PROGRAM_NOT_INSTALLED") from None
+    program = runtime / "ppu" / "native" / NATIVE_PROGRAM
+    admission = runtime / "control-plane" / "z2" / ADMISSION_NAME
+    _trusted_file(admission, require_root=require_root)
+    _need(_trusted_file(program, require_root=require_root).st_mode & 0o100 != 0,
+          "NATIVE_PROGRAM_NOT_EXECUTABLE")
+    return NativeEngine(program, admission, "plasma_swd", 5, DEFAULT_ADAPTER_KHZ, _sha256(program))
 
 
 def _need(ok: bool, code: str) -> None:

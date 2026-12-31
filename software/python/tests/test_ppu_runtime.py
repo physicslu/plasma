@@ -526,10 +526,11 @@ def test_component_promotion_preserves_original_sealed_bytes_and_trusted_publish
 
 
 
-def test_runtime_rejects_non_arm_pin_router_library(tmp_path):
+@pytest.mark.parametrize("name", [runtime.PIN_ROUTER_LIBRARY, runtime.NATIVE_PROGRAMMER])
+def test_runtime_rejects_non_arm_native_files(tmp_path, name):
     output = tmp_path / "runtime"
     runtime.build_runtime(repo_root=ROOT, output_dir=output)
-    library = output / runtime.PIN_ROUTER_LIBRARY
+    library = output / name
     library.parent.mkdir()
     library.write_bytes(b"not-an-arm-elf")
     with pytest.raises(runtime.PPURuntimePackagingError, match="PIN_ROUTER_ARM_ELF_INVALID"):

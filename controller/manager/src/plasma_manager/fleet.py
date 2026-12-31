@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from copy import deepcopy
 from datetime import datetime, timezone
 from threading import Condition, Lock
@@ -45,6 +45,8 @@ class FleetAggregator:
         # Whether this Manager still waits for a Run or owes an ACK there.
         # Not wired yet means not known, which is never IDLE.
         self.open_work: Callable[[str], bool] | None = None
+        # Set by the poller that runs the rounds: it is stopping.
+        self.stopping: Callable[[], bool] = lambda: False
 
     def _status_lock(self, endpoint: str) -> Condition:
         with self._status_guard:
@@ -136,7 +138,7 @@ class FleetAggregator:
         if entries:
             workers = min(len(entries), 8)
             with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="plasma-manager") as executor:
-                ppus = list(executor.map(self._poll_one, entries))
+                ppus = self._poll_round(executor, entries)
         else:
             ppus = []
 
@@ -202,6 +204,40 @@ class FleetAggregator:
             "facilities": sorted(facilities.values(), key=lambda item: item["facility_id"]),
             "ppus": ppus,
         }
+
+    def _poll_round(self, executor: ThreadPoolExecutor,
+                    entries: tuple[PPURegistryEntry, ...]) -> list[dict[str, Any]]:
+        """One read of every PPU; the round ends when the slowest one ended.
+
+        A Job lane learns its result only from these reads. So a healthy PPU
+        with open work is read again meanwhile, one ``poll_interval_s`` after
+        its last read ended, as in a round of its own: never two reads of one
+        PPU at once. A PPU whose last read failed waits for the next round.
+        The reads share the workers of the round: while silent PPUs hold all
+        of them, nobody is read.
+        """
+        def read(entry: PPURegistryEntry) -> tuple[dict[str, Any], float]:
+            return self._poll_one(entry), monotonic()
+
+        first: list[Future] = [executor.submit(read, entry) for entry in entries]
+        latest = list(first)
+        while not all(future.done() for future in first) and not self.stopping():
+            now = monotonic()
+            pause = self.config.poll_interval_s
+            for index, entry in enumerate(entries):
+                if not latest[index].done():
+                    continue
+                result, ended = latest[index].result()
+                if (not result["contract_compatible"] or result["errors"]
+                        or self.open_work is None or not self.open_work(entry.endpoint)):
+                    continue
+                left = ended + self.config.poll_interval_s - now
+                if left <= 0:
+                    latest[index] = executor.submit(read, entry)
+                else:
+                    pause = min(pause, left)
+            wait(first, timeout=pause)
+        return [future.result()[0] for future in latest]
 
     @staticmethod
     def _idle_key(payload: dict[str, Any]) -> tuple | None:

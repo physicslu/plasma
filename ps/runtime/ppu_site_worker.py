@@ -64,6 +64,8 @@ CONTROL_OPS = frozenset({"open_session", "open_job_session", "close_session", "s
 # ``read`` is an independent operation.
 PROGRAMMING = "programming"
 SEQUENCE_OPERATIONS = ("erase", "program", "verify")
+#: ``provider.id`` of a Route that the native STM32F1 Programmer runs.
+NATIVE_PROVIDER = "plasma-native-stm32f1"
 # Completion Policy of one programming Job (Programming Profile v2). NO_RESET
 # is the default: no post-operation reset, halt or resume is issued.
 NO_RESET = "NO_RESET"
@@ -635,10 +637,10 @@ class SiteWorkerCore:
         try:
             with self._lock:
                 _require(site in self._sealed, "SITE_NOT_SEALED")
-            _require(not getattr(self.adapter, "not_ready", None), "ENGINE_NOT_READY")
             _, marker = recovery._marker(self.seal_dir, site)
             adapter = next((a for a in self._adapters if site in a.supported_sites
                             and a.name == (marker or {}).get("adapter")), None)
+            _require(not getattr(adapter or self.adapter, "not_ready", None), "ENGINE_NOT_READY")
             _require(adapter is not None, "SEAL_ADAPTER_UNKNOWN")
             _require(callable(getattr(adapter, "verify_safe_off", None)),
                      "SAFE_OFF_VERIFY_NOT_SUPPORTED")
@@ -983,6 +985,11 @@ class SiteWorkerCore:
                 adapter = self._provider_adapters.get(binding)
                 _require(adapter is not None, "PROVIDER_ADAPTER_MISMATCH")
                 profile = parse_memory_profile(raw_profile, route, adapter)
+            elif route["provider_package"] == NATIVE_PROVIDER:
+                # Exactly this program or none: never the OpenOCD adapter.
+                adapter = self._provider_adapters.get(
+                    (route["provider_package"], route["transport"], route["driver_abi"]))
+                _require(adapter is not None, "PROVIDER_ADAPTER_MISMATCH")
             elif getattr(adapter, "provider_bindings", ()):
                 # A neutral-only adapter cannot silently execute a Flash route.
                 raise SiteWorkerDenied("PROVIDER_PROFILE_MISMATCH")
@@ -992,13 +999,14 @@ class SiteWorkerCore:
             deadline = request["deadline_monotonic"]
             _require(type(deadline) in (int, float) and self.clock() < deadline
                      <= self.clock() + request["max_runtime_s"], "JOB_DEADLINE_INVALID")
+        engine_sha256 = (self.engine_selection_sha256 if adapter is self.adapter
+                         else getattr(adapter, "engine_selection_sha256", None))
         if "expected_engine_selection_sha256" in request:
             _require(route is not None and type(expected_engine) is str
                      and re.fullmatch(r"[0-9a-f]{64}", expected_engine) is not None,
                      "WORKER_ENGINE_BINDING_INVALID")
-            _require(adapter is self.adapter and type(self.engine_selection_sha256) is str,
-                     "WORKER_ENGINE_UNVERIFIED")
-            _require(expected_engine == self.engine_selection_sha256,
+            _require(type(engine_sha256) is str, "WORKER_ENGINE_UNVERIFIED")
+            _require(expected_engine == engine_sha256,
                      "WORKER_ENGINE_SELECTION_MISMATCH")
         not_ready = getattr(adapter, "not_ready", None)
         _require(not not_ready, f"ENGINE_NOT_READY:{not_ready}")
@@ -1045,7 +1053,7 @@ class SiteWorkerCore:
         return {"session_id": s.session_id, "epoch": self.epoch, "sites": sorted(s.sites),
                 "owner_kind": owner_kind,
                 **({"stage_events": True} if not package else {}),
-                **({"worker_engine_selection_sha256": self.engine_selection_sha256}
+                **({"worker_engine_selection_sha256": engine_sha256}
                    if expected_engine is not None else {}),
                 **({"provider_route": dict(route), "deadline_monotonic": deadline,
                     "identity": dict(identity)}
