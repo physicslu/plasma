@@ -603,3 +603,42 @@ def test_dps02_stale_post_queued_behind_a_transition_is_neither_run_nor_publishe
     server.run_post_transition(expect="BOOTING")
     assert stale == [1] and server.last_post["failed"] == ["deployment_journal"]
     assert ppu_operation_state.state(paths) == "RECOVERY"
+
+
+def test_f2_monitor_post_ahead_of_the_finished_deployment_is_not_recovery(fenced):
+    """#2024 F2: the monitor saw BOOTING before the deployment ran its own POST and
+    published its record. It read the in-flight copy and put a healthy PPU into
+    RECOVERY, so the Batch that had just activated its Resources was refused."""
+    server, paths, gate = fenced.server, fenced.paths, fenced.server.operation_gate
+    fenced.blockers.clear()
+    ppu_operation_state.publish(paths)
+    owner = coordinator.operation_owner("api", "deployment-1")
+    gate.claim_deployment(owner, runtime_control_socket=None)
+    record = {"schema_version": 1, "transaction_id": "a" * 32, "upload_id": "b" * 32, "state": "running"}
+    service._atomic_json(paths.deployment_record, record)
+    seen, real = [], gate.transition
+
+    def transition(state, **kwargs):
+        done = real(state, **kwargs)
+        if state == "BOOTING":                             # the monitor's turn, exactly here
+            monitor = threading.Thread(target=server.reconcile_operation_state)
+            monitor.start()
+            monitor.join(10)
+            seen.append(ppu_operation_state.state(paths))
+        return done
+
+    gate.transition = transition
+    server.deployment_thread = threading.Thread(
+        target=server._finish_deployment, args=({**record, "state": "succeeded"}, "deployment-1"))
+    server.deployment_thread.start()
+    server.deployment_thread.join(20)
+    assert seen == ["BOOTING"]                             # not decided by the monitor
+    assert ppu_operation_state.state(paths) == "IDLE"
+    assert server.last_post["result"] == "PASS"
+    # Without a live worker the monitor decides again, and an unfinished record still fails.
+    service._atomic_json(paths.deployment_record, record)
+    gate.transition = real
+    ppu_operation_state.publish(paths, "BOOTING")
+    server.reconcile_operation_state()
+    assert ppu_operation_state.state(paths) == "RECOVERY"
+    assert server.last_post["failed"] == ["deployment_journal"]
