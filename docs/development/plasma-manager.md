@@ -442,7 +442,8 @@ customer Routes are treated the same.
   counts decoded bytes, never the size of the HEX text.
 - Without `verify`, OpenOCD's count of written bytes must be exactly the bytes of the
   file plus the padding it reports; an IC with less Flash than the Route states fails
-  with `PROGRAM_RANGE_NOT_OBSERVED`.
+  with `PROGRAM_RANGE_NOT_OBSERVED`. The same rule holds for a raw binary file: an odd
+  length is allowed, and `bytes_written` is the length of the file without the padding.
 - One `truncation_approval` covers the Repeat Cycles and Retries of its Batch: every
   Job carries the same file, Resource Set and plan, and is checked against it again.
 
