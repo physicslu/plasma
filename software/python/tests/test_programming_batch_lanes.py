@@ -301,35 +301,103 @@ class Harness:
         return self.batches.status_batch(self.started["batch"]["batch_id"])["batch"]
 
 
-@pytest.mark.parametrize("count", [1, 2, 4, 8])
-def test_independent_sites_overlap_and_persist_terminal_updates(tmp_path, count):
-    h = Harness(tmp_path, range(1, count + 1))
-    gateway = h.gateways["z2"]
+def _start_all_and_hold(h, tmp_path, count):
+    """Every Site has a Job and no result is released yet. Proves the order
+    RUN.INTENT, POST, then ATTEMPT.STARTED before any result."""
+    gateway, wrong = h.gateways["z2"], []
+
     def journal_before_post(post):
         # R3: the durable RUN.INTENT names the Job and its attempt before the POST.
         runs = stored_journal((tmp_path / "runs.json"))["runs"]
         [run] = [r for r in runs if r["site_id"] == post["site_id"]]
-        assert run["job_submission_count"] == 1 and run["job"]["job_id"] == post["job_id"]
         key = run["plan"]["job_key"]
-        assert (key["batch_id"], key["site_id"], key["cycle"], key["attempt"]) == (
-            post["execution_owner_id"], post["site_id"], 1, 1)
+        if not (run["job_submission_count"] == 1
+                and (run["job"] or {}).get("job_id") == post["job_id"]
+                and (key["batch_id"], key["site_id"], key["cycle"], key["attempt"]) == (
+                    post["execution_owner_id"], post["site_id"], 1, 1)):
+            wrong.append(post["site_id"])
+
     def attempts_in_journal():
         # The Batch's own line about the attempt has no barrier: it follows.
         [batch] = stored_journal((tmp_path / "batches.json"))["batches"]
         return [[a["state"] for a in u["attempts"]] for u in batch["units"]]
+
     gateway.before_post = journal_before_post
-    gateway.terminal_barrier = threading.Barrier(count)
     # All Sites join, so ``ready`` ends the wait at once. A Site that never
     # joins still fails this test; one that a loaded host delays does not.
     h.workflow.submission_gather_window_s = WAIT
     h.start()
+    submitted = all(e.wait(WAIT) for e in gateway.submitted.values())
+    assert not wrong, f"POST without a durable RUN.INTENT: Sites {wrong}"
+    assert submitted, "serial walk cannot reach held peers"
+    assert gateway.max_active == count
+    deadline = time.monotonic() + WAIT
+    while attempts_in_journal() != [["running"]] * count and time.monotonic() < deadline:
+        time.sleep(0.005)
+    assert attempts_in_journal() == [["running"]] * count, "ATTEMPT.STARTED missing before results"
+
+
+@pytest.mark.parametrize("break_it, message", [
+    ("intent omitted", "without a durable RUN.INTENT"),
+    ("intent after the POST", "without a durable RUN.INTENT"),
+    ("attempt omitted", "ATTEMPT.STARTED missing"),
+    ("attempt after the results", "ATTEMPT.STARTED missing"),
+    ("one Site omitted", "serial walk"),
+    ("one Site after the watchdog", "serial walk")])
+def test_the_overlap_check_fails_when_the_order_is_broken(tmp_path, monkeypatch, break_it, message):
+    """Reverse check: the test below cannot pass over any of these faults."""
+    monkeypatch.setattr("%s.WAIT" % __name__, 1.0)
+    h, count = Harness(tmp_path, (1, 2)), 2
+    gateway, held = h.gateways["z2"], []
+    let_go = threading.Event()
+    what, _, how = break_it.partition(" ")
+    if what in ("intent", "attempt"):
+        owner = h.workflow if what == "intent" else h.batches
+        name = "RUN.INTENT" if what == "intent" else "ATTEMPT.STARTED"
+        real = owner._emit_locked
+
+        def emit(events, **options):
+            events = list(events)
+            late = [event for event in events if event["event"] == name]
+            held.extend(late)
+            return real([event for event in events if event not in late], **options)
+
+        owner._emit_locked = emit
+    else:
+        submit = h.workflow._submit_once
+
+        def late_site(run, plan, client):
+            if run.site == 2:
+                held.append(run.site)
+                let_go.wait(30)
+                if how == "Site omitted":
+                    raise RuntimeError("this Site never submits")
+            return submit(run, plan, client)
+
+        h.workflow._submit_once = late_site
     try:
-        assert all(e.wait(WAIT) for e in gateway.submitted.values()), "serial walk cannot reach held peers"
-        assert gateway.max_active == count
-        deadline = time.monotonic() + WAIT
-        while attempts_in_journal() != [["running"]] * count and time.monotonic() < deadline:
-            time.sleep(0.005)
-        assert attempts_in_journal() == [["running"]] * count
+        with pytest.raises(AssertionError, match=message):
+            _start_all_and_hold(h, tmp_path, count)
+        assert held, "the fault was never injected"
+    finally:
+        gateway.before_post = None
+        let_go.set()
+        if how.startswith("after") and what in ("intent", "attempt"):
+            with owner._lock:
+                real(held)
+        for event in gateway.release.values():
+            event.set()
+        assert h.done.wait(30)
+        h.thread.join(30)
+
+
+@pytest.mark.parametrize("count", [1, 2, 4, 8])
+def test_independent_sites_overlap_and_persist_terminal_updates(tmp_path, count):
+    h = Harness(tmp_path, range(1, count + 1))
+    gateway = h.gateways["z2"]
+    gateway.terminal_barrier = threading.Barrier(count)
+    try:
+        _start_all_and_hold(h, tmp_path, count)
         assert not any(e.is_set() for e in gateway.observed.values())
         assert len({p["execution_owner_id"] for p in gateway.posts}) == 1
         with pytest.raises(ProgrammingError) as duplicate:
