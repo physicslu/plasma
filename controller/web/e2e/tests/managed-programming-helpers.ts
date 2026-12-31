@@ -350,15 +350,16 @@ export async function mockManager(page: Page, options: {
       multiple_of: 1000, default: null, provider_range: { minimum: 1000, maximum: 12_500_000 },
       manufacturer_limit: null, route_value: null, editable: true },
       ...(options.programmingSettings ? {
-        programming_pacing_us: { type: "integer", unit: "us", minimum: 0, maximum: 1_000_000, multiple_of: 1, default: 0,
+        programming_pacing_us: { type: "integer", unit: "us", minimum: 0, maximum: 1_000_000, multiple_of: 1, default: 0, write_bytes: 2,
           route_value: null, manufacturer_reference: { program_time_us: { min: 40, typical: 52.5, max: 70 },
             conditions: "16-bit programming, TA -40 to +105 C", source: "ST DS5319 Rev 20, Table 28" } },
         busy_check_enable: { type: "boolean", default: true, route_value: null } } : {}) },
     parameters: options.programmingSettings ? [{ name: "programming_pacing_us", state: "CONFIGURABLE" },
       { name: "wait_retry_limit", state: "READ_ONLY", value: 64, unit: "retries" },
-      { name: "hardware_watchdog", state: "NOT_SUPPORTED" }]
+      { name: "job_timeout", state: "SYSTEM_MANAGED", value: 180, unit: "s" },
+      { name: "hardware_watchdog", state: "NOT_IMPLEMENTED" }]
       : [{ name: "programming_pacing_us", state: "PROVIDER_MANAGED" }],
-    read_only_settings: { target_config: r.target_config, timeout: "PROVIDER_DEFAULT" },
+    read_only_settings: { target_config: r.target_config },
     completion: { policies: ["NO_RESET", "RESET_HALT", "RESET_RUN"], default: "NO_RESET", route_permitted: ["NO_RESET"] },
     power_sources: { external: "SUPPORTED", ppu: "UNSUPPORTED", fixture: "UNSUPPORTED" },
   });

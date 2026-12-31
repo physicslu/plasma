@@ -728,9 +728,13 @@ def apply_profile(route: bundle_v3.ProgrammingRoute,
     return effective
 
 
+#: The time of one Job on the PPU, from its start to its end. The Manager sends it
+#: with every programming Job.
+JOB_TIMEOUT_S = 180
+
 #: Timing parameters that no Profile sets, as (native STM32F1, OpenOCD). A number
 #: is fixed in the code and only shown; MANAGED: the Provider decides it itself;
-#: None: it does not exist, so nothing may claim it.
+#: None: nothing in PLASMA implements it, so nothing may claim it.
 _MANAGED = "PROVIDER_MANAGED"
 _FIXED_PARAMETERS: tuple[tuple[str, str, Any, Any], ...] = (
     ("idle_clocks", "clocks", 8, 8),
@@ -746,7 +750,7 @@ _FIXED_PARAMETERS: tuple[tuple[str, str, Any, Any], ...] = (
     ("program_timeout", "ms", None, None),
     ("read_timeout", "ms", None, None),
     ("verify_timeout", "ms", None, None),
-    ("job_timeout", "s", 300, 300),
+    ("job_timeout", "s", JOB_TIMEOUT_S, JOB_TIMEOUT_S),
     ("hardware_watchdog", "ms", None, None),
 )
 
@@ -762,8 +766,9 @@ def timing_parameters(route: bundle_v3.ProgrammingRoute) -> list[dict[str, Any]]
     for fixed in _FIXED_PARAMETERS:
         value = fixed[column]
         rows.append({"name": fixed[0], "state": _MANAGED} if value == _MANAGED else
-                    {"name": fixed[0], "state": "NOT_SUPPORTED"} if value is None else
-                    {"name": fixed[0], "state": "READ_ONLY", "value": value, "unit": fixed[1]})
+                    {"name": fixed[0], "state": "NOT_IMPLEMENTED"} if value is None else
+                    {"name": fixed[0], "value": value, "unit": fixed[1],
+                     "state": "SYSTEM_MANAGED" if fixed[0] == "job_timeout" else "READ_ONLY"})
     return rows
 
 
@@ -802,8 +807,7 @@ def profile_constraints(route: bundle_v3.ProgrammingRoute) -> dict[str, Any]:
             "editable": True,
         } for name, rule in provider_settings_schema(route.provider_id).items()},
         "parameters": timing_parameters(route),
-        "read_only_settings": {"target_config": flash["target_config"],
-                               "timeout": "PROVIDER_DEFAULT"},
+        "read_only_settings": {"target_config": flash["target_config"]},
         "completion": {"policies": list(FINALIZATIONS), "default": DEFAULT_FINALIZATION,
                        "route_permitted": list(route.completion_permitted
                                                or (DEFAULT_FINALIZATION,))},

@@ -848,6 +848,53 @@ def _assert_bundled_runtime_contract(release: Path) -> tuple[Path, Path]:
     return python, node
 
 
+def _host_runtimes() -> dict[str, str]:
+    """The Python and Node.js that this computer already had, and its machine PATH."""
+    found = {}
+    for name in ("python.exe", "node.exe"):
+        path = shutil.which(name)
+        if path is None:
+            raise InstallerAcceptanceError(f"this check needs a {name} of the computer itself")
+        with open(path, "rb") as stream:
+            found[path] = hashlib.file_digest(stream, "sha256").hexdigest()
+        found[path + " version"] = _run([path, "--version"]).stdout.strip()
+    for name in ("Path", "PYTHONPATH", "PYTHONHOME", "NODE_OPTIONS", "NODE_PATH"):
+        found["machine " + name] = _powershell(f"[Environment]::GetEnvironmentVariable('{name}', 'Machine')").stdout.strip()
+    return found
+
+
+def _assert_customer_environment_is_ignored(release: Path) -> None:
+    """Start both services with settings that would break a Node.js or Python that reads them."""
+    hostile = r"'NODE_OPTIONS=--require=C:\plasma-missing\customer.cjs','NODE_PATH=C:\plasma-missing','PYTHONHOME=C:\plasma-missing','PYTHONPATH=C:\plasma-missing'"
+    names = (MANAGER_SERVICE, CONSOLE_SERVICE)
+    service = release / "bin" / "plasma-console-service.xml"
+    original = service.read_text(encoding="utf-8")
+    key = r"HKLM:\SYSTEM\CurrentControlSet\Services" + "\\"
+    _stop_services()
+    try:
+        for name in names:
+            _powershell(f"New-ItemProperty -Path '{key}{name}' -Name Environment -PropertyType MultiString -Value @({hostile}) -ErrorAction Stop")
+        _start_services()
+        _assert_console_static_assets()
+        # Control: without the two lines of the product the same settings stop the Console.
+        _stop_services()
+        service.write_text(re.sub(r'(?m)^.*name="NODE_(OPTIONS|PATH)".*\n', "", original), encoding="utf-8")
+        _powershell(f"Start-Service -Name '{CONSOLE_SERVICE}'", check=False)
+        try:
+            _wait_console(10)
+        except InstallerAcceptanceError:
+            pass
+        else:
+            raise InstallerAcceptanceError("the settings of the computer do not reach the service: this check proves nothing")
+    finally:
+        _stop_services()
+        service.write_text(original, encoding="utf-8")
+        for name in names:
+            _powershell(f"Remove-ItemProperty -Path '{key}{name}' -Name Environment -ErrorAction SilentlyContinue", check=False)
+    _start_services()
+    print("Windows installer ignores the Python and Node.js settings of the computer: PASS", flush=True)
+
+
 def _assert_os_offline(release: Path) -> None:
     if os.environ.get("PLASMA_REQUIRE_OS_OFFLINE") != "1":
         return
@@ -986,6 +1033,7 @@ def run_acceptance(msi: Path, *, mock_browser_tests: Path | None = None) -> None
     program_data = Path(os.environ["ProgramData"]) / "Plasma"
     if mock_browser_tests is not None and os.environ.get("GITHUB_ACTIONS") == "true":
         _seed_inherited_credential_fixture(program_data)
+    host_runtimes = _host_runtimes()
     log_path = msi.with_suffix(".install.log")
     install = _run(["msiexec.exe", "/i", str(msi), "/qn", "/norestart", "/l*v", str(log_path)], check=False, timeout=180)
     if install.returncode != 0:
@@ -999,7 +1047,8 @@ def run_acceptance(msi: Path, *, mock_browser_tests: Path | None = None) -> None
         release / "host-runtime" / "node" / "node.exe", release / "host-runtime" / "node" / "LICENSE.txt",
         release / "bin" / "plasma-manager-service.exe", release / "bin" / "plasma-manager-service.xml",
         release / "bin" / "plasma-console-service.exe", release / "bin" / "plasma-console-service.xml",
-        release / "THIRD_PARTY_LICENSES" / "WinSW.txt", program_data / "config" / "manager.yaml",
+        release / "THIRD_PARTY_LICENSES" / "WinSW.txt",
+        release / "THIRD_PARTY_LICENSES" / "Python-components.txt", program_data / "config" / "manager.yaml",
         program_data / "config" / "selected-ppu-alias",
     )
     for path in required:
@@ -1065,6 +1114,8 @@ def run_acceptance(msi: Path, *, mock_browser_tests: Path | None = None) -> None
     _assert_console_static_assets()
     print("Windows installer SCM stop/start: PASS", flush=True)
 
+    _assert_customer_environment_is_ignored(release)
+
     mutable_config = (program_data / "config" / "manager.yaml").read_text(encoding="utf-8")
     uninstall_log = msi.with_suffix(".uninstall.log")
     uninstall = _run(["msiexec.exe", "/x", str(msi), "/qn", "/norestart", "/l*v", str(uninstall_log)], check=False, timeout=180)
@@ -1085,6 +1136,9 @@ def run_acceptance(msi: Path, *, mock_browser_tests: Path | None = None) -> None
         raise InstallerAcceptanceError("uninstall removed persistent Manager configuration")
     if (program_data / "config" / "manager.yaml").read_text(encoding="utf-8") != mutable_config:
         raise InstallerAcceptanceError("uninstall mutated persistent Manager configuration")
+    if _host_runtimes() != host_runtimes:
+        raise InstallerAcceptanceError("the computer's own Python, Node.js or machine PATH changed")
+    print("Windows installer leaves the computer's own Python and Node.js unchanged: PASS", flush=True)
     print("Windows installer basic uninstall with mutable config preservation: PASS", flush=True)
     if mock_browser_tests is not None:
         # Keep the completed native phase, including its private enrollment and

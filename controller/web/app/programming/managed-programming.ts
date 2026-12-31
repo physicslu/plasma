@@ -1061,6 +1061,7 @@ const BLOCK_GUIDANCE: Record<string, string> = {
   operations_invalid: "The selected Operations are not a supported combination.",
   resource_activation_requires_image: "The PPU does not hold these Programming Resources yet. Run a Job with a Programming Image (Program) first; an Erase-only or Read Job cannot activate Resources.",
   job_binding_invalid: "The address range is outside the Flash range of the Programming Profile.",
+  pacing_exceeds_job_time: "The Programming Pacing is too long for this Image: writing it cannot end within the time of one Job. Lower the pacing or use a smaller Image.",
   bundle_resource_not_qualified: "The Bundle's Programming Resources differ from the qualified Programming Route for this IC and Site. A Bundle declaration cannot replace hardware qualification.",
   image_format_unsupported: "This Image format cannot be programmed here: a physical PPU takes raw binary and Intel HEX, a Mock PPU raw binary only. S19 and ELF files are not supported; nothing was started.",
   bundle_incompatible: "The Bundle is not an admissible canonical Bundle v3 for this IC and Site.",

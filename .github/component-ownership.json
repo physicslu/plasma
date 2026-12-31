@@ -218,6 +218,7 @@
     {"source": "tools/qualification/control-station-runtime-acceptance.py", "component": "tools.qualification"},
     {"source": "tools/qualification/control-station-runtime-smoke.py", "component": "tools.qualification"},
     {"source": "controller/packaging/tools/control-station-runtime.py", "component": "tools.packaging"},
+    {"source": "controller/packaging/tools/product-runtimes.py", "component": "tools.packaging"},
     {"source": "controller/utilities/install/control-station-wheelhouse.py", "component": "controller.install"},
     {"source": "tools/diagnostics/controller-source-loc.py", "component": "tools.diagnostics"},
     {"source": "catalog/tools/device-catalog-backend-provenance.py", "component": "catalog.tools"},

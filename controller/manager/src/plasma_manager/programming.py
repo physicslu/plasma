@@ -1836,6 +1836,16 @@ class BundleProgrammingWorkflow:
                 truncation_approval=parsed["truncation_approval"])
         except bundle_v3.BundleBuildError as exc:
             raise ProgrammingError(422, "job_binding_invalid", str(exc)) from exc
+        # Certain before START for a BIN Image. The addresses of an Intel HEX file
+        # are read by the PPU only, which makes the same check for every Image.
+        asset = resources[4]
+        if asset is not None and asset["format"] != "intel_hex" and "program" in required:
+            needed = bundle_v3.least_programming_time_s(resources[0], asset["size"])
+            if needed > profile_v2.JOB_TIMEOUT_S:
+                raise ProgrammingError(
+                    422, "pacing_exceeds_job_time",
+                    f"the programming pacing alone needs {needed:.0f} s for this Image, but one "
+                    f"Job has {profile_v2.JOB_TIMEOUT_S} s; nothing was started")
         return _Prepared(spec, parsed, fingerprint, route, resources)
 
     def _batch_platform_proof(self, alias: str, evidence: Mapping[str, Any] | None):
@@ -2745,7 +2755,8 @@ class BundleProgrammingWorkflow:
         # Job Image source (OFE-1B): the user's Operation + exact Binding; the
         # Image travels once with the Job, never as a new Resource Bundle.
         payload: dict[str, Any] = {
-            "site_id": run.site, "job_id": new_job_id(), "timeout_s": 180.0,
+            "site_id": run.site, "job_id": new_job_id(),
+            "timeout_s": float(profile_v2.JOB_TIMEOUT_S),
             "target": plan.route.icpn, "provider": plan.route.provider_id,
             "profile": plan.route.profile_id, "job_binding": plan.binding,
             "execution_intent": {key: plan.payload["execution"][key] for key in (
