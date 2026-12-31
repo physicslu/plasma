@@ -19,6 +19,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 PRODUCT_ROOT_REL = Path("Library") / "Application Support" / "Plasma"
 PACKAGE_ID = "com.plasma.control-station"
 RELEASE_ROOT = "plasma-release"
+MINIMUM_MACOS = "11.0"  # of the locked Node.js; the locked Python needs no newer one
 
 
 class MacOSInstallerError(RuntimeError):
@@ -47,6 +48,10 @@ def _release_tool(repo_root: Path):
         repo_root / "scripts" / "product-release.py",
         "plasma_macos_product_release",
     )
+
+
+def _runtimes_tool():
+    return _load_script(Path(__file__).with_name("product-runtimes.py"), "plasma_macos_product_runtimes")
 
 
 def normalize_architecture(machine: str) -> str:
@@ -102,6 +107,15 @@ def verify_release_input(
     return dict(manifest), release_root
 
 
+def _stage_bundled_runtimes(*, release_root: Path, architecture: str, runtime_archives: Path) -> dict[str, dict]:
+    """Ship the Python and Node.js of the locked archives, and nothing that somebody unpacked."""
+    tool = _runtimes_tool()
+    try:
+        return tool.stage_unix_runtimes(f"macos-{architecture}", runtime_archives, release_root / "host-runtime")
+    except (tool.RuntimeLockError, OSError) as exc:
+        raise MacOSInstallerError(f"locked runtimes are unavailable: {exc}") from exc
+
+
 def stage_payload(
     *,
     repo_root: Path,
@@ -111,6 +125,7 @@ def stage_payload(
     release_id: str,
     architecture: str,
     source_release: Mapping[str, object],
+    runtime_archives: Path,
 ) -> Path:
     """Stage installer-owned files from an already verified release runtime."""
     repo_root = repo_root.resolve()
@@ -125,6 +140,10 @@ def stage_payload(
     launchd_target = release_root / "launchd"
     runtime_target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(runtime_dir, runtime_target)
+    runtimes = _stage_bundled_runtimes(
+        release_root=release_root, architecture=architecture,
+        runtime_archives=runtime_archives.resolve(),
+    )
     bin_target.mkdir()
     launchd_target.mkdir()
 
@@ -141,6 +160,10 @@ def stage_payload(
         if not source.is_file():
             raise MacOSInstallerError(f"missing macOS packaging file: {source}")
         shutil.copy2(source, launchd_target / name)
+
+    licenses = release_root / "THIRD_PARTY_LICENSES"
+    licenses.mkdir()
+    shutil.copy2(repo_root / "controller/packaging/licenses/python-components.txt", licenses / "Python-components.txt")
 
     source_summary = {
         "artifact_sha256": source_release.get("artifact_sha256"),
@@ -163,7 +186,19 @@ def stage_payload(
         "console": {"host": "127.0.0.1", "port": 18000},
         "manager": {"host": "127.0.0.1", "port": 18180},
         "built_in_mock": {"ppus": 1, "sites": 8, "starts_by_itself": False},
-        "external_prerequisites": {"node": ">=22.13", "python": ">=3.11"},
+        "runtime_ownership": "bundled",
+        "minimum_macos": MINIMUM_MACOS,
+        "bundled_runtimes": {
+            name: {
+                "version": runtimes[name]["version"],
+                "executable": f"host-runtime/{name}/{executable}",
+                "source": runtimes[name]["url"],
+                "archive_sha256": runtimes[name]["archive_sha256"],
+                "license": f"host-runtime/{name}/{license_file}",
+            }
+            for name, executable, license_file in (
+                ("python", "bin/python3.12", "lib/python3.12/LICENSE.txt"), ("node", "bin/node", "LICENSE"))
+        },
         "source_release": source_summary,
         "signed": False,
         "notarized": False,
@@ -208,6 +243,7 @@ def build_pkg(
     repo_root: Path,
     release_artifact: Path,
     output_dir: Path,
+    runtime_archives: Path,
     pkgbuild: str = "pkgbuild",
     system: str | None = None,
     machine: str | None = None,
@@ -253,6 +289,7 @@ def build_pkg(
             release_id=identity,
             architecture=architecture,
             source_release=manifest,
+            runtime_archives=runtime_archives,
         )
         _stage_scripts(
             repo_root=repo_root,
@@ -292,6 +329,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--release-artifact", required=True, type=Path)
     parser.add_argument("--output-dir", required=True, type=Path)
+    parser.add_argument("--runtime-archives", required=True, type=Path,
+                        help="copy of the locked archives, made by product-runtimes.py archive")
     parser.add_argument("--repo-root", type=Path, default=REPO_ROOT)
     args = parser.parse_args(argv)
     try:
@@ -299,6 +338,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             repo_root=args.repo_root,
             release_artifact=args.release_artifact,
             output_dir=args.output_dir,
+            runtime_archives=args.runtime_archives,
         )
     except (MacOSInstallerError, OSError) as exc:
         print(f"macos-control-station-pkg: {exc}", file=sys.stderr)

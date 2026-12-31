@@ -1,10 +1,13 @@
 from __future__ import annotations
 from product_catalog_fixture import product_catalog_inputs
 
+import hashlib
 import importlib.util
+import io
 import json
 import plistlib
 import sys
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -41,6 +44,40 @@ def _minimal_runtime(root: Path) -> Path:
     (runtime / "manager" / "manager.pyz").write_bytes(b"placeholder")
     (runtime / "control-station-runtime.json").write_text("{}\n", encoding="utf-8")
     return runtime
+
+
+def _locked_archives(root: Path, monkeypatch: pytest.MonkeyPatch, extra: dict[str, str] | None = None) -> Path:
+    """A copy of small archives with stand-in programs, and a lock with their hashes."""
+    root.mkdir(parents=True)
+    library = "python/lib/python3.12/"
+    files = {"python": ["python/bin/python3.12", "python/lib/libpython3.12.dylib", library + "os.py", library + "LICENSE.txt",
+                        library + "venv/__init__.py", library + "ensurepip/_bundled/pip-1-py3-none-any.whl",
+                        library + "tkinter/__init__.py", library + "site-packages/pip/__init__.py",
+                        library + "lib-dynload/_tkinter.cpython-312-darwin.so",
+                        library + "lib-dynload/_sqlite3.cpython-312-darwin.so"],
+             "node": ["node-v1/bin/node", "node-v1/LICENSE", "node-v1/bin/npm"]}
+    tool = pkg._runtimes_tool()
+    lock = tool.load_lock()
+    for name, members in files.items():
+        _archive(root / f"{name}.tar.gz", {member: member for member in members}, extra if name == "python" else None)
+        lock[name]["archives"]["macos-arm64"] = {
+            "url": f"https://example.invalid/{name}.tar.gz",
+            "sha256": hashlib.sha256((root / f"{name}.tar.gz").read_bytes()).hexdigest()}
+    monkeypatch.setattr(tool, "load_lock", lambda: lock)
+    monkeypatch.setattr(pkg, "_runtimes_tool", lambda: tool)
+    return root
+
+
+def _archive(path: Path, files: dict[str, str], links: dict[str, str] | None = None) -> None:
+    with tarfile.open(path, "w:gz") as archive:
+        for name, text in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(text)
+            archive.addfile(info, io.BytesIO(text.encode()))
+        for name, target in (links or {}).items():
+            info = tarfile.TarInfo(name)
+            info.type, info.linkname = tarfile.SYMTYPE, target
+            archive.addfile(info)
 
 
 def _standalone(root: Path) -> Path:
@@ -88,7 +125,7 @@ def test_versioned_pkg_receipts_preserve_legacy_release_for_rollback() -> None:
         pkg.package_identifier("not-a-sha")
 
 
-def test_stage_payload_separates_immutable_runtime_from_user_state(tmp_path: Path) -> None:
+def test_stage_payload_separates_immutable_runtime_from_user_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     runtime = _minimal_runtime(tmp_path)
     stage = tmp_path / "stage"
     source_release = {
@@ -106,6 +143,7 @@ def test_stage_payload_separates_immutable_runtime_from_user_state(tmp_path: Pat
         release_id=release_id,
         architecture="arm64",
         source_release=source_release,
+        runtime_archives=_locked_archives(tmp_path / "archives", monkeypatch),
     )
     assert release == (
         stage / "Library" / "Application Support" / "Plasma" / "releases" / release_id
@@ -128,7 +166,16 @@ def test_stage_payload_separates_immutable_runtime_from_user_state(tmp_path: Pat
         f"/Library/Application Support/Plasma/releases/{release_id}/runtime"
     )
     assert manifest["service_manager"] == "launchd-launchagent"
-    assert manifest["external_prerequisites"] == {"node": ">=22.13", "python": ">=3.11"}
+    assert "external_prerequisites" not in manifest
+    lock = pkg._runtimes_tool().load_lock()
+    for name, runtime in manifest["bundled_runtimes"].items():
+        assert runtime["version"] == lock[name]["version"]
+        assert runtime["archive_sha256"] == lock[name]["archives"]["macos-arm64"]["sha256"]
+        assert (release / runtime["executable"]).is_file() and (release / runtime["license"]).is_file()
+    assert (release / "THIRD_PARTY_LICENSES/Python-components.txt").is_file()
+    shipped = {path.name for path in (release / "host-runtime").rglob("*")}
+    assert "_sqlite3.cpython-312-darwin.so" in shipped
+    assert not shipped & {"libpython3.12.dylib", "tkinter", "_tkinter.cpython-312-darwin.so", "pip"}
     assert manifest["console"] == {"host": "127.0.0.1", "port": 18000}
     assert manifest["manager"] == {"host": "127.0.0.1", "port": 18180}
     assert manifest["architecture"] == "arm64"
@@ -187,7 +234,50 @@ def test_public_pkg_cli_requires_release_artifact_not_raw_runtime() -> None:
     assert 'release_id(version, source_git_sha)' in source
 
 
-def test_launch_wrappers_use_recorded_absolute_runtime_paths_not_shell_path() -> None:
+def test_package_takes_its_runtimes_only_from_the_locked_archives(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    archives = _locked_archives(tmp_path / "archives", monkeypatch, {"python/lib/python3.12/inside.py": "os.py"})
+    # What somebody unpacked or added next to the archives is not used.
+    for name in ("python/bin/python3.12", "python/lib/python3.12/foreign.py", "node/bin/node", "foreign.dylib"):
+        (archives / name).parent.mkdir(parents=True, exist_ok=True)
+        (archives / name).write_text("foreign", encoding="utf-8")
+    pkg._stage_bundled_runtimes(release_root=tmp_path / "release", architecture="arm64", runtime_archives=archives)
+    root = tmp_path / "release/host-runtime"
+    staged = {path.relative_to(root).as_posix(): path.read_text(encoding="utf-8") for path in root.rglob("*") if path.is_file()}
+    library = "python/lib/python3.12/"
+    names = ["python/bin/python3.12", *(library + name for name in (
+        "os.py", "LICENSE.txt", "venv/__init__.py", "ensurepip/_bundled/pip-1-py3-none-any.whl",
+        "lib-dynload/_sqlite3.cpython-312-darwin.so"))]
+    assert staged == {**{name: name for name in names}, library + "inside.py": library + "os.py",
+                      "node/bin/node": "node-v1/bin/node", "node/LICENSE": "node-v1/LICENSE"}
+    for option in ("--python-runtime-dir", "--node-runtime-dir"):
+        assert option not in SCRIPT.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("change", ["python/bin/python3.12", "python/lib/python3.12/os.py", "python/lib/libpython3.12.dylib",
+                                    "python/lib/python3.12/foreign.py", "node-v1/bin/node"])
+def test_package_refuses_changed_archives(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str) -> None:
+    archives = _locked_archives(tmp_path / "archives", monkeypatch)
+    archive = archives / ("node.tar.gz" if change.startswith("node") else "python.tar.gz")
+    with tarfile.open(archive) as bundle:
+        files = {member.name: bundle.extractfile(member).read().decode() for member in bundle}
+    _archive(archive, files | {change: "changed"})
+    with pytest.raises(pkg.MacOSInstallerError, match="SHA-256 mismatch"):
+        pkg._stage_bundled_runtimes(release_root=tmp_path / "release", architecture="arm64", runtime_archives=archives)
+    assert not (tmp_path / "release").exists()
+
+
+@pytest.mark.parametrize("target, message", [("../../../outside", "unsafe python archive"), ("/etc/passwd", "unsafe python archive"),
+                                             ("../libpython3.12.dylib", "link to a file outside")])
+def test_package_refuses_a_link_that_leaves_the_library(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str, message: str,
+) -> None:
+    archives = _locked_archives(tmp_path / "archives", monkeypatch, {"python/lib/python3.12/link": target})
+    with pytest.raises(pkg.MacOSInstallerError, match=message):
+        pkg._stage_bundled_runtimes(release_root=tmp_path / "release", architecture="arm64", runtime_archives=archives)
+    assert not (tmp_path / "release").exists()
+
+
+def test_scripts_use_only_the_runtimes_of_the_package() -> None:
     manager = (REPO_ROOT / "controller" / "packaging" / "macos" / "run-manager.sh").read_text(encoding="utf-8")
     console = (REPO_ROOT / "controller" / "packaging" / "macos" / "run-console.sh").read_text(encoding="utf-8")
     postinstall = (REPO_ROOT / "controller" / "packaging" / "macos" / "postinstall.sh").read_text(encoding="utf-8")
@@ -199,13 +289,21 @@ def test_launch_wrappers_use_recorded_absolute_runtime_paths_not_shell_path() ->
     assert 'set_current "$PREVIOUS_RELEASE"' in postinstall
     assert "os.replace(link, root / " in postinstall
     assert 'wait_health "http://127.0.0.1:18180/api/health/live"' in postinstall
-    assert 'NODE_PATH_FILE="$INSTALL_ROOT/node-path"' in console
+    mock = (REPO_ROOT / "controller" / "packaging" / "macos" / "run-mock.sh").read_text(encoding="utf-8")
+    for script in (manager, console, mock, postinstall):
+        for foreign in ("homebrew", "/usr/local", "/usr/bin/python", "/usr/bin/node", ".pyenv", ".nvm", "command -v"):
+            assert foreign not in script
+    # A setting of the Mac's own runtime is cleared before the product starts one.
+    assert console.index("unset NODE_OPTIONS NODE_PATH") < console.index("exec ")
+    assert manager.index("unset PYTHONHOME PYTHONPATH") < manager.index("--seed-catalog")
+    assert mock.index("unset PYTHONHOME PYTHONPATH") < mock.index("exec ")
+    assert postinstall.index("unset PYTHONHOME PYTHONPATH NODE_OPTIONS NODE_PATH") < postinstall.index('"$PYTHON" -I')
+    # Paths recorded by an older release go away, and come back with a rollback.
+    assert 'rm -f "$INSTALL_ROOT/python-path" "$INSTALL_ROOT/node-path"' in postinstall
+    assert postinstall.count("for name in python-path node-path user; do") == 2
     assert 'exec "$PYTHON_PATH"' in manager
-    assert 'exec "$NODE_PATH"' in console
-    assert ".nvm/versions/node/*/bin/node" in postinstall
-    assert ".pyenv/versions/*/bin/python3" in postinstall
-    assert "Python 3.12" in postinstall
-    assert "Node.js >= 22.13" in postinstall
+    assert 'NODE="$CURRENT_ROOT/host-runtime/node/bin/node"' in console
+    assert 'exec "$NODE"' in console
     assert 'RELEASE_ID="__PLASMA_RELEASE_ID__"' in postinstall
     assert 'RELEASE_ROOT="$PRODUCT_ROOT/releases/$RELEASE_ID"' in postinstall
     assert "source " not in manager

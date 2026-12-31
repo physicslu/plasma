@@ -125,6 +125,37 @@ def fetch(platform: str, output: Path, archives: Path | None = None) -> dict[str
     return {item["name"]: item for item in records}
 
 
+def stage_unix_runtimes(platform: str, archives: Path, target: Path) -> dict[str, dict]:
+    """Unpack the locked archives and stage what PLASMA runs; return the lock records."""
+    with tempfile.TemporaryDirectory(prefix="plasma-unix-runtimes-") as temporary:
+        unpacked = Path(temporary) / "runtimes"
+        records = fetch(platform, unpacked, archives)
+        python, node = unpacked / "python", unpacked / "node"
+        library = python / "lib/python3.12"
+        for required in (python / "bin/python3.12", library / "venv/__init__.py", library / "LICENSE.txt",
+                         node / "bin/node", node / "LICENSE"):
+            if not required.is_file():
+                raise RuntimeLockError(f"bundled runtime file is missing: {required.relative_to(unpacked)}")
+        if not list((library / "ensurepip/_bundled").glob("pip-*.whl")):
+            raise RuntimeLockError("bundled Python is missing its offline pip wheel")
+        for link in (path for path in library.rglob("*") if path.is_symlink()):
+            if not link.resolve().is_relative_to(library.resolve()):
+                raise RuntimeLockError(f"bundled Python has a link to a file outside: {link.relative_to(unpacked)}")
+        for name in RUNTIMES:
+            (target / name / "bin").mkdir(parents=True)
+        # The interpreter needs only libraries of the system; libpython and Tcl/Tk stay out.
+        shutil.copy2(python / "bin/python3.12", target / "python/bin/python3.12")
+        shutil.copytree(library, target / "python/lib/python3.12", symlinks=True,
+                        ignore=shutil.ignore_patterns("site-packages", "__pycache__", "*.pyc", "tkinter",
+                                                      "idlelib", "turtledemo", "turtle.py", "_tkinter.*"))
+        (target / "python/lib/python3.12/site-packages").mkdir()
+        shutil.copy2(node / "bin/node", target / "node/bin/node")
+        shutil.copy2(node / "LICENSE", target / "node/LICENSE")
+        for program in ("python/bin/python3.12", "node/bin/node"):
+            (target / program).chmod(0o755)
+    return records
+
+
 def archive_all(output: Path, platform: str | None = None) -> None:
     """Keep an own copy of the locked archives, for a build without their source."""
     lock = load_lock()

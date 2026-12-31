@@ -9,6 +9,8 @@ LOG_ROOT="$HOME/Library/Logs/Plasma"
 
 RELEASE_ROOT="$(cd "$PRODUCT_ROOT/current" && pwd -P)"
 mkdir -p "$STATE_ROOT" "$LOG_ROOT"
+# Settings of this Mac's own Python must not reach the product.
+unset PYTHONHOME PYTHONPATH
 exec "$RELEASE_ROOT/manager-venv/bin/python" -I -B -m plasma_server.mock_ppu serve \
   --root "$STATE_ROOT/mock-ppu" \
   --control-plane "$RELEASE_ROOT/runtime/manager/mock-control-plane" \
