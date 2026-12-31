@@ -474,6 +474,75 @@ def test_an_unknown_file_in_a_closed_day_stays_and_blocks_nothing(tmp_path):
     assert os.listdir(store.root / "closed") == [first.name] and os.listdir(first) == ["note"]
 
 
+def foreign(store, name="site2-foreign-r1.json"):
+    """A folder that is not the store's, with a file that has a name of the store."""
+    folder = store.root.parent / "elsewhere"
+    folder.mkdir()
+    (folder / name).write_text("not of the store")
+    return folder
+
+
+@pytest.mark.parametrize("key", ["../../elsewhere", "{outside}", "..", ".", "", "2020-01-01/../../../elsewhere",
+                                 "2020-01-01\n", "2020-1-1", "\u0662020-01-01"])
+def test_a_retention_file_that_names_no_day_removes_nothing(tmp_path, monkeypatch, key):
+    store = Store(tmp_path)
+    fill(store, (3, 0))
+    kept = [store.job("bad", "FAIL"), store.job("lost", "UNKNOWN"), store.job("silent")]
+    outside = foreign(store)
+    (store.root / "closed" / "site2-stray-r1.json").write_text("by hand")
+    path = store.root / "retention.json"
+    state = json.loads(path.read_text())
+    state["closed"][key.replace("{outside}", str(outside))] = 10 ** 15  # over every limit
+    path.write_text(json.dumps(state))
+    store.restart()
+    assert store.run() == {"closed": 0, "removed": 0}
+    assert len(store.closed()) == 2 and all(record.exists() for record in kept)
+    assert os.listdir(outside) == ["site2-foreign-r1.json"]
+    assert (store.root / "closed" / "site2-stray-r1.json").exists()
+
+
+@pytest.mark.parametrize("cache", ["kept", "lost"])
+@pytest.mark.parametrize("link", ["day", "closed"])
+def test_a_link_in_the_closed_store_is_never_followed(tmp_path, monkeypatch, link, cache):
+    store = Store(tmp_path)
+    fill(store, (40, 0))
+    outside, closed = foreign(store), store.root / "closed"
+    old, today = sorted(folder.name for folder in closed.iterdir())
+    if link == "day":  # both days: one to remove, one to close into
+        for name in (old, today):
+            (closed / name).rename(store.root / f"was-{name}")
+            (closed / name).symlink_to(outside)
+    else:
+        for name in (old, today):
+            (outside / name).mkdir()
+            (outside / name / "site2-foreign-r1.json").write_text("not of the store")
+        closed.rename(store.root / "was-closed")
+        closed.symlink_to(outside)
+    before = sorted(str(path) for path in outside.rglob("*"))
+    if cache == "lost":
+        (store.root / "retention.json").unlink()
+    store.restart()
+    waiting = store.job("next")
+    store.ack("next")
+    disk = os.statvfs(store.root)
+    monkeypatch.setattr(abi5.os, "statvfs", lambda _path: SimpleNamespace(
+        f_bavail=0, f_frsize=disk.f_frsize))  # every closed day may leave
+    assert store.run() == {"closed": 0, "removed": 0}
+    assert sorted(str(path) for path in outside.rglob("*")) == before
+    assert waiting.exists() and waiting.with_suffix(".stdout").exists()
+    assert not store.adapter.evidence_due(store.acks)  # and it does not ask for ever
+
+
+def test_a_file_in_the_place_of_a_closed_day_stops_nothing(tmp_path):
+    store = Store(tmp_path)
+    fill(store, (5, 3))
+    store.age(40)
+    first = min((store.root / "closed").iterdir())
+    first.rename(store.root / "moved")
+    first.write_text("by hand")
+    assert store.run()["removed"] == 2 and first.read_text() == "by hand"
+
+
 @contextlib.contextmanager
 def open_gate(held=lambda: True):
     yield held
@@ -641,6 +710,55 @@ async def test_a_batch_that_comes_during_a_worker_round_waits_and_is_not_refused
         assert await unit.granted() is False  # no new round while the Batch lives
         assert (await unit.manager.enqueue(unit.batch.job(1))).state.value == "success"
         assert len(store.closed()) == count
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("order", [("openocd", "native"), ("native", "openocd")])
+async def test_one_request_ends_the_round_for_every_program(tmp_path, monkeypatch, order):
+    """The Runtime asks once. Nothing begins after that: no other day, no
+    removal, no other program."""
+    async with ppu(tmp_path) as unit:
+        unit.batch.release()
+        stores = {}
+        for tool in order:
+            (tmp_path / f"both-{tool}").mkdir()
+            store = stores[tool] = Store(tmp_path / f"both-{tool}", tool)
+            fill(store, (40,))
+            store.job("a")
+            store.job("b")
+            store.ack("a", "b")
+            (store.acks / f"{day(time.time() - DAY)}.log").write_text(
+                f"PASS 2 a {SHA} {time.time_ns()}\n")  # a second file to go on with
+        first, second = (stores[tool] for tool in order)
+        unit.unit.core._adapters = (first.adapter, second.adapter)
+        monkeypatch.setattr(unit.unit.core.maintain_evidence.__func__, "__defaults__", (30.0,))
+        loop, steps, waiting = asyncio.get_running_loop(), [], []
+
+        def step(name, real):
+            def run(*args, **options):
+                steps.append((name, unit.manager.resource_reservation_snapshot()["state"]))
+                if len(steps) == 1:  # production comes during the first step of all
+                    waiting.append(asyncio.run_coroutine_threadsafe(
+                        asyncio.to_thread(unit.batch.acquire), loop))
+                    until = time.monotonic() + 10
+                    while unit.manager._retention_not_before < time.monotonic() < until:
+                        time.sleep(0.005)
+                    time.sleep(0.2)  # the one byte is on its way
+                return real(*args, **options)
+            return run
+
+        for tool in order:
+            adapter = stores[tool].adapter
+            monkeypatch.setattr(adapter, "_close_job", step(tool, adapter._close_job))
+        monkeypatch.setattr(abi5.os, "unlink", step("unlink", os.unlink))
+        unit.manager._retention_not_before = 0
+        core_ = unit.unit.core
+        assert await asyncio.to_thread(core_.maintain_evidence, first.acks, unit.gate) is True
+        assert steps == [(order[0], "NONE")]
+        await asyncio.wrap_future(waiting[0])  # the Batch got the PPU, and was not refused
+        assert not any(lock.locked() for lock in core_._site_locks.values())
+        assert (await unit.manager.enqueue(unit.batch.job(1))).state.value == "success"
+        assert steps == [(order[0], "NONE")]
 
 
 @pytest.mark.asyncio
