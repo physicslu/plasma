@@ -128,6 +128,28 @@ def test_nothing_is_activated_on_a_ppu_that_could_not_run_the_job(
     assert not gateway.jobs
 
 
+def test_the_status_that_the_platform_gate_read_is_not_read_again(
+        tmp_path, catalog_db, monkeypatch):
+    batches, workflow, gateway = batch_rig(tmp_path, catalog_db, "f" * 64)
+    platform = gateway.coordinator.status("z2")
+    gateway.coordinator.calls.clear()
+    assert workflow.programmer_block("z2", route(), platform) is None
+    assert gateway.coordinator.calls == []
+    assert workflow.programmer_block("z2", route(), None) is None
+    assert gateway.coordinator.calls == ["status"]
+    # Batch: exactly what its gate read is what is judged.
+    judged = []
+    batches.platform_gate = lambda _alias: None
+    batches.platform_gate_evidence = lambda _alias, evidence, platform: evidence.update(
+        platform={"read": "by the gate"})
+    monkeypatch.setattr(workflow, "programmer_block", lambda _alias, _route, seen: (
+        judged.append(seen), ("TARGET_NOT_READY", "STOP_HERE"))[1])
+    body = _batch_body(workflow, None)
+    del body["profile"]
+    batches.start_batch(body)
+    assert judged == [{"read": "by the gate"}]
+
+
 def test_a_route_without_such_a_programmer_is_not_asked():
     mock = bundle_v3.parse_route(json.loads(
         (ROOT / "data/opf/programming-routes/mock-site-simulated.json").read_text()))
