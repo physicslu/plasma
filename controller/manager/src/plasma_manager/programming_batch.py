@@ -113,6 +113,8 @@ MAX_RETRY_LIMIT = 5
 MAX_REPEAT = 10000
 #: Seconds between renewals of a held Reservation, and after a lost answer.
 RENEW_EVERY_S, RENEW_AGAIN_S = 30, 5
+#: PPUs of one Batch that make their Resources Active at the same time.
+MAX_PREPARING_PPUS = 8
 RELEASE_NOT_CONFIRMED = "RESOURCE_RELEASE_NOT_CONFIRMED"
 #: After a settled Cycle the PPU may not show THIS Site released yet. The
 #: next Cycle re-reads the same gates for at most this long before it pauses
@@ -2658,19 +2660,25 @@ class ProgrammingBatchCoordinator:
                     or self.workflow.programmer_block(alias, prepared.route, read.get("platform")))
 
         observed: dict[str, tuple | None] = {}
+        broken = threading.Event()
+
         # U1: every PPU's Resources are made Active (or found Active) BEFORE
-        # any Reservation, so no Reservation waits on another PPU's B3.
-        for target in batch["targets"]:
+        # any Reservation, so no Reservation waits on another PPU's B3. The
+        # PPUs do this side by side (#1774); each one still does its own steps
+        # in order, once, and every answer is in before the first Reservation.
+        def prepare(target: Mapping[str, Any]) -> None:
             alias = target["ppu_alias"]
+            if broken.is_set():
+                return  # a shared failure: no PPU starts any more
             site = next((site for site in target["site_ids"] if self.workflow._unknown_latched(
                 alias, site, owner_id) is None), None)
             if site is None:
                 blocks[alias] = (TARGET_NOT_READY, "OUTCOME_UNKNOWN_UNRESOLVED")
-                continue
+                return
             if batch["stop_requested"]:
                 # Stop queuing: start no Platform mutation. The lanes report
                 # the stop exactly as they always have.
-                continue
+                return
             steps: list[dict[str, Any]] = []
 
             def record_step(name: str, result: str, _steps=steps, **detail: Any) -> None:
@@ -2713,6 +2721,20 @@ class ProgrammingBatchCoordinator:
                             batch, "BATCH.RESOURCE_ACTIVATION",
                             f"PPU {alias} {'PASS' if done else 'BLOCKED'}",
                             severity="INFO" if done else "WARN", category="PPU")])
+
+        def prepare_or_stop(target: Mapping[str, Any]) -> None:
+            try:
+                prepare(target)
+            except BaseException:
+                broken.set()
+                raise
+
+        with ThreadPoolExecutor(max_workers=min(MAX_PREPARING_PPUS, len(batch["targets"])),
+                                thread_name_prefix="plasma-batch-prepare") as pool:
+            preparing = [pool.submit(prepare_or_stop, target) for target in batch["targets"]]
+        # All have ended: a step that was already sent is settled and recorded.
+        for future in preparing:
+            future.result()
         for target in batch["targets"]:
             alias = target["ppu_alias"]
             if alias in blocks:
