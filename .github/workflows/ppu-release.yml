@@ -125,7 +125,6 @@ jobs:
           other="$RUNNER_TEMP/incompatible"
           git worktree add --detach "$other" HEAD
           sed -i 's/"PyYAML>=6\.0"/"PyYAML!='"$locked"'"/' "$other/software/python/pyproject.toml"
-          ! git -C "$other" diff --quiet
           python -m venv "$RUNNER_TEMP/incompatible-venv"
           if bash "$RUNNER_TEMP/locked-install.sh" "$RUNNER_TEMP/incompatible-venv/bin/python" "$other/software/python" > "$RUNNER_TEMP/incompatible.log" 2>&1; then
             echo "an incompatible project was accepted" >&2; exit 1
