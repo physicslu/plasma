@@ -332,33 +332,47 @@ IC is in the socket.
 |---|---|---|
 | Customer Config | A Programming Profile revision with its `job`: `fpga_package_sha256`, `operations`, `target_finalization`, `retry_limit` (0 to 5) | the Profile, and one file for each revision in `programming-config-jobs/` |
 | Official Config | Read-only. One exact ICPN, official Route (with its SHA-256), FPGA Image, `job` and the evidence for it | `data/opf/programming-routes/official/`, part of every Controller package |
-| Project | One Config and one firmware, frozen | `programming-projects/<project_id>.json` and `.bundle` (the Bundle v3, compressed) |
+| Project | One Config and one firmware, frozen | one file that the user keeps; the Controller keeps none |
 | Quick Programming | Official Config and one firmware for one Batch; no Project is saved | the Batch record |
 
-The state folders are next to the registry state. `project_id` is the SHA-256 of the
-Project document, and the document names the SHA-256 of its Bundle. A changed file
-is therefore refused (`409 project_changed`), and a saved Project has no update.
+The state folder is next to the registry state.
+
+A Project file is a ZIP with the members of its Bundle v3 and `project.json`
+(schema `plasma.opf.project.v1`). The document holds only what the Bundle does not:
+exact ICPN, Route with its SHA-256, the frozen Profile, `job`, the identity of the
+programming engine and the SHA-256 of the Bundle. The name, folder, copies and
+backups of the file are the user's; there is no list and no limit of their number.
+One file may hold one Bundle of at most 21 MiB.
 
 ```text
-GET    /api/programming/fpga-images
-GET    /api/programming/projects
-POST   /api/programming/projects        name, icpn, config, image_base64, image_filename
-GET    /api/programming/projects/{id}
-DELETE /api/programming/projects/{id}
+GET  /api/programming/fpga-images
+POST /api/programming/projects        icpn, config, image_base64, image_filename
+                                      -> project, project_base64 (the file)
+POST /api/programming/projects/open   project_base64 -> project
 ```
 
-`config` is `{"profile_id", "revision"}` or `{"official": "physical" | "mock"}`. A
-Batch names `project_id`, or `"quick": true` with `icpn`, `image_base64` and
-`image_filename`. Beside it only `start_id`, `targets`, `repeat`,
-`replace_ic_before_next_cycle`, `stop_policy`, `work_order` and
-`truncation_approval` are accepted: everything else is decided by the Project or
-the Official Config. Both become the one Batch request with a Bundle, so
-admission, activation, FPGA decision and Receipt are the same as for any Batch.
+`config` is `{"profile_id", "revision"}`, `{"official": "physical" | "mock"}`, or
+`{"project_base64"}` for the frozen Config of a Project with another firmware. Both
+POST routes keep nothing. A Batch names `project_base64` (and `project_filename` for
+the record), or `"quick": true` with `icpn`, `image_base64` and `image_filename`.
+Beside it only `start_id`, `targets`, `repeat`, `replace_ic_before_next_cycle`,
+`stop_policy`, `work_order` and `truncation_approval` are accepted: everything else is
+decided by the Project or the Official Config. Both become the one Batch request with a
+Bundle, so admission, activation, FPGA decision and Receipt are the same as for any
+Batch. The Batch holds what it read at START; the file may then move or go.
 
-- At START the Route must exist with the same SHA-256, the FPGA Image is the one in
-  the Bundle, and the PPU must run the programming engine that the Project names.
-  This proves the program file, not a complete package. The Project holds the
-  identity of that engine, not its files.
+- A file can come from anywhere, so nothing it says is believed. Open and START use
+  the same check: the Bundle is written again from Route, Config and firmware and
+  every byte is compared; the FPGA Image must be the one the Config names; Profile and
+  `job` follow the rules for saving a Config here; the programming engine must be a
+  released one. `OFFICIAL` is derived from the installed Official Config, never read
+  from the file. Nothing proves who made a file: the IDs of a customer Config in it
+  are a statement of the file.
+- The Route must exist on this Controller with the same SHA-256. The Config and the
+  FPGA Image need not: the file holds both. The PPU admits an Image by its own rules.
+- The PPU must run the programming engine that the Project names. This proves the
+  program file, not a complete package. The Project holds the identity of that engine,
+  not its files.
 - A Profile saved without `job` still runs as before, but no Project can use it
   (`422 config_incomplete`). `job` is never taken over from an earlier revision.
 - An Official Config exists only where Route, FPGA Image and direct hardware
@@ -375,8 +389,7 @@ plasmactl fpga-image list   --manager-config manager.yaml
 plasmactl fpga-image remove --manager-config manager.yaml --sha256 ...
 ```
 
-- At most 500 Projects are kept. Deleting a Config, Image or Project changes no
-  Project that is left and no record of a Batch.
+- Deleting a Config or Image changes no Project file and no record of a Batch.
 
 ### Intel HEX files (#2015)
 

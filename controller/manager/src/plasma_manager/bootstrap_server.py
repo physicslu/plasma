@@ -59,9 +59,10 @@ PROGRAMMING_ACK_RE = re.compile(r"^programming/runs/([0-9a-f]{32})/acknowledge$"
 #: like the Batch: not under a PPU. Validate / save / list never touch a PPU.
 CANONICAL_PROFILES = "/api/programming/profiles"
 CANONICAL_PROFILE_RE = re.compile(r"^/api/programming/profiles/([0-9a-f]{32})$")
-#: Projects (a Config and one firmware, frozen) and the FPGA Images for them.
+#: Project files (a Config and one firmware, frozen) and the FPGA Images for
+#: them. The user keeps the files; both Project routes answer and keep nothing.
 CANONICAL_PROJECTS = "/api/programming/projects"
-CANONICAL_PROJECT_RE = re.compile(r"^/api/programming/projects/([0-9a-f]{64})$")
+CANONICAL_PROJECT_OPEN = CANONICAL_PROJECTS + "/open"
 CANONICAL_FPGA_IMAGES = "/api/programming/fpga-images"
 #: PERF-04-01 unified production log: Console events, log files, settings.
 PRODUCTION_LOG = "/api/programming/production-log"
@@ -842,31 +843,29 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
         return True
 
     def _projects_request(self, parsed) -> bool:
-        """Projects and the FPGA Images of this Controller; False: neither."""
-        match = CANONICAL_PROJECT_RE.fullmatch(parsed.path)
-        if match is None and parsed.path not in (CANONICAL_PROJECTS, CANONICAL_FPGA_IMAGES):
+        """Project files and the FPGA Images of this Controller; False: neither."""
+        expected = {CANONICAL_FPGA_IMAGES: "GET", CANONICAL_PROJECTS: "POST",
+                    CANONICAL_PROJECT_OPEN: "POST"}.get(parsed.path)
+        if expected is None:
             return False
-        service = lambda: self._programming().projects  # noqa: E731
-        action = {
-            (CANONICAL_FPGA_IMAGES, "GET"): lambda: (
-                HTTPStatus.OK, {"ok": True, "fpga_images": service().images.list()}),
-            (CANONICAL_PROJECTS, "GET"): lambda: (HTTPStatus.OK, service().list()),
-            (CANONICAL_PROJECTS, "POST"): lambda: (
-                HTTPStatus.CREATED, service().save(body)),
-            ("", "GET"): lambda: (HTTPStatus.OK, service().get(match.group(1))),
-            ("", "DELETE"): lambda: (HTTPStatus.OK, service().delete(match.group(1))),
-        }.get(("" if match else parsed.path, self.command))
-        if action is None:
+        if self.command != expected:
             self._json(HTTPStatus.METHOD_NOT_ALLOWED, {"ok": False, "error": {
                 "code": "method_not_allowed",
-                "message": "this method is not supported; a saved Project never changes"}})
+                "message": "this method is not supported; Project files are kept by the user"}})
             return True
         try:
-            body = self._read_json_object() if self.command == "POST" else None
+            body = self._read_json_object() if expected == "POST" else None
         except ValueError as exc:
             self._json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": {
                 "code": "invalid_request", "message": str(exc)}})
             return True
+
+        def action():
+            projects = self._programming().projects
+            return HTTPStatus.OK, (
+                {"ok": True, "fpga_images": projects.images.list()} if body is None
+                else projects.save(body) if parsed.path == CANONICAL_PROJECTS
+                else projects.open(body))
         self._programming_call(action)
         return True
 

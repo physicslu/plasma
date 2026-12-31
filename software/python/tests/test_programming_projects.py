@@ -57,9 +57,39 @@ def bench(tmp_path, catalog_db):  # noqa: F811
 
 
 def save(bench, config=None, **extra):
-    return bench.projects.save({"name": "Line 1", "icpn": ICPN, "image_base64": B64,
-                                "image_filename": "app.bin",
-                                "config": {"official": "physical"} if config is None else config, **extra})["project"]
+    """What the user's page gets: the view of the Project and the file itself."""
+    answer = bench.projects.save({"icpn": ICPN, "image_base64": B64, "image_filename": "app.bin",
+                                  "config": {"official": "physical"} if config is None else config,
+                                  **extra})
+    return {**answer["project"], "file": answer["project_base64"]}
+
+
+def view(project):
+    return {key: value for key, value in project.items() if key != "file"}
+
+
+def opened(bench, file):
+    return bench.projects.open({"project_base64": file})["project"]
+
+
+def forge(file, change=None, *, archive=None, raw=None):
+    """A Project file made by somebody else, complete and consistent in itself."""
+    document, bundle = programming_projects.read_project(base64.b64decode(file))
+    if archive is not None:
+        bundle = archive(bundle)
+        document["bundle_sha256"] = bundle_v3.sha256_hex(bundle)
+    if change is not None:
+        change(document)
+    data = programming_projects.write_project(document, bundle)
+    return base64.b64encode(raw(data) if raw else data).decode()
+
+
+def native_route(bench, **change):
+    source = bench.tmp / "native.json"
+    document = json.loads(json.dumps(NATIVE_ROUTE)) if isinstance(NATIVE_ROUTE, dict) \
+        else json.loads(Path(NATIVE_ROUTE).read_text())
+    source.write_text(json.dumps({**document, "route_id": "customer.native", **change}))
+    bench.workflow.customer_routes.add(source)
 
 
 def start(bench, monkeypatch=None, **body):
@@ -303,40 +333,74 @@ def test_a_failed_write_of_the_job_settings_is_reported(bench, monkeypatch):
 
 # -------------------------------------------------------------------------- Projects
 
-def test_a_project_freezes_everything_and_survives_a_restart(bench, monkeypatch):
+def test_a_project_file_needs_nothing_that_the_controller_kept(bench, monkeypatch):
     config = customer_config(bench, settings={"swd_clock_hz": 2_000_000})
+    before = {path for path in bench.tmp.rglob("*")}
     project = save(bench, named(config))
+    assert {path for path in bench.tmp.rglob("*")} == before  # nothing is kept here
     assert project["qualification"] == "CUSTOMER / NOT QUALIFIED"
     assert project["job"] == config["job"] and project["config"]["revision"] == 1
     assert project["fpga_image"]["fpga_package_sha256"] == OFFICIAL_SHA
     assert project["programmer"] == {"component": "openocd-engine",
                                      **programmer_identity.TRUSTED["openocd-engine"][0]}
-    root = bench.tmp / "programming-projects"
-    raw = (root / f"{project['project_id']}.json").read_bytes()
-    assert bundle_v3.sha256_hex(raw) == project["project_id"]
-    assert (root / f"{project['project_id']}.bundle").stat().st_size < 200_000
+    assert len(base64.b64decode(project["file"])) < 300_000
     # The Config changes and goes; the Project does not.
     bench.workflow.profiles.update(config["profile_id"], {
         "display_name": "Other", "base_route_id": config["base_route_id"],
         "profile": config["profile"], "revision": 1})
     bench.workflow.profiles.delete(config["profile_id"], 2)
-    again = programming_projects.ProjectService(bench.workflow, bench.tmp / "runs.json")
-    assert again.get(project["project_id"])["project"] == project
-    batch = start(bench, monkeypatch, project_id=project["project_id"])
+    assert opened(bench, project["file"]) == view(project)
+    batch = start(bench, monkeypatch, project_base64=project["file"],
+                  project_filename="Line 1.plasma")
     assert batch["outcome"] == "PASS", batch
     assert batch["project"]["project_id"] == project["project_id"]
+    assert batch["project"]["filename"] == "Line 1.plasma"
     assert batch["policy"]["retry_limit"] == 2
     assert batch["profile"]["snapshot"]["provider"]["settings"]["swd_clock_hz"] == 2_000_000
-    assert (root / f"{project['project_id']}.json").read_bytes() == raw
     [record] = [r for r in bench.batches._read_history(lambda r, _at: True) if r.get("project")]
-    assert record["project"]["project_id"] == project["project_id"]
+    assert record["project"] == {"project_id": project["project_id"], "filename": "Line 1.plasma",
+                                 "qualification": "CUSTOMER / NOT QUALIFIED"}
+
+
+def test_the_same_config_and_firmware_are_the_same_file(bench):
+    assert save(bench) == save(bench)
+
+
+def test_the_file_is_the_bundle_and_one_document(bench):
+    """No second wrapper: a ZIP with the members of the Bundle v3 and project.json."""
+    project = save(bench)
+    _document, archive = programming_projects.read_project(base64.b64decode(project["file"]))
+    with (zipfile.ZipFile(io.BytesIO(base64.b64decode(project["file"]))) as file,
+          zipfile.ZipFile(io.BytesIO(archive)) as bundle):
+        assert set(file.namelist()) == {"project.json", *bundle.namelist()}
+        assert all(file.read(name) == bundle.read(name) for name in bundle.namelist())
+
+
+def test_another_controller_without_the_config_and_the_image_opens_it(bench, monkeypatch):
+    """The file holds both; the official Image of this release is not asked for."""
+    project = save(bench, named(customer_config(bench)))
+    monkeypatch.setattr(bench.projects.images, "get", lambda _sha: pytest.fail("asked"))
+    monkeypatch.setattr(bench.workflow.profiles, "_repo", lambda: pytest.fail("asked"))
+    assert opened(bench, project["file"]) == view(project)
+
+
+def test_a_new_firmware_keeps_the_frozen_config(bench):
+    config = customer_config(bench, settings={"swd_clock_hz": 2_000_000})
+    first = save(bench, named(config))
+    bench.workflow.profiles.delete(config["profile_id"], 1)
+    new = base64.b64encode(image()[:-4] + b"abcd").decode()
+    second = save(bench, {"project_base64": first["file"]}, image_base64=new)
+    assert second["firmware"]["sha256"] != first["firmware"]["sha256"]
+    for key in ("config", "job", "route", "profile", "fpga_image", "programmer"):
+        assert second[key] == first[key], key
+    refused(lambda: save(bench, {"project_base64": first["file"]}, icpn="STM32F103CBT6"),
+            "project_ic_mismatch", 422)
 
 
 def test_the_bundle_of_a_project_holds_exactly_its_config(bench):
     project = save(bench, named(customer_config(bench, settings={"swd_clock_hz": 2_000_000})))
-    document = bench.projects._load(project["project_id"])
     resource, asset = bundle_v3.identity_from_archive(
-        bench.projects._archive(project["project_id"], document))
+        programming_projects.read_project(base64.b64decode(project["file"]))[1])
     assert resource["constraints"]["transport_clock_hz"] == 2_000_000
     assert asset["sha256"] == project["firmware"]["sha256"] == bundle_v3.sha256_hex(image())
     assert resource["fpga_package"] == project["fpga_image"]["package_id"]
@@ -350,42 +414,130 @@ def test_two_firmware_files_of_one_config_share_all_resources(bench):
     assert first["project_id"] != other["project_id"]
 
 
+def other_image(_archive=None):
+    """A Bundle of the same Route with another FPGA Image that is valid in itself."""
+    route = bundle_v3.load_route(ROUTES / "z2-site2-stm32f103c8t6-operations.json")
+    return custom_fpga_bundle(route, image())[0].archive
+
+
 @pytest.mark.parametrize("change, code", [
-    ("document", "project_changed"), ("bundle", "project_changed"),
-    ("bundle_short", "project_changed"), ("bundle_gone", "project_bundle_unreadable"),
+    ("cut", "project_file_invalid"), ("byte", "project_file_invalid"),
+    ("no_zip", "project_file_invalid"), ("bundle_only", "project_file_invalid"),
+    ("extra_member", "project_changed"), ("extra_key", "project_file_invalid"),
+    ("schema", "project_schema_unsupported"), ("bundle", "project_changed"),
+    ("too_large", "project_too_large"), ("expands", "project_file_invalid"),
+    ("retry", "config_job_invalid"), ("operation", "config_job_invalid"),
+    ("job", "project_changed"), ("completion", "config_job_invalid"),
+    ("icpn", "project_ic_mismatch"), ("no_route", "project_file_invalid"),
+    ("fpga_named", "project_changed"), ("fpga_none", "project_changed"),
+    ("fpga_other", "project_changed"), ("programmer_none", "project_programmer_not_released"),
+    ("programmer_other", "project_programmer_not_released"),
+    ("profile_name", "project_file_invalid"), ("profile_changed", "profile_invalid"),
+    ("profile_other", "bundle_resource_not_qualified"),
     ("route", "project_route_changed"), ("route_gone", "project_route_unavailable"),
-    ("programmer", "project_programmer_not_released"), ("deleted", "project_not_found")])
-def test_a_project_whose_parts_changed_starts_nothing(bench, monkeypatch, change, code):
-    project = save(bench)
-    path = bench.tmp / "programming-projects" / f"{project['project_id']}.json"
-    bundle = path.with_suffix(".bundle")
-    route = next(p for p in bench.workflow.routes_root.glob("*.json")
-                 if json.loads(p.read_text())["route_id"].startswith("z2-site2"))
-    if change == "document":
-        path.write_bytes(path.read_bytes().replace(b'"retry_limit":0', b'"retry_limit":5'))
-    elif change == "bundle":
-        shutil.copy(bench.tmp / "programming-projects" /
-                    f"{save(bench, image_base64='YWJjZA==')['project_id']}.bundle", bundle)
-    elif change == "bundle_short":
-        bundle.write_bytes(bundle.read_bytes()[:-50])
-    elif change == "bundle_gone":
-        bundle.unlink()
-    elif change == "route":
-        data = json.loads(route.read_text())
-        data["description"] = "changed"
-        route.write_text(json.dumps(data))
-    elif change == "route_gone":
+    ("released", "project_programmer_not_released")])
+def test_a_file_that_is_changed_or_does_not_fit_here_starts_nothing(
+        bench, monkeypatch, change, code):
+    project = save(bench, named(customer_config(bench)))
+    file, route = project["file"], next(
+        p for p in bench.workflow.routes_root.glob("*.json")
+        if json.loads(p.read_text())["route_id"].startswith("z2-site2"))
+
+    def members(raw, **add):
+        with zipfile.ZipFile(io.BytesIO(raw)) as source:
+            return bundle_v3.canonical_zip({**{n: source.read(n) for n in source.namelist()}, **add})
+
+    def profile_other(document):
+        other = json.loads(json.dumps(document["profile"]["snapshot"]))
+        other["provider"]["settings"]["swd_clock_hz"] = 1_000_000
+        document["profile"].update(snapshot=other,
+                                   snapshot_sha256=profile_v2.parse_profile_v2(other).sha256)
+    edit = {
+        "extra_key": lambda d: d.update(qualification="OFFICIAL"),
+        "schema": lambda d: d.update(schema="plasma.opf.project.v2"),
+        "bundle": lambda d: d.update(bundle_sha256="0" * 64),
+        "retry": lambda d: d["job"].update(retry_limit=6),
+        "operation": lambda d: d["job"].update(operations=["read"]),
+        "job": lambda d: d.update(job=None),
+        "completion": lambda d: d["job"].update(target_finalization="FAST"),
+        "icpn": lambda d: d.update(icpn="STM32F103CBT6"),
+        "no_route": lambda d: d.update(route=[]),
+        "fpga_named": lambda d: d["job"].update(fpga_package_sha256="0" * 64),
+        "fpga_none": lambda d: d["job"].update(fpga_package_sha256=None),
+        "programmer_none": lambda d: d.update(programmer=None),
+        "programmer_other": lambda d: d["programmer"].update(executable_sha256="0" * 64),
+        "profile_name": lambda d: d["profile"].update(display_name="a\nb"),
+        "profile_changed": lambda d: d["profile"]["snapshot"]["provider"]["settings"].update(
+            swd_clock_hz=1_000_000),
+        "profile_other": profile_other}
+    if change in edit:
+        file = forge(file, edit[change])
+    elif change == "fpga_other":
+        file = forge(file, archive=other_image)
+    elif change in ("route", "route_gone"):
+        document = json.loads(route.read_text())
         route.unlink()
-    elif change == "programmer":
+        if change == "route":
+            route.write_text(json.dumps({**document, "description": "changed"}))
+    elif change == "released":
         monkeypatch.setitem(programmer_identity.TRUSTED, "openocd-engine", ({"version": "new"},))
+    elif change == "too_large":
+        monkeypatch.setattr(programming_projects, "MAX_PROJECT_BYTES", 1000)
     else:
-        bench.projects.delete(project["project_id"])
-        assert list(path.parent.iterdir()) == []
-    refused(lambda: start(bench, project_id=project["project_id"]), code)
+        file = forge(file, raw={
+            "cut": lambda raw: raw[:-50], "no_zip": lambda raw: b"project",
+            "byte": lambda raw: raw[:5000] + bytes([raw[5000] ^ 1]) + raw[5001:],
+            "bundle_only": lambda _raw: programming_projects.read_project(
+                base64.b64decode(project["file"]))[1],
+            "extra_member": lambda raw: members(raw, **{"extra.bin": b"x"}),
+            "expands": lambda raw: zipped(raw, "zeros.bin", bytes(25 * 1024 * 1024))}[change])
+    refused(lambda: opened(bench, file), code)
+    refused(lambda: start(bench, project_base64=file), code)
     assert bench.gateway.posts == [] and bench.batches._batches == {}
-    listed = {p["project_id"]: p["status"] for p in bench.projects.list()["projects"]}
-    assert listed.get(project["project_id"]) == {
-        "document": "INVALID", "deleted": None}.get(change, "SAVED")
+
+
+def zipped(raw, name, data):
+    buffer = io.BytesIO(raw)
+    with zipfile.ZipFile(buffer, "a", zipfile.ZIP_DEFLATED) as target:
+        target.writestr(name, data)
+    assert len(buffer.getvalue()) < 1024 * 1024
+    return buffer.getvalue()
+
+
+def test_a_file_never_decides_that_it_is_official(bench):
+    official = save(bench)
+    assert official["qualification"] == "OFFICIAL" and official["config"]["evidence"]
+    changed = opened(bench, forge(official["file"], lambda d: d["job"].update(retry_limit=1)))
+    assert changed["qualification"] == "CUSTOMER / NOT QUALIFIED"
+    assert changed["config"]["evidence"] is None
+    # A later release with another Official Config: the old Project is not official there.
+    path = next((bench.workflow.routes_root / "official").glob("z2-*.json"))
+    document = json.loads(path.read_text())
+    document["job"]["retry_limit"] = 3
+    path.write_text(json.dumps(document))
+    assert opened(bench, official["file"])["qualification"] == "CUSTOMER / NOT QUALIFIED"
+
+
+def test_a_project_with_another_image_is_shown_as_what_it_is(bench):
+    """Valid, but unknown to this Controller: never official. The PPU admits it or not."""
+    sha = fpga_images.read(other_image(), "x").sha256
+    file = forge(save(bench)["file"], lambda d: d["job"].update(fpga_package_sha256=sha),
+                 archive=other_image)
+    project = opened(bench, file)
+    assert project["fpga_image"]["origin"] == "project"
+    assert project["fpga_image"]["fpga_package_sha256"] == sha != OFFICIAL_SHA
+    assert project["qualification"] == "CUSTOMER / NOT QUALIFIED"
+
+
+def test_a_running_batch_needs_neither_the_file_nor_the_page(bench, monkeypatch):
+    """The Batch holds what it read at its start; the same file cannot change it."""
+    project = save(bench)
+    seen = []
+    real = programming_projects.read_project
+    monkeypatch.setattr(programming_projects, "read_project", lambda raw: (seen.append(1), real(raw))[1])
+    batch = start(bench, monkeypatch, project_base64=project["file"], repeat=3)
+    assert batch["outcome"] == "PASS" and len(bench.gateway.posts) == 3
+    assert seen == [1]
 
 
 @pytest.mark.parametrize("extra", [
@@ -394,7 +546,7 @@ def test_a_project_whose_parts_changed_starts_nothing(bench, monkeypatch, change
     {"bundle_base64": B64}, {"quick": True}, {"programmer": {}}])
 def test_a_start_cannot_change_what_the_project_decides(bench, extra):
     project = save(bench)
-    message = refused(lambda: start(bench, project_id=project["project_id"], **extra),
+    message = refused(lambda: start(bench, project_base64=project["file"], **extra),
                       "invalid_request", 400)
     assert next(iter(extra)) in message
 
@@ -409,46 +561,33 @@ def test_a_released_programmer_that_is_not_the_one_of_the_project_is_refused(ben
     [old] = programmer_identity.TRUSTED["openocd-engine"]
     new = {**old, "version": "next", "executable_sha256": "b" * 64}
     monkeypatch.setitem(programmer_identity.TRUSTED, "openocd-engine", (new, old))
-    batch = start(bench, monkeypatch, project_id=project["project_id"])
+    batch = start(bench, monkeypatch, project_base64=project["file"])
     # The fake PPU reports the first released one, which is now the new one.
     assert batch["outcome"] == "BLOCKED" and "programmer_version_mismatch" in batch["units"][0]["reason"]
     assert bench.gateway.posts == []
 
 
 def test_a_project_with_a_customer_route_names_its_exact_content(bench, monkeypatch):
-    source = bench.tmp / "native.json"
-    document = json.loads(json.dumps(NATIVE_ROUTE)) if isinstance(NATIVE_ROUTE, dict) \
-        else json.loads(Path(NATIVE_ROUTE).read_text())
-    document["route_id"] = "customer.native"
-    source.write_text(json.dumps(document))
-    bench.workflow.customer_routes.add(source)
+    native_route(bench)
     config = customer_config(bench, route_id="customer.native", settings={
         "programming_pacing_us": 80, "busy_check_enable": False})
     project = save(bench, named(config))
     assert project["programmer"]["component"] == "native-programmer"
-    batch = start(bench, monkeypatch, project_id=project["project_id"])
+    batch = start(bench, monkeypatch, project_base64=project["file"])
     assert batch["outcome"] == "PASS", batch
     assert batch["customer_route"]["route_sha256"] == project["route"]["route_sha256"]
     # Taken away and added again with another content: not the same Route.
     bench.workflow.customer_routes.remove("customer.native")
-    refused(lambda: start(bench, project_id=project["project_id"]), "project_route_unavailable")
-    document["description"] = "another"
-    source.write_text(json.dumps(document))
-    bench.workflow.customer_routes.add(source)
-    refused(lambda: start(bench, project_id=project["project_id"]), "project_route_changed")
+    refused(lambda: opened(bench, project["file"]), "project_route_unavailable")
+    native_route(bench, description="another")
+    refused(lambda: opened(bench, project["file"]), "project_route_changed")
 
 
-def test_a_pacing_that_cannot_end_in_time_saves_no_project(bench):
-    source = bench.tmp / "native.json"
-    document = json.loads(json.dumps(NATIVE_ROUTE)) if isinstance(NATIVE_ROUTE, dict) \
-        else json.loads(Path(NATIVE_ROUTE).read_text())
-    document["route_id"] = "customer.native"
-    source.write_text(json.dumps(document))
-    bench.workflow.customer_routes.add(source)
+def test_a_pacing_that_cannot_end_in_time_makes_no_project(bench):
+    native_route(bench)
     config = customer_config(bench, route_id="customer.native",
                              settings={"programming_pacing_us": 1_000_000})
     refused(lambda: save(bench, named(config)), "pacing_exceeds_job_time", 422)
-    assert bench.projects.list()["projects"] == []
 
 
 def test_a_physical_config_without_an_image_saves_no_project(bench):
@@ -457,37 +596,18 @@ def test_a_physical_config_without_an_image_saves_no_project(bench):
 
 
 @pytest.mark.parametrize("body", [
-    {"name": ""}, {"name": "a\nb"}, {"config": {}}, {"config": {"official": "z2"}},
+    {"name": "x"}, {"config": {}}, {"config": {"project_base64": "?"}}, {"config": {"official": "z2"}},
     {"image_base64": "?"}, {"image_filename": None}, {"extra": 1}])
 def test_a_wrong_save_request_is_refused(bench, body):
     with pytest.raises(ProgrammingError) as caught:
         save(bench, **body)
     assert caught.value.status == 400
-    assert not (bench.tmp / "programming-projects").exists()
 
 
-def test_a_write_cut_off_leaves_no_project(bench, monkeypatch):
-    real, written = programming_projects.write_state, []
-
-    def cut(path, *args, **kw):
-        if path.suffix == ".json":
-            raise OSError("power")
-        written.append(path)
-        return real(path, *args, **kw)
-    monkeypatch.setattr(programming_projects, "write_state", cut)
-    refused(lambda: save(bench), "project_not_saved", 500)
-    assert written[0].exists() and bench.projects.list()["projects"] == []
-    monkeypatch.setattr(programming_projects, "write_state", real)
-    project = save(bench)
-    assert not written[0].exists() or written[0].stem == project["project_id"]
-
-
-def test_the_number_of_projects_is_limited(bench, monkeypatch):
-    monkeypatch.setattr(programming_projects, "MAX_PROJECTS", 1)
-    first = save(bench)
-    refused(lambda: save(bench, name="Line 2"), "project_limit", 409)
-    bench.projects.delete(first["project_id"])
-    save(bench, name="Line 2")
+@pytest.mark.parametrize("name", ["", "a\nb", 1, "x" * 129])
+def test_a_wrong_file_name_is_refused(bench, name):
+    refused(lambda: start(bench, project_base64=save(bench)["file"], project_filename=name),
+            "invalid_request", 400)
 
 
 # --------------------------------------------------------------- Quick Programming
@@ -501,8 +621,6 @@ def test_quick_programming_uses_the_official_config_and_saves_no_project(bench, 
     assert record["qualification"] == "OFFICIAL" and batch["operations"] == FULL
     assert record["config"]["evidence"]["configuration_id"].startswith("st-stm32f103c8t6")
     assert batch["policy"]["retry_limit"] == 0 and "project" not in batch
-    assert bench.projects.list()["projects"] == []
-    assert not (bench.tmp / "programming-projects").exists()
     [submitted] = bench.gateway.posts
     assert submitted is not None
 
@@ -530,37 +648,35 @@ def test_a_machine_needs_the_scope_for_what_a_project_does(bench):
     project, asked = save(bench), []
     caller = SimpleNamespace(actor="machine", may_program=lambda targets, operations: (
         asked.append(list(operations)), False)[1])
-    body = {"project_id": project["project_id"], "targets": [one("z2", 2)], "start_id": "0" * 32}
+    body = {"project_base64": project["file"], "targets": [one("z2", 2)], "start_id": "0" * 32}
     refused(lambda: bench.batches.start_batch(body, caller), "machine_scope_denied", 403)
     assert asked == [FULL]
 
 
 # ---------------------------------------------------------------------------- REST
 
-def test_the_api_saves_lists_reads_and_deletes(manager, bench):  # noqa: F811
+def test_the_api_makes_and_opens_a_file_and_keeps_none(manager, bench):  # noqa: F811
     from plasma_manager.bootstrap_server import BootstrapPlasmaManagerHandler
-    call = manager[0]
+    call, path = manager[0], "/api/programming/projects"
     BootstrapPlasmaManagerHandler.programming_workflow = bench.workflow
     status, answer = call("GET", "/api/programming/fpga-images")
     assert status == 200 and answer["fpga_images"][0]["fpga_package_sha256"] == OFFICIAL_SHA
-    status, answer = call("POST", "/api/programming/projects", {
-        "name": "Line 1", "icpn": ICPN, "config": {"official": "physical"},
+    status, answer = call("POST", path, {
+        "icpn": ICPN, "config": {"official": "physical"},
         "image_base64": B64, "image_filename": "app.bin"})
-    assert status == 201, answer
-    path = f"/api/programming/projects/{answer['project']['project_id']}"
-    assert call("GET", path) == (200, answer)
-    assert call("GET", "/api/programming/projects")[1]["projects"] == [answer["project"]]
-    assert call("PUT", path, {})[0] == 405  # a saved Project never changes
-    assert call("DELETE", path)[0] == 200 and call("GET", path)[0] == 404
-    assert call("POST", "/api/programming/projects", {})[0] == 400
+    assert status == 200, answer
+    status, again = call("POST", path + "/open", {"project_base64": answer["project_base64"]})
+    assert status == 200 and again["project"] == answer["project"]
+    assert call("GET", path)[0] == call("DELETE", path, None)[0] == call("GET", path + "/open")[0] == 405
+    assert call("GET", f"{path}/{answer['project']['project_id']}")[0] == 404
+    assert call("POST", path, {})[0] == call("POST", path + "/open", {})[0] == 400
 
 
 def test_the_preparation_of_a_project_is_the_one_every_batch_uses(bench):
     """No second path: the request of a Project prepares like any Bundle Batch."""
     project = save(bench)
-    document = bench.projects._load(project["project_id"])
-    request, _record = bench.projects._request(
-        document, bench.projects._archive(project["project_id"], document))
+    request, _view = bench.projects._prove(
+        *programming_projects.read_project(base64.b64decode(project["file"])))
     request.pop("retry_limit")
     prepared = bench.workflow._prepared_for(BatchPreparation(), {**request, "site_id": 1})
     assert prepared.resources[1] == project["bundle"]["resource_set_sha256"]
@@ -573,8 +689,7 @@ def test_the_real_ppu_code_admits_the_bundle_and_loads_exactly_its_image(bench, 
     from .test_ppu_b3_z2_install_gate1 import b3_request, make_coordinator
 
     project = save(bench)
-    archive = bench.projects._archive(project["project_id"],
-                                      bench.projects._load(project["project_id"]))
+    _document, archive = programming_projects.read_project(base64.b64decode(project["file"]))
     path = tmp_path / "project.zip"
     path.write_bytes(archive)
     ppu = make_coordinator(tmp_path / "ppu")

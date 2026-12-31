@@ -4,9 +4,10 @@
   Image, operations, Completion Policy and Job Retry. It holds no firmware.
 * An **Official Config** comes with the release (``official/`` beside the official
   Routes) and is read-only. It names one exact Route and one exact FPGA Image.
-* A **Project** is a Config and one firmware, frozen. Its ID is the SHA-256 of
-  its own document, which names the SHA-256 of its Bundle, so a changed file is
-  never the same Project.
+* A **Project** is a Config and one firmware, frozen in one file that the user
+  keeps: the members of its Bundle v3 and ``project.json``. The Controller keeps
+  no Project. A file can come from anywhere, so nothing it says is believed:
+  every part is proven against this Controller, or derived again.
 * **Quick Programming** is an Official Config and one firmware for one Batch.
 
 All of them end in the one Batch request that exists: a Bundle v3 with its frozen
@@ -16,18 +17,18 @@ to run a Job.
 from __future__ import annotations
 
 import base64
+import io
 import json
 import re
-import threading
+import stat
+import zipfile
 import zlib
-from contextlib import suppress
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from plasma_opf import bundle_v3, profile_v2
 
-from . import programmer_identity
+from . import fpga_images, programmer_identity
 from .customer_routes import QUALIFICATION, CustomerRouteError, is_customer, parse_frozen
 from .fpga_images import FpgaImage, FpgaImageError, FpgaImages
 from .programming import ProgrammingError, _strict_base64
@@ -35,15 +36,18 @@ from .registry import write_state
 
 OFFICIAL_DIRECTORY = "official"
 OFFICIAL_SCHEMA = "plasma.opf.official-config.v1"
-PROJECT_SCHEMA = "plasma.manager.programming-project.v1"
-JOB_DIRECTORY, PROJECT_DIRECTORY = "programming-config-jobs", "programming-projects"
+PROJECT_SCHEMA = "plasma.opf.project.v1"
+PROJECT_MEMBER = "project.json"
+PROJECT_KEYS = {"schema", "icpn", "route", "profile", "job", "programmer", "bundle_sha256"}
+JOB_DIRECTORY = "programming-config-jobs"
 JOB_KEYS = {"fpga_package_sha256", "operations", "target_finalization", "retry_limit"}
 MAX_RETRY_LIMIT = 5
-MAX_PROJECTS = 500
-MAX_PROJECT_BYTES = 256 * 1024
+MAX_DOCUMENT_BYTES = 256 * 1024
+#: The limit of one Bundle, plus the document. The number of files is the user's.
+MAX_PROJECT_BYTES = bundle_v3.MAX_BUNDLE_ARCHIVE_BYTES + MAX_DOCUMENT_BYTES
 NAME = re.compile(r"[^\x00-\x1f\x7f]{1,128}")
 #: How a Batch names what it runs, instead of a Route, Profile and Bundle.
-SELECT_KEYS = frozenset({"project_id", "quick"})
+SELECT_KEYS = frozenset({"project_base64", "quick"})
 #: What the request may still say beside it.
 _START_KEYS = {"start_id", "targets", "repeat", "replace_ic_before_next_cycle", "stop_policy",
                "work_order", "truncation_approval"}
@@ -57,11 +61,61 @@ def _sha256(document: Any) -> str:
     return bundle_v3.sha256_hex(bundle_v3.canonical_json(document))
 
 
+def write_project(document: Mapping[str, Any], archive: bytes) -> bytes:
+    """One file: the members of the Bundle v3 and ``project.json``, compressed."""
+    buffer = io.BytesIO()
+    with (zipfile.ZipFile(io.BytesIO(archive)) as bundle,
+          zipfile.ZipFile(buffer, "x", zipfile.ZIP_DEFLATED) as target):
+        for name, raw in [(PROJECT_MEMBER, bundle_v3.canonical_json(document)),
+                          *((name, bundle.read(name)) for name in bundle.namelist())]:
+            entry = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            entry.create_system, entry.compress_type = 3, zipfile.ZIP_DEFLATED
+            entry.external_attr = (stat.S_IFREG | 0o644) << 16
+            target.writestr(entry, raw)
+    return buffer.getvalue()
+
+
+def read_project(raw: bytes) -> tuple[dict[str, Any], bytes]:
+    """(document, exact Bundle v3) of a Project file. Proves only that the two
+    belong together; ``ProjectService`` proves everything they say."""
+    def need(condition: object) -> None:
+        if not condition:
+            raise _refuse(422, "project_file_invalid", "this is not a complete Project file")
+    if not 0 < len(raw) <= MAX_PROJECT_BYTES:
+        raise _refuse(413, "project_too_large", "the Project file exceeds the limit of one Bundle")
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as source:
+            infos = source.infolist()
+            names = {item.filename for item in infos}
+            # Bounded before any member is read (a deflated member may expand).
+            need(len(names) == len(infos) <= 65 and PROJECT_MEMBER in names
+                 and source.getinfo(PROJECT_MEMBER).file_size <= MAX_DOCUMENT_BYTES
+                 and sum(item.file_size for item in infos) <= MAX_PROJECT_BYTES
+                 and {item.compress_type for item in infos} <= {
+                     zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
+            members = {name: source.read(name) for name in names}
+        written = members.pop(PROJECT_MEMBER)
+        document = json.loads(written)
+        need(isinstance(document, dict))
+        if document.get("schema") != PROJECT_SCHEMA:
+            raise _refuse(409, "project_schema_unsupported",
+                          "the Project was saved by another version of PLASMA")
+        need(set(document) == PROJECT_KEYS and bundle_v3.canonical_json(document) == written)
+        archive = bundle_v3.canonical_zip(members)
+    except ProgrammingError:
+        raise
+    except (zipfile.BadZipFile, zlib.error, EOFError, KeyError, TypeError, ValueError, OSError,
+            RuntimeError, RecursionError, NotImplementedError) as exc:
+        raise _refuse(422, "project_file_invalid", "this is not a complete Project file") from exc
+    if bundle_v3.sha256_hex(archive) != document["bundle_sha256"]:
+        raise _refuse(409, "project_changed", "the Bundle in the file is not the one that was saved")
+    return document, archive
+
+
 class ProjectService:
     def __init__(self, workflow: Any, state_path: Path | None) -> None:
         self.workflow = workflow
         self._state = state_path
-        self._lock = threading.Lock()
         self.images = FpgaImages(state_path, self._official_images)
 
     def _routes_root(self) -> Path:
@@ -144,8 +198,10 @@ class ProjectService:
         return config if config["route_id"] == route.route_id else None
 
     # ------------------------------------------------------ Job settings of a Config
-    def check_job(self, job: object, route: bundle_v3.ProgrammingRoute) -> dict[str, Any]:
-        """The Job settings of a Config for its effective Route."""
+    def check_job(self, job: object, route: bundle_v3.ProgrammingRoute,
+                  own: FpgaImage | None = None) -> dict[str, Any]:
+        """The Job settings of a Config for its effective Route. ``own``: the
+        Image inside a Project, which this Controller need not have."""
         def need(condition: object, message: str) -> None:
             if not condition:
                 raise ProgrammingError(422, "config_job_invalid", message)
@@ -165,13 +221,14 @@ class ProjectService:
         need(type(retry) is int and 0 <= retry <= MAX_RETRY_LIMIT,
              f"retry_limit must be an integer from 0 to {MAX_RETRY_LIMIT}")
         if job["fpga_package_sha256"] is not None:
-            self._image(job["fpga_package_sha256"], route)
+            self._image(job["fpga_package_sha256"], route, own)
         return {"fpga_package_sha256": job["fpga_package_sha256"], "operations": operations,
                 "target_finalization": job["target_finalization"], "retry_limit": retry}
 
-    def _image(self, sha256: object, route: bundle_v3.ProgrammingRoute) -> FpgaImage:
+    def _image(self, sha256: object, route: bundle_v3.ProgrammingRoute,
+               own: FpgaImage | None = None) -> FpgaImage:
         try:
-            image = self.images.get(sha256)
+            image = own if own is not None and own.sha256 == sha256 else self.images.get(sha256)
         except FpgaImageError as exc:
             raise ProgrammingError(422, "fpga_image_unavailable", str(exc)) from exc
         if route.target["platform"] == "mock" or not image.fits(route):
@@ -205,11 +262,11 @@ class ProjectService:
 
     # ------------------------------------------------------------------ Projects
     def _build(self, route: bundle_v3.ProgrammingRoute, job: Mapping[str, Any], image: bytes,
-               filename: object) -> tuple[bundle_v3.ProgrammingBundle, FpgaImage | None]:
+               filename: object, own: FpgaImage | None = None) -> bundle_v3.ProgrammingBundle:
         """The Bundle of a Config and one firmware, with exactly its FPGA Image."""
         fpga = None
         if job["fpga_package_sha256"] is not None:
-            fpga = self._image(job["fpga_package_sha256"], route)
+            fpga = self._image(job["fpga_package_sha256"], route, own)
         elif route.target["platform"] != "mock":
             raise _refuse(422, "fpga_image_required",
                           "this Config names no FPGA Image; choose one and save it")
@@ -219,7 +276,7 @@ class ProjectService:
                 fpga=fpga and fpga.package, fpga_members=fpga and fpga.members)
         except bundle_v3.BundleBuildError as exc:
             raise ProgrammingError(422, "bundle_incompatible", str(exc)) from exc
-        return built, fpga
+        return built
 
     @staticmethod
     def _programmer(route: bundle_v3.ProgrammingRoute) -> dict[str, Any] | None:
@@ -255,218 +312,193 @@ class ProjectService:
         return route, sha256, keys
 
     def save(self, body: object) -> dict[str, Any]:
-        """Freeze a Config and one firmware, after every check a START makes offline."""
+        """The file of a Config and one firmware, after every check a START makes
+        offline. Nothing is kept here: the user saves the file."""
+        kinds = ({"official"}, {"profile_id", "revision"}, {"project_base64"})
         if (not isinstance(body, Mapping)
-                or set(body) != {"name", "icpn", "config", "image_base64", "image_filename"}
-                or type(body["name"]) is not str or NAME.fullmatch(body["name"].strip()) is None
+                or set(body) != {"icpn", "config", "image_base64", "image_filename"}
                 or type(body["icpn"]) is not str or type(body["image_filename"]) is not str
-                or not isinstance(body["config"], Mapping)
-                or set(body["config"]) not in ({"official"}, {"profile_id", "revision"})):
+                or not isinstance(body["config"], Mapping) or set(body["config"]) not in kinds):
             raise ProgrammingError(400, "invalid_request",
-                                   "a Project carries name, icpn, image_base64, image_filename and "
-                                   'config: {"official": "physical" | "mock"} or '
-                                   "{profile_id, revision}")
-        icpn, config, firmware = body["icpn"], body["config"], self._firmware(body)
+                                   "a Project carries icpn, image_base64, image_filename and "
+                                   'config: {"official": "physical" | "mock"}, '
+                                   "{profile_id, revision} or {project_base64}")
+        icpn, config, firmware, own = body["icpn"], body["config"], self._firmware(body), None
         if "official" in config:
             if config["official"] not in ("physical", "mock"):
                 raise ProgrammingError(400, "invalid_request", "official is physical or mock")
             official = self.official(icpn, mock=config["official"] == "mock")
             profile, job, base = None, official["job"], official["route_id"]
-            named = {"kind": "official", "route_id": base, "evidence": official["evidence"]}
+        elif "project_base64" in config:
+            # The same frozen Config with another firmware.
+            document, archive = read_project(_strict_base64(config["project_base64"], "project"))
+            self._prove(document, archive)
+            if document["icpn"] != icpn:
+                raise ProgrammingError(422, "project_ic_mismatch", "the Project is for another IC")
+            profile, job, base = document["profile"], document["job"], document["route"]["route_id"]
+            own = self._image_of(document, archive)
         else:
             profile = self.workflow.profiles.freeze(
                 config, icpn=icpn, target_finalization=profile_v2.DEFAULT_FINALIZATION)
             job, base = self.job(profile["profile_id"], profile["revision"]), profile["base_route_id"]
-            named = {"kind": "customer", **{key: profile[key] for key in (
-                "profile_id", "revision", "display_name")}}
             if job is None:
                 raise ProgrammingError(422, "config_incomplete",
                                        "this Config has no Job settings (FPGA Image, operations, "
                                        "Completion Policy, Job Retry); save it with them first")
         route, route_sha, _keys = self._route(base)
-        effective = route
-        if profile is not None:
-            from .programming_profiles import frozen_snapshot
-            effective = profile_v2.apply_profile(route, frozen_snapshot(profile))
-        job = self.check_job(job, effective)
-        built, fpga = self._build(effective, job, firmware, body["image_filename"])
-        document = {
-            "schema": PROJECT_SCHEMA, "name": body["name"].strip(),
-            "created_at": datetime.now(timezone.utc).isoformat(), "icpn": icpn,
-            "config": named,
-            # An unchanged Official Config keeps its evidence; a customer's never has one.
-            "qualification": (QUALIFICATION if profile is not None or is_customer(base)
-                              else "OFFICIAL"),
-            "route": {"route_id": base, "route_sha256": route_sha}, "profile": profile,
-            "job": job, "fpga_image": fpga and fpga.summary(),
-            "programmer": self._programmer(route),
+        effective = self._effective(route, profile)
+        built = self._build(effective, self.check_job(job, effective, own), firmware,
+                            body["image_filename"], own)
+        document = self._document(route, route_sha, profile, job, built)
+        _request, view = self._prove(document, built.archive)
+        return {"ok": True, "project": view, "project_base64": base64.b64encode(
+            write_project(document, built.archive)).decode()}
+
+    def open(self, body: object) -> dict[str, Any]:
+        """What this file is, proven as for a START. Touches no PPU, keeps nothing."""
+        if not isinstance(body, Mapping) or set(body) != {"project_base64"}:
+            raise ProgrammingError(400, "invalid_request", "open carries exactly project_base64")
+        return {"ok": True, "project": self._prove(*read_project(
+            _strict_base64(body["project_base64"], "project")))[1]}
+
+    def _document(self, route: bundle_v3.ProgrammingRoute, route_sha: str,
+                  profile: Mapping[str, Any] | None, job: Mapping[str, Any],
+                  built: bundle_v3.ProgrammingBundle) -> dict[str, Any]:
+        """Only what the Bundle does not hold; so no value can have two answers."""
+        return {"schema": PROJECT_SCHEMA, "icpn": route.icpn,
+                "route": {"route_id": route.route_id, "route_sha256": route_sha},
+                "profile": profile, "job": dict(job), "programmer": self._programmer(route),
+                "bundle_sha256": built.archive_sha256}
+
+    def _effective(self, route: bundle_v3.ProgrammingRoute,
+                   profile: object) -> bundle_v3.ProgrammingRoute:
+        """The Route with a frozen Profile, by the rules for saving one here."""
+        if profile is None:
+            return route
+        from .programming_profiles import frozen_snapshot
+        snapshot = frozen_snapshot(profile)
+        if (profile["base_route_id"] != route.route_id
+                or type(profile["profile_id"]) is not str
+                or re.fullmatch(r"[0-9a-f]{32}", profile["profile_id"]) is None
+                or type(profile["revision"]) is not int or profile["revision"] < 1
+                or type(profile["display_name"]) is not str
+                or NAME.fullmatch(profile["display_name"]) is None):
+            raise _refuse(422, "project_file_invalid", "the Config in the Project is not valid")
+        return self.workflow.profiles.validate(route, snapshot.data)[1]
+
+    @staticmethod
+    def _image_of(document: Mapping[str, Any], archive: bytes) -> FpgaImage | None:
+        """The FPGA Image inside the Bundle; it must be the one the Config names."""
+        named = document["job"].get("fpga_package_sha256") if isinstance(
+            document["job"], Mapping) else None
+        try:
+            found = fpga_images.read(archive, "project")
+        except FpgaImageError as exc:
+            if named is None and str(exc) == "FPGA_IMAGE_NOT_UNIQUE":
+                return None  # a Mock Project holds none
+            raise _refuse(422, "fpga_image_unavailable", str(exc)) from exc
+        if found.sha256 != named:
+            raise _refuse(409, "project_changed",
+                          "the FPGA Image in the Project is not the one its Config names")
+        return found
+
+    # -------------------------------------------------------------------- START
+    def _prove(self, document: Mapping[str, Any], archive: bytes, approval: object = None,
+               ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """(the Batch request this Project is, what it is). Refuses what this
+        Controller cannot prove; the PPU then proves its own part."""
+        named = document["route"]
+        if (not isinstance(named, Mapping) or set(named) != {"route_id", "route_sha256"}
+                or any(type(value) is not str for value in named.values())):
+            raise _refuse(422, "project_file_invalid", "the Project names no Programming Route")
+        route, route_sha, keys = self._route(named["route_id"], named["route_sha256"])
+        if document["icpn"] != route.icpn:
+            raise _refuse(422, "project_ic_mismatch", "the Programming Route is for another IC")
+        profile, mock = document["profile"], route.target["platform"] == "mock"
+        fpga = self._image_of(document, archive)
+        if fpga is None and not mock:
+            raise _refuse(422, "fpga_image_required", "the Project holds no FPGA Image")
+        job = self.check_job(document["job"], self._effective(route, profile), fpga)
+        programmer, component = document["programmer"], programmer_identity.component_of(route)
+        if component is None:
+            if programmer is not None:
+                raise _refuse(422, "project_file_invalid", "this Route has no programming engine")
+        elif programmer not in [{"component": component, **identity}
+                                for identity in programmer_identity.TRUSTED.get(component, ())]:
+            raise _refuse(409, "project_programmer_not_released",
+                          "the programming engine of this Project is not one that this "
+                          "Controller release trusts")
+        request = {"icpn": route.icpn, "operations": job["operations"],
+                   "target_finalization": job["target_finalization"],
+                   "retry_limit": job["retry_limit"],
+                   "bundle_base64": base64.b64encode(archive).decode(), **keys,
+                   **({} if profile is None else {"profile": profile}),
+                   **({} if programmer is None else {"programmer": programmer})}
+        # What a START refuses without a PPU, by the same code. It writes the Bundle
+        # again from Route, Config and firmware and compares every byte.
+        built = self.workflow._prepare_parsed({}, self.workflow._parse_request({
+            **{key: value for key, value in request.items() if key != "retry_limit"},
+            **({} if approval is None else {"truncation_approval": approval}),
+            "site_id": 1}), None, mock=mock).resources[2]
+        official = None
+        if profile is None and not is_customer(route.route_id):
+            official = self.official_view(route)
+            if official is not None and official["job"] != job:
+                official = None
+        return request, {
+            "project_id": _sha256(document), "icpn": route.icpn,
+            # Derived here. A file never says that it is official.
+            "config": ({"kind": "official", "route_id": route.route_id,
+                        "evidence": official and official["evidence"]} if profile is None else
+                       {"kind": "customer", **{key: profile[key] for key in (
+                           "profile_id", "revision", "display_name")}}),
+            "qualification": QUALIFICATION if official is None else "OFFICIAL",
+            "route": dict(named), "profile": profile, "job": job,
+            "fpga_image": fpga and fpga.summary(), "programmer": programmer,
             "firmware": {"filename": built.image_filename, "sha256": built.image_sha256,
                          "size": built.image_size},
             "bundle": {"sha256": built.archive_sha256, "size": len(built.archive),
                        "resource_set_sha256": built.resource_set_sha256}}
-        request, _provenance = self._request(document, built.archive)
-        # What a START would refuse without a PPU is refused here, by the same code.
-        self.workflow._prepare_parsed({}, self.workflow._parse_request({
-            **{key: value for key, value in request.items() if key != "retry_limit"},
-            "site_id": 1}), None, mock=route.target["platform"] == "mock")
-        raw = bundle_v3.canonical_json(document)
-        project_id = bundle_v3.sha256_hex(raw)
-        refusal = self.workflow.storage_refusal()
-        if refusal is not None:
-            raise ProgrammingError(507, "production_log_storage_unavailable", refusal)
-        try:
-            self._write(project_id, raw, built.archive)
-        except OSError as exc:
-            raise ProgrammingError(500, "project_not_saved",
-                                   f"the Project was not saved: {type(exc).__name__}") from exc
-        return {"ok": True, "project": self._view(project_id, document)}
-
-    def _write(self, project_id: str, raw: bytes, archive: bytes) -> None:
-        root = self._directory(PROJECT_DIRECTORY)
-        with self._lock:
-            root.mkdir(mode=0o700, parents=True, exist_ok=True)
-            kept = {path.stem for path in root.glob("*.json")}
-            if len(kept) >= MAX_PROJECTS:
-                raise ProgrammingError(409, "project_limit",
-                                       f"this Controller keeps at most {MAX_PROJECTS} Projects; "
-                                       "delete one first")
-            for path in root.glob("*.bundle"):  # left by a power cut: no document names it
-                if path.stem not in kept:
-                    with suppress(OSError):
-                        path.unlink()
-            # The document comes last: a Project exists only when it is complete.
-            write_state(root / f"{project_id}.bundle", zlib.compress(archive), private=True)
-            write_state(root / f"{project_id}.json", raw, private=True)
-
-    @staticmethod
-    def _view(project_id: str, document: Mapping[str, Any]) -> dict[str, Any]:
-        return {"project_id": project_id, "status": "SAVED",
-                **{key: value for key, value in document.items() if key != "schema"}}
-
-    def _load(self, project_id: object) -> dict[str, Any]:
-        if type(project_id) is not str or bundle_v3.HEX64.fullmatch(project_id) is None:
-            raise ProgrammingError(400, "invalid_request", "project_id is invalid")
-        path = self._directory(PROJECT_DIRECTORY) / f"{project_id}.json"
-        try:
-            with path.open("rb") as stream:
-                raw = stream.read(MAX_PROJECT_BYTES + 1)
-        except FileNotFoundError as exc:
-            raise _refuse(404, "project_not_found", "no such Project") from exc
-        except OSError as exc:
-            raise _refuse(503, "project_unreadable", "the Project cannot be read") from exc
-        if bundle_v3.sha256_hex(raw) != project_id:
-            raise _refuse(409, "project_changed", "the Project file is not the one that was saved")
-        document = json.loads(raw)
-        if document.get("schema") != PROJECT_SCHEMA:
-            raise _refuse(409, "project_schema_unsupported",
-                          "the Project was saved by another version of PLASMA")
-        return document
-
-    def get(self, project_id: object) -> dict[str, Any]:
-        return {"ok": True, "project": self._view(project_id, self._load(project_id))}
-
-    def list(self) -> dict[str, Any]:
-        """Newest first. A damaged one is named and disables only itself."""
-        found = []
-        for path in self._directory(PROJECT_DIRECTORY).glob("*.json"):
-            try:
-                found.append(self._view(path.stem, self._load(path.stem)))
-            except ProgrammingError as exc:
-                found.append({"project_id": path.stem, "status": "INVALID", "reason": exc.code})
-        found.sort(key=lambda item: item.get("created_at", ""), reverse=True)
-        return {"ok": True, "projects": found}
-
-    def delete(self, project_id: object) -> dict[str, Any]:
-        """A Batch that runs it, and every record of it, keep what they need."""
-        if type(project_id) is not str or bundle_v3.HEX64.fullmatch(project_id) is None:
-            raise ProgrammingError(400, "invalid_request", "project_id is invalid")
-        root = self._directory(PROJECT_DIRECTORY)
-        with self._lock:
-            try:
-                (root / f"{project_id}.json").unlink()
-            except FileNotFoundError as exc:
-                raise ProgrammingError(404, "project_not_found", "no such Project") from exc
-            except OSError as exc:
-                raise ProgrammingError(500, "project_not_deleted",
-                                       "the Project could not be deleted") from exc
-            with suppress(OSError):
-                (root / f"{project_id}.bundle").unlink()
-        return {"ok": True, "project_id": project_id, "deleted": True}
-
-    def _archive(self, project_id: str, document: Mapping[str, Any]) -> bytes:
-        path = self._directory(PROJECT_DIRECTORY) / f"{project_id}.bundle"
-        size = document["bundle"]["size"]
-        try:
-            unpack = zlib.decompressobj()
-            archive = unpack.decompress(path.read_bytes(), size + 1)
-        except (OSError, zlib.error) as exc:
-            raise _refuse(409, "project_bundle_unreadable",
-                          "the Bundle of this Project cannot be read") from exc
-        if bundle_v3.sha256_hex(archive) != document["bundle"]["sha256"]:
-            raise _refuse(409, "project_changed", "the Bundle is not the one that was saved")
-        return archive
-
-    # -------------------------------------------------------------------- START
-    def _request(self, document: Mapping[str, Any],
-                 archive: bytes) -> tuple[dict[str, Any], dict[str, Any]]:
-        """(the Batch request this Project is, what the record of the Batch keeps)."""
-        route, _sha, keys = self._route(document["route"]["route_id"],
-                                        document["route"]["route_sha256"])
-        programmer = document["programmer"]
-        if programmer is not None and {k: v for k, v in programmer.items() if k != "component"} \
-                not in programmer_identity.TRUSTED.get(programmer["component"], ()):
-            raise _refuse(409, "project_programmer_not_released",
-                          "the programming engine of this Project is not one that this "
-                          "Controller release trusts")
-        job = document["job"]
-        request = {"icpn": document["icpn"], "operations": job["operations"],
-                   "target_finalization": job["target_finalization"],
-                   "retry_limit": job["retry_limit"],
-                   "bundle_base64": base64.b64encode(archive).decode(), **keys,
-                   **({} if document["profile"] is None else {"profile": document["profile"]}),
-                   **({} if programmer is None else {"programmer": programmer})}
-        return request, {key: document[key] for key in (
-            "config", "qualification", "route", "fpga_image", "programmer", "firmware", "bundle")}
 
     def select(self, body: Mapping[str, Any], mock: Callable[[], bool],
                ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
         """(request without the selection, what it stands for, what is recorded).
 
         The request may not repeat anything the Project or the Official Config
-        decides: there is one authority for each value.
+        decides: there is one authority for each value. The Batch keeps what it
+        read here; the user's file is never needed again.
         """
-        if "project_id" in body:
-            allowed = _START_KEYS | {"project_id"}
-        else:
-            allowed = _START_KEYS | {"quick", "icpn", "image_base64", "image_filename"}
-        extra = sorted(set(body) - allowed)
-        if extra or "quick" in body and (body["quick"] is not True or not {
-                "icpn", "image_base64", "image_filename"} <= set(body)
-                or type(body["icpn"]) is not str or type(body["image_filename"]) is not str):
+        quick = {"quick", "icpn", "image_base64", "image_filename"}
+        project = "project_base64" in body
+        extra = sorted(set(body) - _START_KEYS - (
+            {"project_base64", "project_filename"} if project else quick))
+        if extra or not project and (body["quick"] is not True or not quick <= set(body)
+                                     or type(body["icpn"]) is not str
+                                     or type(body["image_filename"]) is not str):
             raise ProgrammingError(400, "invalid_request",
-                                   "a Project start names only project_id, Quick Programming only "
-                                   "quick: true, icpn, image_base64 and image_filename, each with "
-                                   "targets, start_id and the repeat and stop policy"
+                                   "a Project start names only project_base64 (and "
+                                   "project_filename), Quick Programming only quick: true, icpn, "
+                                   "image_base64 and image_filename, each with targets, start_id "
+                                   "and the repeat and stop policy"
                                    + (f"; not allowed: {', '.join(extra)}" if extra else ""))
         rest = {key: body[key] for key in body if key in _START_KEYS}
-        if "project_id" in body:
-            document = self._load(body["project_id"])
-            request, record = self._request(document, self._archive(body["project_id"], document))
-            return rest, request, {"project": {
-                "project_id": body["project_id"], "name": document["name"], **record}}
-        firmware = self._firmware(body)
-        config = self.official(body["icpn"], mock=mock())
-        route, route_sha, _keys = self._route(config["route_id"], config["route_sha256"])
-        built, fpga = self._build(route, config["job"], firmware, body["image_filename"])
-        document = {
-            "icpn": body["icpn"], "config": {"kind": "official", "route_id": route.route_id,
-                                             "evidence": config["evidence"]},
-            "qualification": "OFFICIAL", "profile": None, "job": config["job"],
-            "route": {"route_id": route.route_id, "route_sha256": route_sha},
-            "fpga_image": fpga and fpga.summary(), "programmer": self._programmer(route),
-            "firmware": {"filename": built.image_filename, "sha256": built.image_sha256,
-                         "size": built.image_size},
-            "bundle": {"sha256": built.archive_sha256, "size": len(built.archive),
-                       "resource_set_sha256": built.resource_set_sha256}}
-        request, record = self._request(document, built.archive)
-        return rest, request, {"quick_programming": record}
+        if project:
+            filename = body.get("project_filename")
+            if "project_filename" in body and (type(filename) is not str
+                                               or NAME.fullmatch(filename) is None):
+                raise ProgrammingError(400, "invalid_request", "project_filename is invalid")
+            document, archive = read_project(_strict_base64(body["project_base64"], "project"))
+        else:
+            firmware = self._firmware(body)
+            config = self.official(body["icpn"], mock=mock())
+            route, route_sha, _keys = self._route(config["route_id"], config["route_sha256"])
+            built = self._build(route, config["job"], firmware, body["image_filename"])
+            document = self._document(route, route_sha, None, config["job"], built)
+            archive = built.archive
+        request, view = self._prove(document, archive, body.get("truncation_approval"))
+        record = {key: view[key] for key in (
+            "config", "qualification", "route", "fpga_image", "programmer", "firmware", "bundle")}
+        if not project:
+            return rest, request, {"quick_programming": record}
+        return rest, request, {"project": {"project_id": view["project_id"],
+                                           "filename": filename, **record}}

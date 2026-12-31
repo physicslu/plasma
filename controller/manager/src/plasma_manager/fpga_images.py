@@ -182,7 +182,7 @@ class FpgaImages:
         return image.sha256
 
     def remove(self, sha256: str) -> None:
-        """Saved Projects keep their own copy of the Image."""
+        """A Project file holds its own copy of the Image."""
         try:
             self._path(sha256).unlink()
         except FileNotFoundError as exc:

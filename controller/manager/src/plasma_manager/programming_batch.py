@@ -966,7 +966,7 @@ class ProgrammingBatchCoordinator:
                 "route_id", "route_sha256", "qualification")}
         if batch.get("project"):
             record["project"] = {key: batch["project"][key] for key in (
-                "project_id", "name", "qualification")}
+                "project_id", "filename", "qualification")}
         if unit is None:
             return production_log.event(
                 name, f"BATCH {batch['batch_id']} " + _history_detail(
