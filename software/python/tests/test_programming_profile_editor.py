@@ -690,8 +690,9 @@ def _batch_body(workflow, profile, *, targets=None, **extra):
             "start_id": start, "profile": profile, **extra}
 
 
-def test_batch_freezes_one_profile_revision_for_every_site_and_cycle(tmp_path, catalog_db):
-    from .test_bundle_programming_workflow import register_resource
+def test_batch_freezes_one_profile_revision_for_every_site_and_cycle(tmp_path, catalog_db,
+                                                                     monkeypatch):
+    from .test_bundle_programming_workflow import FakeGateway, register_resource
 
     base = route()
     document = edited(base, clock=2_000_000, region=(BASE, 0x8000))
@@ -705,7 +706,7 @@ def test_batch_freezes_one_profile_revision_for_every_site_and_cycle(tmp_path, c
     pid, frozen_sha = created["profile_id"], created["snapshot_sha256"]
     # What the native Programmer reports about its Flash writes (#2052).
     ran = {"pacing_us": 80, "busy_check": False, "wait_extra_transfers": 0}
-    gateway.evidence_extra = {"flash_write": ran}
+    monkeypatch.setattr(FakeGateway, "evidence_extra", {"flash_write": ran})
     accepted = batches.start_batch(_batch_body(
         workflow, {"profile_id": pid, "revision": 1, "snapshot_sha256": frozen_sha},
         repeat=2, replace_ic_before_next_cycle=False))["batch"]
