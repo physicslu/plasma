@@ -28,6 +28,7 @@ import pytest
 from plasma_manager.programming import BundleProgrammingWorkflow, ProgrammingError
 from plasma_manager.programming_batch import ProgrammingBatchCoordinator
 from plasma_manager.programming_profiles import ProgrammingProfileService
+from plasma_manager.programming_projects import ProjectService
 from plasma_manager.server import PPUOperationGate
 from plasma_opf import bundle_v3, profile_v2
 from plasma_web.catalog_sqlite_repository import (
@@ -357,10 +358,18 @@ def test_backup_and_restore_carry_every_profile_revision(catalog_db, tmp_path):
 
 # ----------------------------------------------------------- Manager service
 
+def stand_in(*routes):
+    """What the Profile service asks of the workflow, with the released Official Configs."""
+    workflow = SimpleNamespace(routes=lambda: tuple(routes),
+                               customer_routes=SimpleNamespace(valid=lambda: []),
+                               _routes_dir=lambda: ROUTES)
+    workflow.projects = ProjectService(workflow, None)
+    return workflow
+
+
 def service(catalog_db, routes=None, *, electrical=BASELINE):
     routes = routes or (route(),)
-    workflow = SimpleNamespace(routes=lambda: tuple(routes),
-                               customer_routes=SimpleNamespace(valid=lambda: []))
+    workflow = stand_in(*routes)
     return ProgrammingProfileService(
         workflow, repository_path=lambda: catalog_db,
         electrical=lambda icpn: dict(electrical, operating_vdd_v={"min": 2.0, "max": 3.6})
@@ -544,7 +553,7 @@ def test_ordinary_reads_never_load_the_whole_catalog(manager, warm_catalog, path
 
     call, _workflow, _poller, _batches = manager
     BootstrapPlasmaManagerHandler.programming_workflow.profiles = ProgrammingProfileService(
-        SimpleNamespace(routes=lambda: (route(),), customer_routes=SimpleNamespace(valid=lambda: [])))
+        stand_in(route()))
     for _ in range(2):
         try:
             status, body = call("GET", path.format(pid=warm_catalog.pid))
@@ -568,7 +577,7 @@ def test_official_icpn_check_keeps_no_catalog_names(warm_catalog):
 
 
 def test_batch_freeze_does_not_load_the_catalog(warm_catalog):
-    svc = ProgrammingProfileService(SimpleNamespace(routes=lambda: (route(),), customer_routes=SimpleNamespace(valid=lambda: [])))
+    svc = ProgrammingProfileService(stand_in(route()))
     frozen = svc.freeze({"profile_id": warm_catalog.pid, "revision": 1}, icpn=ICPN,
                         target_finalization="NO_RESET")
     assert frozen["profile_id"] == warm_catalog.pid
@@ -586,7 +595,7 @@ def test_one_listing_resolves_each_icpn_once(warm_catalog, monkeypatch):
     original = selector._reads.run
     monkeypatch.setattr(selector._reads, "run",
                         lambda path, read: reads.append(1) or original(path, read))
-    svc = ProgrammingProfileService(SimpleNamespace(routes=lambda: (route(),), customer_routes=SimpleNamespace(valid=lambda: [])),
+    svc = ProgrammingProfileService(stand_in(route()),
                                     electrical=programming_profiles._default_electrical)
     assert len(svc.list(ICPN)["profiles"]) == 9
     assert len(reads) == 2  # the ICPN check and one electrical row, not one per Profile
@@ -618,7 +627,7 @@ def test_a_profile_write_never_hides_a_changed_catalog(manager, warm_catalog):
 
     call, _workflow, _poller, _batches = manager
     BootstrapPlasmaManagerHandler.programming_workflow.profiles = ProgrammingProfileService(
-        SimpleNamespace(routes=lambda: (route(),), customer_routes=SimpleNamespace(valid=lambda: [])))
+        stand_in(route()))
     repo = CatalogSqliteShadowRepository(warm_catalog.db)
     listing = "/api/programming/profiles?icpn=" + ICPN
     _save(repo, edited(route(), clock=2_000_000), name="untampered")
