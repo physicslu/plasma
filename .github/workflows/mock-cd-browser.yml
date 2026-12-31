@@ -31,6 +31,8 @@ on:
       - "controller/web/e2e/tests/production-multi-ppu-runtime.spec.ts"
       - "controller/web/e2e/tests/mock-runtime-settings-runtime.spec.ts"
       - "controller/web/e2e/tests/programming-job-real-stack-parity.spec.ts"
+      - "controller/web/e2e/tests/native-project-runtime.spec.ts"
+      - "controller/integration/tests/fixtures/native-project-stack.py"
       - "controller/web/e2e/tests/programming-job-test-helpers.ts"
       - "controller/web/e2e/tests/mock-cd-managed-helpers.ts"
   push:
@@ -64,6 +66,8 @@ on:
       - "controller/web/e2e/tests/production-multi-ppu-runtime.spec.ts"
       - "controller/web/e2e/tests/mock-runtime-settings-runtime.spec.ts"
       - "controller/web/e2e/tests/programming-job-real-stack-parity.spec.ts"
+      - "controller/web/e2e/tests/native-project-runtime.spec.ts"
+      - "controller/integration/tests/fixtures/native-project-stack.py"
       - "controller/web/e2e/tests/programming-job-test-helpers.ts"
       - "controller/web/e2e/tests/mock-cd-managed-helpers.ts"
   workflow_dispatch:
