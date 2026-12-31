@@ -72,7 +72,10 @@ test("B3 Console control sends the exact admitted Bundle and explicit fpga_load 
   assert.match(api, /mode: "activate",\n\s*fpga_load: fpgaLoad/);
   assert.doesNotMatch(api, /stage_only/);
   assert.match(manager, /admission_transaction_id, mode and fpga_load/);
-  assert.match(manager, /ACTIVATE_FPGA_LOAD if body\["fpga_load"\] else\s+ACTIVATE if mode == "activate" else INSTALL/);
+  // One choice of the owner authorization, for the request and for the check of its answer.
+  assert.match(manager, /def _bundle_action\(body[^\n]*\n\s+return \(ACTIVATE_FPGA_LOAD if body\["fpga_load"\] else\s+ACTIVATE if body\["mode"\] == "activate" else INSTALL\)/);
+  assert.match(manager, /authorization = _issue\(\s+token, _bundle_action\(body\),/);
+  assert.match(manager, /action, digest = _bundle_action\(body\), body\["archive_sha256"\]/);
 });
 
 test("B3 Console body key set equals the Manager's required B3 key set", async () => {
