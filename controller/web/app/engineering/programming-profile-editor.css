@@ -31,7 +31,7 @@
 .programmingProfileSection dd { margin: 0; overflow-wrap: anywhere; }
 .programmingProfileSection input:not([type="checkbox"]), .programmingProfileSection select { max-width: 100%; }
 .programmingProfileChecks { display: grid; gap: 4px; }
-.programmingProfileChecks label, .programmingProfileElectrical > label:has(input[type="checkbox"]) {
+.programmingProfileChecks label, .programmingProfileElectrical > label:has(input[type="checkbox"]), .programmingProfileProvider > label:has(input[type="checkbox"]) {
   display: flex; gap: 6px; align-items: center;
 }
 .programmingProfileMemory, .programmingProfileProvider, .programmingProfileElectrical { display: grid; gap: 6px; }

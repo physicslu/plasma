@@ -212,7 +212,7 @@ def effective_programming_settings(value: Mapping[str, Any]) -> dict[str, Any]:
     check = value.get("busy_check", True) or pacing == 0
     longest = PROVIDER_SETTINGS_SCHEMA["programming_pacing_us"][
         "manufacturer_reference"]["program_time_us"]["max"]
-    risks = [] if check else ["BUSY_CHECK_OFF_ENGINEERING_ONLY"]
+    risks = [] if check else ["BUSY_CHECK_OFF"]
     if not check and pacing < longest:
         risks.append("PACING_BELOW_MANUFACTURER_PROGRAM_TIME")
     return {"pacing_us": pacing, "busy_check": check, "risks": risks}
