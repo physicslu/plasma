@@ -376,6 +376,16 @@ function ProfileEditor({ draft, view, dirty, saving, disabled, onChange, onSave,
   const [pacingText, setPacingText] = useState(chosenPacing == null ? "" : String(chosenPacing));
   const effective = draftProgramming(document.provider.settings, reference?.program_time_us.max ?? null);
 
+  const jobTimeout = constraints?.parameters?.find(item => item.name === "job_timeout");
+  // What the pacing alone needs when the whole chosen area is written.
+  const pacingSeconds = effective.pacing_us * Math.ceil(region.size / (pacingRule?.write_bytes ?? 2)) / 1e6;
+  const configured: Record<string, string> = {
+    swd_clock_hz: document.provider.settings.swd_clock_hz
+      ? `${document.provider.settings.swd_clock_hz / 1000} kHz` : L("Engine 預設", "Engine default"),
+    programming_pacing_us: `${effective.pacing_us} us`,
+    busy_check_enable: effective.busy_check ? "ON" : "OFF",
+  };
+
   // Client hints only: the Manager re-validates every rule on Save.
   const hints = useMemo(() => {
     const out: string[] = [];
@@ -521,6 +531,11 @@ function ProfileEditor({ draft, view, dirty, saving, disabled, onChange, onSave,
               {shownRisks(effective.risks).map(risk => (
                 <p key={risk} className="programmingProfileDirty" role="note" data-programming-risk={risk}>{L(...(RISK_TEXT[risk] ?? [risk, risk]))}</p>
               ))}
+              {jobTimeout?.value != null && pacingSeconds > jobTimeout.value && (
+                <p className="programmingProfileDirty" role="note" data-pacing-time>{L(
+                  `此 Pacing 寫滿所選區域至少需要 ${Math.ceil(pacingSeconds)} 秒，但一個 Job 只有 ${jobTimeout.value} 秒；較大的檔案會在 START 前被拒絕`,
+                  `At this pacing the whole chosen area needs at least ${Math.ceil(pacingSeconds)} s, but one Job has ${jobTimeout.value} s; a larger file is refused before START`)}</p>
+              )}
             </>}
             <p data-manufacturer-reference>{L("原廠燒錄時間（唯讀參考）", "Manufacturer program time (read-only reference)")}: {reference
               ? `${reference.program_time_us.min} / ${reference.program_time_us.typical} / ${reference.program_time_us.max} µs (min / typ / max) · ${reference.conditions} · ${reference.source}`
@@ -532,13 +547,13 @@ function ProfileEditor({ draft, view, dirty, saving, disabled, onChange, onSave,
                   <tbody>
                     {constraints.parameters.map(item => (
                       <tr key={item.name}><th>{item.name}</th><td data-parameter-state={item.state}>{item.state}</td>
-                        <td>{item.value == null ? "" : `${item.value} ${item.unit ?? ""}`}</td></tr>
+                        <td>{item.state === "CONFIGURABLE" ? configured[item.name] ?? "" : item.value == null ? "" : `${item.value} ${item.unit ?? ""}`}</td></tr>
                     ))}
                   </tbody>
                 </table>
               </details>
             )}
-            <p>{L("唯讀", "Read-only")}: Target CFG {constraints?.read_only_settings.target_config} · Timeout {constraints?.read_only_settings.timeout}</p>
+            <p>{L("唯讀", "Read-only")}: Target CFG {constraints?.read_only_settings.target_config}{jobTimeout?.value == null ? "" : ` · Job Timeout ${jobTimeout.value} ${jobTimeout.unit ?? ""}`}</p>
           </div>
         )}
         {section === "completion" && (

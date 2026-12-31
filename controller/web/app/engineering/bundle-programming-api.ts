@@ -736,11 +736,14 @@ export type ProfileDocument = {
 
 export type EffectiveProgramming = { pacing_us: number; busy_check: boolean; risks: string[] };
 
-export type ParameterState = "CONFIGURABLE" | "READ_ONLY" | "PROVIDER_MANAGED" | "NOT_SUPPORTED";
+export type ParameterState = "CONFIGURABLE" | "READ_ONLY" | "PROVIDER_MANAGED"
+  | "SYSTEM_MANAGED" | "NOT_IMPLEMENTED";
 export type ProfileParameter = { name: string; state: ParameterState; value?: number; unit?: string };
 
 export type PacingRule = {
   type: "integer"; unit: string; minimum: number; maximum: number; default: number;
+  /** Bytes of one Flash write. */
+  write_bytes: number;
   route_value: number | null;
   /** Of the IC manufacturer; never a limit for the user's value. */
   manufacturer_reference?: { program_time_us: { min: number; typical: number; max: number };

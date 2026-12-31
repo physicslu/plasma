@@ -572,7 +572,22 @@ def test_the_shown_timing_parameters_are_the_ones_in_the_code():
     assert {name for name, row in rows.items() if row["state"] == "CONFIGURABLE"} == {
         "swd_clock_hz", "programming_pacing_us", "busy_check_enable"}
     assert {name for name, row in other.items() if row["state"] == "CONFIGURABLE"} == {"swd_clock_hz"}
-    assert other["programming_pacing_us"]["state"] == "PROVIDER_MANAGED"
+    managed = {"programming_pacing_us", "busy_check_enable", "program_unit_timeout",
+               "page_erase_timeout", "mass_erase_timeout", "busy_polling_interval"}
+    missing = {"erase_timeout", "program_timeout", "read_timeout", "verify_timeout",
+               "hardware_watchdog"}
+    for shown, provider, absent in ((rows, set(), missing | {"mass_erase_timeout"}),
+                                    (other, managed, missing)):
+        states = {}
+        for name, row in shown.items():
+            states.setdefault(row["state"], set()).add(name)
+        assert states.get("PROVIDER_MANAGED", set()) == provider
+        assert states["NOT_IMPLEMENTED"] == absent
+        assert states["SYSTEM_MANAGED"] == {"job_timeout"}
+        assert shown["job_timeout"]["value"] == profile_v2.JOB_TIMEOUT_S == 180
+        # A value is shown exactly where the code fixes one.
+        assert {name for name, row in shown.items() if "value" in row} == (
+            states["READ_ONLY"] | states["SYSTEM_MANAGED"])
     program = (C_ROOT / "stm32f1/plasma_stm32f1.c").read_text()
     core = (C_ROOT / "swd/plasma_swd_fifo_core.h").read_text()
     value = {name: row.get("value") for name, row in rows.items()}

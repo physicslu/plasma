@@ -54,6 +54,7 @@ PROVIDER_SETTINGS_SCHEMA: dict[str, dict[str, Any]] = {
     "programming_pacing_us": {
         "type": "integer", "unit": "us", "minimum": 0, "maximum": 1_000_000, "multiple_of": 1,
         "default": 0, "providers": ["plasma-native-stm32f1"],
+        "write_bytes": 2,  # one Flash write of this Provider
         # Read-only reference, never a limit for the user's value.
         "manufacturer_reference": {
             "program_time_us": {"min": 40, "typical": 52.5, "max": 70},
@@ -216,6 +217,13 @@ def effective_programming_settings(value: Mapping[str, Any]) -> dict[str, Any]:
     if not check and pacing < longest:
         risks.append("PACING_BELOW_MANUFACTURER_PROGRAM_TIME")
     return {"pacing_us": pacing, "busy_check": check, "risks": risks}
+
+
+def least_programming_time_s(resource: Mapping[str, Any], image_bytes: int) -> float:
+    """The time the pacing alone needs for a BIN Image; 0 without a pacing."""
+    pacing = resource["constraints"].get("programming_settings", {}).get("pacing_us", 0)
+    write = PROVIDER_SETTINGS_SCHEMA["programming_pacing_us"]["write_bytes"]
+    return -(-image_bytes // write) * pacing / 1e6
 
 
 def parse_route(payload: object) -> ProgrammingRoute:
