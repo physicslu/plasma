@@ -1,0 +1,3 @@
+1 b57401140e7b0fb0d98755ca84ceea61 job-20261231-080415-f86aa18e {'run id': True, 'site': True, 'unknown': True, 'not acknowledged': True, 'PPU success': True, 'readback': True, 'safe off': True, 'sent once': True}
+2 bf1be96d9f10b0799543daf552a2541d job-20261231-080415-d31990db {'run id': True, 'site': True, 'unknown': True, 'not acknowledged': True, 'PPU success': True, 'readback': True, 'safe off': True, 'sent once': True}
+ALL OK
