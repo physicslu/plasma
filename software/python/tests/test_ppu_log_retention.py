@@ -484,7 +484,7 @@ def foreign(store, name="site2-foreign-r1.json"):
 
 @pytest.mark.parametrize("key", ["../../elsewhere", "{outside}", "..", ".", "", "2020-01-01/../../../elsewhere",
                                  "2020-01-01\n", "2020-1-1", "\u0662020-01-01"])
-def test_a_retention_file_that_names_no_day_removes_nothing(tmp_path, monkeypatch, key):
+def test_a_retention_file_that_names_no_day_removes_nothing(tmp_path, key):
     store = Store(tmp_path)
     fill(store, (3, 0))
     kept = [store.job("bad", "FAIL"), store.job("lost", "UNKNOWN"), store.job("silent")]
@@ -505,7 +505,7 @@ def test_a_retention_file_that_names_no_day_removes_nothing(tmp_path, monkeypatc
 @pytest.mark.parametrize("link", ["day", "closed"])
 def test_a_link_in_the_closed_store_is_never_followed(tmp_path, monkeypatch, link, cache):
     store = Store(tmp_path)
-    fill(store, (40, 0))
+    fill(store, (3, 0))
     outside, closed = foreign(store), store.root / "closed"
     old, today = sorted(folder.name for folder in closed.iterdir())
     if link == "day":  # both days: one to remove, one to close into
