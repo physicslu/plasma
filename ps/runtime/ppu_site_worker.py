@@ -1464,7 +1464,8 @@ def runtime_idle_gate(control_socket: Path,
 
     Yields None if it is refused, else a check that it may still be held: the
     gate lives as long as this connection. Any byte asks for it back, because
-    production waits; the end of the Runtime ends it too.
+    production waits; the end of the Runtime ends it too. The byte comes once:
+    after it the answer stays no, for every later step and adapter.
     """
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
         sock.settimeout(timeout_s)
@@ -1485,13 +1486,18 @@ def runtime_idle_gate(control_socket: Path,
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             granted = False
 
+        asked = False
+
         def held() -> bool:
-            try:
-                sock.recv(1)
-            except BlockingIOError:
-                return True  # open, and nothing said
-            except OSError:
-                pass
+            nonlocal asked
+            if not asked:
+                try:
+                    sock.recv(1)
+                except BlockingIOError:
+                    return True  # open, and nothing said
+                except OSError:
+                    pass
+                asked = True
             return False
         sock.setblocking(False)
         yield held if granted else None

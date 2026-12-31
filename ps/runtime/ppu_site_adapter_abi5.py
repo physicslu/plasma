@@ -284,7 +284,7 @@ EVIDENCE_MAX_BYTES = 12 * 1024 ** 3
 EVIDENCE_FREE_BYTES = 5 * 1024 ** 3
 #: Records closed, and files removed, in one pass. Its time has a limit too.
 EVIDENCE_STEPS = 512
-_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+_DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _JOB_TIME = re.compile(r"job-(\d{8}-\d{6})-[0-9a-f]{8}")
 _ACK_FILE = re.compile(_DAY.pattern + r"\.log")
 _ACK_LINE = re.compile(rb"PASS ([1-9]\d{0,2}) ([A-Za-z0-9][A-Za-z0-9._-]{0,127}) [0-9a-f]{64} (\d{1,20})\n")
@@ -949,7 +949,8 @@ class Abi5OpenocdAdapter:
                 raw = json.loads((self.evidence_dir / "retention.json").read_bytes())
                 if set(raw) == set(state) and all(
                         type(raw[part]) is dict and all(type(n) is int and n >= 0
-                                                        for n in raw[part].values()) for part in raw):
+                                                        for n in raw[part].values())
+                        for part in raw) and all(map(_DAY.fullmatch, raw["closed"])):
                     state = raw
                 else:
                     raise ValueError
@@ -960,6 +961,15 @@ class Abi5OpenocdAdapter:
                                        if _DAY.fullmatch(name)}
             self._evidence_state = state
         return self._evidence_state
+
+    def _closed_folder(self, day: str) -> Path | None:
+        """None: not a real folder of this store. Nothing goes in or out there."""
+        folder = self.evidence_dir / "closed" / day
+        with contextlib.suppress(OSError):
+            if _DAY.fullmatch(day) and all(stat.S_ISDIR(path.lstat().st_mode)
+                                           for path in (folder.parent, folder)):
+                return folder
+        return None
 
     def _save_retention(self) -> None:
         """A lost or old file only repeats work or misjudges a size."""
@@ -1077,6 +1087,8 @@ class Abi5OpenocdAdapter:
             folder = self.evidence_dir / "closed" / day
             folder.parent.mkdir(mode=0o700, exist_ok=True)
             folder.mkdir(mode=0o700, exist_ok=True)
+            if self._closed_folder(day) is None:
+                return 0
             if any(os.path.lexists(folder / item.name) for item in (path, raw_path)):
                 return 0
             size = _disk_bytes(path.lstat()) + _disk_bytes(raw_path.lstat())
@@ -1113,7 +1125,10 @@ class Abi5OpenocdAdapter:
         for day in self._days_to_remove():
             if not go_on(removed):
                 break
-            folder = self.evidence_dir / "closed" / day
+            folder = self._closed_folder(day)
+            if folder is None:  # a link, a file or gone: leave it, and do not look again
+                del sizes[day]
+                continue
             if day != listed:
                 files, listed = [], day
                 with contextlib.suppress(FileNotFoundError), os.scandir(folder) as entries:
