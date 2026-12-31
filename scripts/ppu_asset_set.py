@@ -112,20 +112,23 @@ def _declared_file(target: Path, package_id: str, entry: Any, parents: set[str])
     name, checksum, size = entry.get("path"), entry.get("sha256"), entry.get("size")
     if (type(name) is not str
             or not name.startswith("payload/packages/" + package_id + "/")
-            or ".." in name.split("/")
+            or "\\" in name or ".." in name.split("/")
             or type(checksum) is not str or not HEX64.fullmatch(checksum)
             or type(size) is not int or size < 0):
         raise AssetSetError("ASSET_SET_FILE_DESCRIPTOR_INVALID")
     # Reject symlinked intermediate directories BEFORE reading any
     # content; a leaf-only symlink check would be insufficient.
     # One lstat for each folder, on plain text: the list does this for 100 Sets.
+    # Windows reports a junction as a folder with the reparse attribute 0x400.
     parent = str(target)
     for part in name.split("/")[:-1]:
         parent += "/" + part
         if parent in parents:
             continue
         try:
-            folder = stat.S_ISDIR(os.lstat(parent).st_mode)
+            info = os.lstat(parent)
+            folder = (stat.S_ISDIR(info.st_mode)
+                      and not getattr(info, "st_file_attributes", 0) & 0x400)
         except (OSError, ValueError):
             folder = False
         if not folder:
