@@ -9,6 +9,7 @@ export default defineConfig({
     "production-multi-ppu-runtime.spec.ts",
     "mock-runtime-settings-runtime.spec.ts",
     "programming-job-real-stack-parity.spec.ts",
+    "native-project-runtime.spec.ts",
   ],
   snapshotPathTemplate: "{testDir}/__snapshots__/{testFilePath}/{arg}{ext}",
   fullyParallel: false,

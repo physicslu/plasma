@@ -11,7 +11,7 @@ test("EMode opens on Programming and offers no empty page, Gateway setting or se
   await mockManager(page, { ppus: [Z2] });
   await page.goto("/engineering");
   await expect(sidebar(page).locator("button")).toHaveText([
-    /Programming/, /PPU/, /Diagnostics/,
+    /Programming/, /History/, /PPU/, /Diagnostics/,
   ]);
   await expect(sidebar(page).getByRole("button", { name: "Programming", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator('[data-programming-backend="manager"]')).toBeVisible();

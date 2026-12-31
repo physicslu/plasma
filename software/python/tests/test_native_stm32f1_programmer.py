@@ -825,7 +825,8 @@ def test_the_test_route_changes_only_what_selects_the_programmer():
 
 
 @contextlib.contextmanager
-def native_stack(program: Path, *, installed=True, openocd=False, route=None):
+def native_stack(program: Path, *, installed=True, openocd=False, route=None, bundle=None,
+                 in_process=True):
     """``openocd=False``: the OpenOCD engine of this PPU is not installed."""
     with short_tmp() as folder:
         root = Path(folder)
@@ -841,8 +842,8 @@ def native_stack(program: Path, *, installed=True, openocd=False, route=None):
             (release / "ppu/native" / site_engine.NATIVE_PROGRAM).chmod(0o755)
         adapter, argvs, _ = make_adapter(root, program)
         route = route or native_route()
-        built = bundle_v3.build_user_image_bundle(route, FW_A)
-        stack = Stack(root, bundle_options={"programming_bundle": built},
+        built = bundle or bundle_v3.build_user_image_bundle(route, FW_A)
+        stack = Stack(root, in_process=in_process, bundle_options={"programming_bundle": built},
                       provider_adapters=(adapter,) if installed else ())
         stack.native_argvs = argvs
         real = site_engine.native_engine

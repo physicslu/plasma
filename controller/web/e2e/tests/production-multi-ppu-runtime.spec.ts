@@ -13,6 +13,7 @@ import {
   type Operation,
 } from "./mock-cd-managed-helpers";
 import {
+  expandProgrammingSettings,
   expectProgrammingJobContract,
   programmingJob,
   programmingJobAction,
@@ -169,6 +170,43 @@ test("real Production Mock submits one Manager Batch for two PPUs (Erase) and co
   expect(batch.resource_activation ?? {}).toEqual({});
   const runs = await batchRuns(request, batch);
   expect(runs.map(item => [item.unit.ppu_alias, item.run.outcome])).toEqual(ppus.map(alias => [alias, "PASS"]));
+  expect(traffic.legacy).toEqual([]);
+});
+
+test("real Production Mock runs Quick Programming, then a Project file, on two PPUs (#2052)", async ({ page, request }) => {
+  const traffic = observeManagedTraffic(page);
+  const job = await openTwoPpuProductionSet(page, ["erase", "program", "verify"]);
+  const firmware = { name: "line.bin", mimeType: "application/octet-stream", buffer: imagePattern(4096, 0, 0x3c) };
+  const sha = createHash("sha256").update(firmware.buffer).digest("hex");
+  const done = async (index: number) => {
+    await expect.poll(() => traffic.batches[index]?.batchId, { timeout: 20_000 }).toMatch(/^[0-9a-f]{32}$/);
+    const batch = await settledManagerBatch(request, traffic.batches[index].batchId!);
+    expect(batch.outcome).toBe("PASS");
+    for (const { run } of await batchRuns(request, batch)) {
+      expect(run.receipt?.expected_image_sha256).toBe(sha);
+      expect(run.receipt?.observed_operations).toEqual(["erase", "program", "verify"]);
+    }
+    await expect(programmingJobStatusValue(job)).toHaveText("SUCCESS", { timeout: 30_000 });
+    return batch as unknown as Record<string, Record<string, unknown>>;
+  };
+  await job.getByRole("radio", { name: "Quick Programming", exact: true }).click();
+  await page.getByLabel("Production Programming Image file").setInputFiles(firmware);
+  await confirmProgrammingStart(programmingJobAction(job, "start"));
+  expect((await done(0)).quick_programming).toBeTruthy();
+  expect(traffic.batches[0].body).not.toHaveProperty("operations");
+
+  // EMode offers no Mock PPU on this stack, so the file is asked from the same BFF route.
+  const made = await page.request.post(`/api/manager/programming/projects?ppu_alias=${managed.ppuA}`, {
+    headers: { Origin: new URL(page.url()).origin },
+    data: { icpn: managed.icpn, config: { official: "mock" }, image_base64: firmware.buffer.toString("base64"), image_filename: firmware.name } });
+  expect(made.status(), await made.text()).toBe(200);
+  const { project, project_base64: file } = await made.json() as { project: { project_id: string }; project_base64: string };
+  await expandProgrammingSettings(page);
+  await job.getByRole("radio", { name: "Project", exact: true }).click();
+  await job.getByLabel("Project file to open").setInputFiles({ name: "Line 1.plasma", mimeType: "application/octet-stream", buffer: Buffer.from(file, "base64") });
+  await expect(job.locator("[data-project-name]")).toHaveText("Line 1.plasma");
+  await confirmProgrammingStart(programmingJobAction(job, "start"));
+  expect((await done(1)).project).toMatchObject({ project_id: project.project_id, filename: "Line 1.plasma" });
   expect(traffic.legacy).toEqual([]);
 });
 

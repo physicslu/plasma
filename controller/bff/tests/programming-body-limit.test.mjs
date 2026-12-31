@@ -93,6 +93,15 @@ test("a Batch with a Bundle of up to 21 MiB reaches the Manager unchanged", asyn
   }
 });
 
+test("a Project file of up to one Bundle reaches the Manager to be made, opened and started", async () => {
+  const bytes = Buffer.from(JSON.stringify({ targets: [{ ppu_alias: "z2", site_ids: [1] }],
+    project_base64: Buffer.alloc(21 * MIB + 256 * 1024, 0x5a).toString("base64") }));
+  for (const resource of ["projects", "projects/open", "batches"]) {
+    assert.equal((await relay(post(`programming/${resource}?ppu_alias=z2`, bytes).request, resource)).status, 200);
+    assert.ok(forwarded.pop().equals(bytes));
+  }
+});
+
 test("a Batch over the Manager's own request limit stops early and is not sent", async () => {
   const sent = post("programming/batches", Buffer.alloc(LIMIT + 8 * MIB, 0x61));
   await refused(await relay(sent.request, "batches"), 413, "bootstrap_request_too_large");

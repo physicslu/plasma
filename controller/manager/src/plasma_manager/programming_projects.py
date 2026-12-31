@@ -454,8 +454,11 @@ class ProjectService:
                            "profile_id", "revision", "display_name")}}),
             "qualification": QUALIFICATION if official is None else "OFFICIAL",
             "route": dict(named), "profile": profile, "job": job,
+            "effective_programming": profile_v2.effective_programming(
+                profile_v2.builtin_profile(route).data if profile is None
+                else profile["snapshot"]),
             "fpga_image": fpga and fpga.summary(), "programmer": programmer,
-            "firmware": {"filename": built.image_filename, "sha256": built.image_sha256,
+            "programming_image": {"filename": built.image_filename, "sha256": built.image_sha256,
                          "size": built.image_size},
             "bundle": {"sha256": built.archive_sha256, "size": len(built.archive),
                        "resource_set_sha256": built.resource_set_sha256}}
@@ -497,7 +500,8 @@ class ProjectService:
             archive = built.archive
         request, view = self._prove(document, archive, body.get("truncation_approval"))
         record = {key: view[key] for key in (
-            "config", "qualification", "route", "fpga_image", "programmer", "firmware", "bundle")}
+            "config", "qualification", "route", "fpga_image", "programmer",
+            "programming_image", "bundle")}
         if not project:
             return rest, request, {"quick_programming": record}
         return rest, request, {"project": {"project_id": view["project_id"],

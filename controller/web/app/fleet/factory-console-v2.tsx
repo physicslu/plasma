@@ -11,7 +11,7 @@ import { BatchSummary } from "../operator-ui/batch-summary";
 import { ProgrammingJobPanel } from "../operator-ui/programming-job-panel";
 import { ProgrammingBatchReceiptLookup } from "../operator-ui/programming-run-view";
 import {
-  ProgrammingProfileSelector, programmingRows, selectedProfileOf, type ProfileSelection,
+  ProgrammingProfileSelector, type ProfileSelection,
 } from "../engineering/programming-profile-editor";
 import type { CompletionPolicy, ProgrammingProfileView } from "../engineering/bundle-programming-api";
 import { OperatorPanel } from "../operator-ui/operator-panel";
@@ -26,6 +26,7 @@ import type {
 import {
   batchStatistics, snapshotStatistics, statisticsKpis, statisticsMeta, type BatchStatistics,
 } from "../programming/batch-statistics";
+import { ProjectFiles, runSetup, SetupSummary, setupRows, type OpenProject } from "../operator-ui/programming-project";
 import { PROGRAMMING_SOURCE_ACCEPT } from "../operator-ui/programming-source-selector";
 import {
   continueMarkKey, sitesToContinue,
@@ -325,10 +326,8 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
   const [gatewayHealth, setGatewayHealth] = useState<GatewayHealthState>("connecting");
   const [runtimes, setRuntimes] = useState<Record<string, PPURuntime>>({});
   const [targetDevice, setTargetDevice] = useJobSetting<DeviceSearchResult | null>(`${jobMode}.targetDevice`, null);
-  // #2012: an IC of the local list, and the customer Route
-  // the operator named for the Target IC (null: official resources).
+  // #2012: an IC of the local list. Its customer Route comes with the Config.
   const [customerIc, setCustomerIc] = useJobSetting<string | null>(`${jobMode}.customerIc`, null);
-  const [customerRouteId, setCustomerRouteId] = useJobSetting<string | null>(`${jobMode}.customerRoute`, null);
   const [operatorWarning, setOperatorWarning] = useState<string | null>(null);
   const [batchCommandState, setBatchCommandState] = useState<BatchCommandState>("idle");
   const [batchObservationState, setBatchObservationState] = useState<BatchObservationState>("connected");
@@ -354,6 +353,8 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
   const managedRoutesAlias = useRef<string | null>(null);
   const [programmingSource, setProgrammingSource] = useJobSetting<ProgrammingSource>(`${jobMode}.source`, "image");
   const [managedFile, setManagedFile] = useJobSetting<File | null>(`${jobMode}.file`, null);
+  // PMode only opens a Project (#2052): what runs was decided when it was saved.
+  const [openedProject, setOpenedProject] = useJobSetting<OpenProject | null>(`${jobMode}.project`, null);
   const [managedOperations, setManagedOperations] = useJobSetting<SequenceOperation[]>(`${jobMode}.operations`, ["erase", "program", "verify"]);
   // Programming Profile v2: PMode selects and views a saved Profile (EMode edits
   // it); the Manager freezes the selected revision at Batch start.
@@ -862,7 +863,10 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
     waitingSites.filter(site => managedTopology?.ppus.some(ppu => ppu.alias === site.ppu_id))
       .map(site => ({ ...site, alias: site.ppu_id, siteId: site.site_id, continueSeq: site.continue_seq })),
     batchSnapshot?.sites.length ?? 0, replacedMarks);
-  const retryValue = parseNonNegativeInt(siteRetryLimit);
+  const project = programmingSource === "project" ? openedProject : null;
+  const setup = runSetup({ source: programmingSource, project, file: managedFile, views: profileViews,
+    selection: profileSelection, state: managedRoutes });
+  const retryValue = setup.job?.retry_limit ?? parseNonNegativeInt(siteRetryLimit);
   const thresholdValue = failedSiteThreshold === "" ? null : parsePositiveInt(failedSiteThreshold);
   const policyValid = repeatValue !== null && repeatValue <= 10_000
     && retryValue !== null && retryValue <= 5
@@ -896,22 +900,17 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
       : "Gateway CONNECTING";
 
   // Managed readiness: ONLINE and Programming capability are separate facts.
-  const icpn = targetDevice?.icpn ?? targetDevice?.identifier ?? customerIc ?? (mockOnly ? "STM32F103C8T6" : null);
-  // A damaged Route names no IC, so it is shown (disabled) for every IC.
-  const customerRoutes = (managedRoutes?.customerRoutes ?? [])
-    .filter(route => route.status === "INVALID" || route.icpn === icpn);
-  const chosenRouteId = customerRouteId;
-  const customerRoute = customerRoutes.flatMap(route =>
-    route.status === "VALID" && route.route_id === chosenRouteId ? [route] : [])[0] ?? null;
-  // A named Route that is gone resolves to nothing, never to the official one.
-  const usableRoutes = chosenRouteId ? customerRoute ? [customerRoute] : [] : managedRoutes?.routes ?? null;
-  const selectedProfile = selectedProfileOf(profileViews, profileSelection);
+  const icpn = project?.view.icpn ?? targetDevice?.icpn ?? targetDevice?.identifier ?? customerIc ?? (mockOnly ? "STM32F103C8T6" : null);
+  const customerRoute = setup.route;
+  const usableRoutes = setup.routes;
+  const selectedProfile = setup.profile;
+  const runFinalization = setup.job?.target_finalization ?? finalization;
   const mockGeneratedImage = mockOnly && programmingSource === "image" && !managedFile;
   const mockImageBytes = mockSettings?.default_image_size_bytes ?? 64 * 1024;
   // Both modes use one ordered E / P / V Operations List (never flash_cycle).
   // Site presence/compatibility is separately certified by the PPU.
   const managedOperationOptions = routeSequenceOperations(usableRoutes, icpn, batchTargets[0]?.siteIds[0] ?? null);
-  const managedChosen = normalizeOperations(managedOperations.filter(item => managedOperationOptions.includes(item)));
+  const managedChosen = normalizeOperations(setup.job?.operations ?? managedOperations.filter(item => managedOperationOptions.includes(item)));
   const managedNeedsFile = managedChosen != null && operationsTakeImage(managedChosen);
   const managedRoute = managedChosen && batchTargets.length
     ? routeDeclaring(usableRoutes, icpn, batchTargets[0].siteIds[0], managedChosen)
@@ -931,15 +930,13 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
         `Manager Batch ${managedBatchRecoveryId} has not been read. Reload to observe its journal; no resubmission.`);
     }
     if (!catalog) return blocked("programming-unavailable", "MANAGER OFFLINE", providerError ?? "The Manager Registry is unavailable.");
+    if (programmingSource === "project" && !project && setup.block) return blocked("image-required", setup.block.label, setup.block.reason);
     if (!icpn) return blocked("no-target", "NO TARGET", "Select a Target IC.");
     if (!batchCounts.sites) return blocked("no-site", "NO SITE", "Select at least one Site.");
     if (!managedRoutes?.routes) {
       return blocked("programming-unavailable", "ROUTES UNAVAILABLE", managedRoutes?.error ?? "Programming Routes are unavailable.");
     }
-    if (chosenRouteId && !customerRoute) {
-      return blocked("programming-unavailable", "CUSTOMER ROUTE UNAVAILABLE",
-        `${chosenRouteId} is not available for ${icpn}. Select the Programming Resources again.`);
-    }
+    if (setup.block) return blocked("programming-unavailable", setup.block.label, setup.block.reason);
     const blocker = managedBatchBlocker(managedTopology, usableRoutes, icpn,
       batchTargets.map(active => ({ alias: active.target.ppu_id, siteIds: active.siteIds })));
     if (blocker) return blocked("programming-unavailable", blocker.label, blocker.reason);
@@ -950,7 +947,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
     if (mockGeneratedImage && managedNeedsFile && (mockImageBytes < 65536 || mockImageBytes > Math.min(1024 * 1024, managedRoute.flash_size) || mockImageBytes % 65536 !== 0)) {
       return blocked("image-invalid", "MOCK IMAGE SIZE INVALID", "Set the generated image size within the Mock Programming Route (64 KiB to 1 MiB).");
     }
-    const sourceBlock = managedNeedsFile && !mockGeneratedImage ? sourceFileReadiness(programmingSource, managedFile) : null;
+    const sourceBlock = managedNeedsFile && !mockGeneratedImage && !project ? sourceFileReadiness(programmingSource, managedFile) : null;
     if (sourceBlock) return blocked(sourceBlock.label === "FILE INVALID" ? "image-invalid" : "image-required",
       sourceBlock.label, localizedSourceFileReason(sourceBlock, t));
     // Ready for the restricted sequential mode only; never a generic production READY.
@@ -1097,6 +1094,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
     if (batchRunning || recoveryPending || next === programmingSource) return;
     setProgrammingSource(next);
     setManagedFile(null);
+    setOpenedProject(null);
     setBatchSnapshot(null);
     clearManagedBatch();
     setOperatorWarning(null);
@@ -1110,7 +1108,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
   async function executeManagedBatch(truncationApproval?: string) {
     if (!catalog || batchRunning || recoveryPending || managedStartLock.current) return;
     if (!managedReadiness.ready || !icpn || !managedChosen || !managedRoute || !batchTargets.length
-        || (managedNeedsFile && !managedFile && !mockGeneratedImage)) {
+        || (managedNeedsFile && !managedFile && !mockGeneratedImage && !project)) {
       setOperatorWarning(`${managedReadiness.label} · ${managedReadiness.reason}`);
       appendLog(`[BAT] BLOCKED · ${managedReadiness.label} · ${managedReadiness.reason}`, "WARN");
       return;
@@ -1120,7 +1118,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
     }));
     const primary = targets[0];
     const profile = selectedProfile;
-    const profileFields = { profile: profile?.reference ?? null, targetFinalization: finalization, route: customerRoute,
+    const profileFields = { profile: profile?.reference ?? null, targetFinalization: runFinalization, route: customerRoute,
       ...(truncationApproval ? { truncationApproval } : {}) };
     // Generate ordinary binary input, never an alternate execution path.
     const imageFile = managedFile ?? (mockGeneratedImage && managedNeedsFile
@@ -1128,13 +1126,19 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
           "mock-default.bin", { type: "application/octet-stream" })
       : null);
     // The Route constrains the operation and erase range, not a physical Site.
-    const request = managedNeedsFile && imageFile
+    const stopPolicy = thresholdValue == null ? { kind: "never" as const }
+      : { kind: "failed_sites" as const, threshold: thresholdValue };
+    const request = project
+      ? { alias: primary.ppu_alias, siteIds: primary.site_ids, targets, icpn, operations: managedChosen,
+        source: programmingSource, file: null, project, route: customerRoute, stopPolicy,
+        retryLimit: retryValue ?? 0, repeat: repeatValue ?? 1, replaceIc,
+        ...(truncationApproval ? { truncationApproval } : {}) }
+      : managedNeedsFile && imageFile
       ? {
         alias: primary.ppu_alias, siteIds: primary.site_ids, targets,
         icpn, operations: managedChosen, source: programmingSource, file: imageFile,
         retryLimit: retryValue ?? 0, repeat: repeatValue ?? 1, replaceIc, ...profileFields,
-        stopPolicy: thresholdValue == null ? { kind: "never" as const }
-          : { kind: "failed_sites" as const, threshold: thresholdValue },
+        stopPolicy,
       }
       : {
         alias: primary.ppu_alias, siteIds: primary.site_ids, targets,
@@ -1142,8 +1146,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
         range: profile ? { address: profile.region.address, length: profile.region.size }
           : { address: managedRoute.flash_base, length: managedRoute.flash_size },
         retryLimit: retryValue ?? 0, repeat: repeatValue ?? 1, replaceIc, ...profileFields,
-        stopPolicy: thresholdValue == null ? { kind: "never" as const }
-          : { kind: "failed_sites" as const, threshold: thresholdValue },
+        stopPolicy,
       };
     managedStartLock.current = true;
     setBatchCommandState("submitting");
@@ -1485,50 +1488,47 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
               expandLabel={text.showSelection}
               collapseLabel={text.hideSelection}
               targetDevice={targetDevice}
-              onTargetChange={device => { setTargetDevice(device); setCustomerRouteId(null); }}
-              customerIc={{ value: customerIc, onChange: value => { setCustomerIc(value); setCustomerRouteId(null); } }}
+              fixedIcpn={project?.view.icpn}
+              onTargetChange={device => {
+                setTargetDevice(device);
+                // A Config belongs to one exact IC.
+                if ((device?.icpn ?? device?.identifier ?? null) !== icpn) setProfileSelection(null);
+              }}
+              customerIc={{ value: customerIc, onChange: value => { setCustomerIc(value); if (value !== icpn) setProfileSelection(null); } }}
               targetDisabled={batchRunning}
               targetLabel={text.targetIc}
               targetPlaceholder={mockOnly ? "Mock Default · STM32F103C8T6 (optional override)" : undefined}
               targetLevels={[1, 2, 3]}
               profile={(<>
-                {(customerRoutes.length > 0 || chosenRouteId) && (
-                  <div className="programmingProfileSelector">
-                    <div className="programmingProfileRow">
-                      <label>
-                        <span>{t("programming.resources")}</span>
-                        <select aria-label="Programming Resources" value={chosenRouteId ?? ""} disabled={batchRunning}
-                          onChange={event => { setCustomerRouteId(event.target.value || null); setProfileSelection(null); }}>
-                          <option value="">{managedRoutes?.routes?.some(route => route.icpn === icpn)
-                            ? t("programming.officialResources") : t("programming.selectResources")}</option>
-                          {customerRoutes.map(route => (
-                            <option key={route.route_id} value={route.route_id} disabled={route.status === "INVALID"}>
-                              {route.route_id}{route.status === "INVALID" ? ` · INVALID (${route.reason})` : ""}
-                            </option>
-                          ))}
-                          {chosenRouteId && !customerRoute && <option value={chosenRouteId} disabled>{chosenRouteId}</option>}
-                        </select>
-                      </label>
-                      {customerRoute && <small className="programmingProfileDirty" data-customer-route>{customerRoute.qualification}</small>}
-                    </div>
-                  </div>
-                )}
-                <ProgrammingProfileSelector
-                  mode="production"
-                  alias={batchTargets[0]?.target.ppu_id ?? null}
-                  icpn={icpn}
-                  routeId={chosenRouteId}
-                  disabled={batchRunning}
-                  selection={profileSelection}
-                  onSelect={setProfileSelection}
-                  finalization={finalization}
-                  onFinalization={setFinalization}
-                  onProfiles={setProfileViews}
-                />
+                <div hidden={programmingSource === "quick" || programmingSource === "project"}>
+                  <ProgrammingProfileSelector
+                    mode="production"
+                    alias={batchTargets[0]?.target.ppu_id ?? null}
+                    icpn={icpn}
+                    customerRoutes={managedRoutes?.customerRoutes ?? []}
+                    disabled={batchRunning}
+                    selection={profileSelection}
+                    onSelect={setProfileSelection}
+                    finalization={setup.job ? null : finalization}
+                    onFinalization={setFinalization}
+                    onProfiles={setProfileViews}
+                  />
+                </div>
+                <SetupSummary setup={setup} project={project} />
               </>)}
               imageLabel={t("programming.source")}
               source={{ value: programmingSource, disabled: batchRunning || recoveryPending, onChange: changeProgrammingSource }}
-              image={{
+              project={programmingSource !== "project" ? null : (
+                <ProjectFiles
+                  alias={batchTargets[0]?.target.ppu_id ?? null}
+                  disabled={batchRunning || recoveryPending}
+                  project={project}
+                  onProject={next => { setOpenedProject(next); setBatchSnapshot(null); clearManagedBatch(); }}
+                  file={null}
+                  icpn={icpn}
+                />
+              )}
+              image={programmingSource === "project" ? null : {
                 name: managedFile?.name
                   ?? (mockGeneratedImage ? `Generated · mock-default.bin · ${mockImageBytes / 1024} KiB` : programmingSource === "bundle" ? t("programming.chooseBundle") : t("programming.chooseImage")),
                 title: managedFile?.name,
@@ -1554,8 +1554,8 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
                 key: operation,
                 code: PROGRAMMING_OPERATION_LABELS[operation].code,
                 label: t(`programming.${operation}`),
-                checked: managedOperations.includes(operation),
-                disabled: batchRunning,
+                checked: (setup.job?.operations ?? managedOperations).includes(operation),
+                disabled: batchRunning || setup.job != null,
                 onChange: () => setManagedOperations(current => current.includes(operation)
                   ? current.filter(value => value !== operation)
                   : [...current, operation]),
@@ -1575,9 +1575,9 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
                   onChange: setReplaceIc,
                 },
                 retryLabel: text.retry,
-                retryValue: siteRetryLimit,
+                retryValue: setup.job ? String(setup.job.retry_limit) : siteRetryLimit,
                 retryMax: 5,
-                retryDisabled: batchRunning,
+                retryDisabled: batchRunning || setup.job != null,
                 note: t("programming.policyNote"),
                 waitingNote: batchSnapshot?.awaiting_continue?.length ? `WAITING: ${batchSnapshot.awaiting_continue.map(site => `${site.ppu_id} Site ${site.site_id} — ${site.detail}`).join(" | ")} — replace the IC, tick that Site as replaced${(batchSnapshot?.sites.length ?? 0) > 1 ? "" : " (one-Site Session: not needed)"} and press START. Unmarked Sites keep waiting.` : null,
                 retryAriaLabel: "Site Retry Limit",
@@ -1598,20 +1598,17 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
                 : text.start}
               startDisabled={waitingSites.length ? !continuingSites.length : !batchReadiness.ready || !policyValid}
               startConfirmation={waitingSites.length ? null : {
-                identity: JSON.stringify({ targets: batchTargets.map(item => [item.target.ppu_id, item.siteIds]), icpn, operations: managedChosen, source: programmingSource, generated: mockGeneratedImage ? mockImageBytes : null, repeat: repeatValue, retry: retryValue, stop: thresholdValue, replaceIc, profile: selectedProfile?.reference, route: customerRoute && [customerRoute.route_id, customerRoute.route_sha256], finalization, eraseRange: managedRoute ? [managedRoute.flash_base, managedRoute.flash_size] : null }),
+                identity: JSON.stringify({ targets: batchTargets.map(item => [item.target.ppu_id, item.siteIds]), icpn, operations: managedChosen, source: programmingSource, generated: mockGeneratedImage ? mockImageBytes : null, repeat: repeatValue, retry: retryValue, stop: thresholdValue, replaceIc, project: project?.view.project_id, profile: selectedProfile?.reference, route: customerRoute && [customerRoute.route_id, customerRoute.route_sha256], finalization: runFinalization, eraseRange: managedRoute ? [managedRoute.flash_base, managedRoute.flash_size] : null }),
                 file: managedNeedsFile ? managedFile : null,
                 rows: [
                   [t("programming.targets"), `${batchCounts.ppus} PPU / ${batchCounts.sites} Sites · ${batchTargets.map(item => `${item.target.ppu_id}: ${item.siteIds.join(", ")}`).join("; ")}`],
                   [text.targetIc, icpn ?? "—"],
-                  [t("programming.file"), !managedNeedsFile ? t("programming.noFile") : managedFile?.name ?? `${t("programming.generatedFile")} (${mockImageBytes / 1024} KiB)`],
+                  [t("programming.file"), project ? project.view.programming_image.filename : !managedNeedsFile ? t("programming.noFile") : managedFile?.name ?? `${t("programming.generatedFile")} (${mockImageBytes / 1024} KiB)`],
                   [text.operations, managedChosen?.join(" → ").toUpperCase() ?? "—"],
                   [text.repeat, String(repeatValue ?? 1)], [text.retry, String(retryValue ?? 0)], [text.stopPolicy, thresholdValue == null ? text.never : String(thresholdValue)],
                   [t("programming.replaceIc"), replaceIc ? "YES" : "NO"],
-                  ...(customerRoute ? [[t("programming.resources"),
-                    `${customerRoute.route_id} · ${customerRoute.qualification} · SHA256 ${customerRoute.route_sha256.slice(0, 12)}`] as [string, string]] : []),
-                  [t("programming.profile"), selectedProfile?.view.display_name ?? "Default"],
-                  ...programmingRows(selectedProfile?.view ?? null, managedChosen, locale),
-                  [t("programming.finalization"), finalization],
+                  ...setupRows(setup, project, managedChosen, locale),
+                  [t("programming.finalization"), runFinalization],
                 ],
               }}
               onStart={executeBatch}
@@ -1649,7 +1646,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
               number={3}
               title={text.liveStatus}
               className={`factoryLiveStatus density-${densityFor(productionSetCounts.sites)}`}
-              meta={`${text.liveHint} · Selected ${displayedBatchCounts.sites}/${productionSetCounts.sites}${batchSnapshot?.customer_route ? ` · ${batchSnapshot.customer_route}` : ""}`}
+              meta={`${text.liveHint} · Selected ${displayedBatchCounts.sites}/${productionSetCounts.sites}${batchSnapshot?.project ? ` · ${batchSnapshot.project}` : ""}${batchSnapshot?.customer_route ? ` · ${batchSnapshot.customer_route}` : ""}`}
             >
               <div className="factoryLegend" aria-label="Site status legend">
                 <span><i data-state="ready" /> READY</span>

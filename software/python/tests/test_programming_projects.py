@@ -390,7 +390,7 @@ def test_a_new_firmware_keeps_the_frozen_config(bench):
     bench.workflow.profiles.delete(config["profile_id"], 1)
     new = base64.b64encode(image()[:-4] + b"abcd").decode()
     second = save(bench, {"project_base64": first["file"]}, image_base64=new)
-    assert second["firmware"]["sha256"] != first["firmware"]["sha256"]
+    assert second["programming_image"]["sha256"] != first["programming_image"]["sha256"]
     for key in ("config", "job", "route", "profile", "fpga_image", "programmer"):
         assert second[key] == first[key], key
     refused(lambda: save(bench, {"project_base64": first["file"]}, icpn="STM32F103CBT6"),
@@ -402,7 +402,7 @@ def test_the_bundle_of_a_project_holds_exactly_its_config(bench):
     resource, asset = bundle_v3.identity_from_archive(
         programming_projects.read_project(base64.b64decode(project["file"]))[1])
     assert resource["constraints"]["transport_clock_hz"] == 2_000_000
-    assert asset["sha256"] == project["firmware"]["sha256"] == bundle_v3.sha256_hex(image())
+    assert asset["sha256"] == project["programming_image"]["sha256"] == bundle_v3.sha256_hex(image())
     assert resource["fpga_package"] == project["fpga_image"]["package_id"]
     assert bundle_v3.resource_set_sha256(resource) == project["bundle"]["resource_set_sha256"]
 
@@ -574,6 +574,9 @@ def test_a_project_with_a_customer_route_names_its_exact_content(bench, monkeypa
         "programming_pacing_us": 80, "busy_check_enable": False})
     project = save(bench, named(config))
     assert project["programmer"]["component"] == "native-programmer"
+    # What a page shows is what runs, taken from the frozen Profile.
+    shown = project["effective_programming"]
+    assert shown["pacing_us"] == 80 and shown["busy_check"] is False
     batch = start(bench, monkeypatch, project_base64=project["file"])
     assert batch["outcome"] == "PASS", batch
     assert batch["customer_route"]["route_sha256"] == project["route"]["route_sha256"]
@@ -622,6 +625,9 @@ def test_quick_programming_uses_the_official_config_and_saves_no_project(bench, 
     assert record["qualification"] == "OFFICIAL" and batch["operations"] == FULL
     assert record["config"]["evidence"]["configuration_id"].startswith("st-stm32f103c8t6")
     assert batch["policy"]["retry_limit"] == 0 and "project" not in batch
+    [entry] = [r for r in bench.batches._read_history(lambda r, _at: True)
+               if r.get("quick_programming")]
+    assert entry["quick_programming"] == {"qualification": "OFFICIAL"}
     [submitted] = bench.gateway.posts
     assert submitted is not None
 

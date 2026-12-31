@@ -108,10 +108,12 @@ export function ProgrammingJobPanel({
   targetLabel,
   targetLevels,
   customerIc,
+  fixedIcpn = null,
   profile,
   imageLabel,
   image,
   source,
+  project,
   operationsLabel,
   operations,
   policyLabel,
@@ -142,14 +144,19 @@ export function ProgrammingJobPanel({
   /** Catalog Levels offered by the IC Picker (display filter, never a gate). */
   targetLevels?: Array<1 | 2 | 3>;
   customerIc?: ICPickerFieldProps["customerIc"];
+  /** An open Project names the IC; it is shown and cannot be changed. */
+  fixedIcpn?: string | null;
   /**
    * Programming Profile v2: the Profile Selector (and, in EMode, its Editor),
    * between the selected IC and the rest of the Job. Part of field 2-1.
    */
   profile?: ReactNode;
   imageLabel: string;
-  image: ProgrammingJobImage;
+  /** Null: the source brings no file of its own here (PMode opens a Project). */
+  image: ProgrammingJobImage | null;
   source?: ProgrammingJobSource;
+  /** The Project file commands, while Project is the source. */
+  project?: ReactNode;
   operationsLabel: string;
   operations: ProgrammingJobOperation[];
   policyLabel: string;
@@ -226,11 +233,12 @@ export function ProgrammingJobPanel({
           <div className="programmingJobField" data-programming-job-field="target">
             <strong>{fieldNumber(1)} {targetLabel}</strong>
             <ICPickerField
-              value={targetDevice}
+              key={fixedIcpn ?? ""}
+              value={fixedIcpn ? null : targetDevice}
               onChange={onTargetChange}
-              disabled={targetDisabled}
+              disabled={targetDisabled || Boolean(fixedIcpn)}
               placeholder={targetPlaceholder}
-              customerIc={customerIc}
+              customerIc={fixedIcpn ? { value: fixedIcpn, onChange: () => {} } : customerIc}
               levels={targetLevels}
             />
             {profile && <div className="programmingJobProfileSlot" data-programming-job-profile>{profile}</div>}
@@ -251,6 +259,8 @@ export function ProgrammingJobPanel({
                   }}
                 />
               )}
+              {project}
+              {image && <>
               <div className="programmingJobImageControl">
                 <span data-image-source={image.source} title={image.title ?? image.name}>{image.name}</span>
                 <button type="button" disabled={image.browseDisabled} onClick={() => imageInputRef.current?.click()}>{image.browseLabel}</button>
@@ -269,6 +279,7 @@ export function ProgrammingJobPanel({
                 <small className="programmingJobImageHint">{image.hint}</small>
                 <small className="programmingJobImageHint">{t("programming.fileSizeLimits")}</small>
               </div>
+              </>}
             </div>
           </div>
 

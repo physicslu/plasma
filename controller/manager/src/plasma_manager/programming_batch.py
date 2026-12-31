@@ -967,6 +967,9 @@ class ProgrammingBatchCoordinator:
         if batch.get("project"):
             record["project"] = {key: batch["project"][key] for key in (
                 "project_id", "filename", "qualification")}
+        if batch.get("quick_programming"):
+            record["quick_programming"] = {
+                "qualification": batch["quick_programming"]["qualification"]}
         if unit is None:
             return production_log.event(
                 name, f"BATCH {batch['batch_id']} " + _history_detail(

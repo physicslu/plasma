@@ -62,7 +62,10 @@ export function operationsTakeImage(operations: readonly string[]): boolean {
 
 // One Programming Source per Image Operation: a Programming Image the Manager
 // wraps in the canonical Bundle, or the user's own canonical Bundle v3.
-export type ProgrammingSource = "image" | "bundle";
+export type BundleSource = "image" | "bundle";
+// What the operator starts from. A Project file and Quick Programming (Official
+// Config + Programming Image) decide every programming setting themselves (#2052).
+export type ProgrammingSource = BundleSource | "project" | "quick";
 
 export type ProgrammingPlan = {
   plan_id: string;
@@ -71,7 +74,7 @@ export type ProgrammingPlan = {
   operation: ProgrammingOperation;
   /** The ordered list of a programming Job; null for read. */
   operations: SequenceOperation[] | null;
-  source: ProgrammingSource | "range";
+  source: BundleSource | "range";
   route: ProgrammingRoute;
   bundle: {
     archive_sha256: string;
@@ -452,7 +455,7 @@ export type ProgrammingBatch = {
   operations: SequenceOperation[] | null;
   /** "read" for a Read Memory Batch; absent or null otherwise. */
   operation?: "read" | null;
-  source: ProgrammingSource | "range";
+  source: BundleSource | "range";
   /**
    * The Batch PPUs' enrollment-proven class (built-in Mock PPU, M2). A Batch
    * is never mixed; "mock" counts are never production quantities; absent on
@@ -466,6 +469,10 @@ export type ProgrammingBatch = {
     snapshot: ProfileDocument }) | null;
   /** The customer Route frozen at Batch start; absent: an official Route. */
   customer_route?: { route_id: string; route_sha256: string; qualification: string };
+  /** The Project this Batch runs; its resources are frozen in the Manager. */
+  project?: { project_id: string; filename: string | null; qualification: string };
+  /** Present for Quick Programming (Official Config + Programming Image). */
+  quick_programming?: { qualification: string };
   /** The plan the operator approved for a truncated HEX file; absent: none. */
   truncation_approval?: string;
   /** Present when the HEX file holds bytes outside the Flash window. */
@@ -518,6 +525,9 @@ export type BatchInput = (
   | { icpn: string; operations: readonly SequenceOperation[]; image: Uint8Array; filename: string }
   | { icpn: string; operations: readonly SequenceOperation[]; bundle: Uint8Array }
   | { icpn: string; operations: readonly ["erase"]; address: number; length: number }
+  // The file or the Official Config decides IC settings, operations and Job Retry.
+  | { icpn: string; operations: readonly SequenceOperation[]; project: string; filename: string }
+  | { icpn: string; operations: readonly SequenceOperation[]; quick: Uint8Array; filename: string }
   // Read Memory (U2): the independent read Job is a one-Site Batch attempt.
   | { icpn: string; operation: "read"; address: number; length: number }
 ) & {
@@ -549,25 +559,33 @@ export type BatchInput = (
 export async function startProgrammingBatch(
   input: BatchInput, startId: string,
 ): Promise<ProgrammingBatch> {
-  const common = {
-    icpn: input.icpn,
+  const run = {
     targets: input.targets
       ? input.targets.map(target => ({ ppu_alias: target.ppu_alias, site_ids: [...target.site_ids] }))
       : [{ ppu_alias: input.alias, site_ids: [...input.siteIds] }],
-    ...("operation" in input ? { operation: input.operation } : { operations: [...input.operations] }),
-    retry_limit: input.retryLimit, stop_policy: input.stopPolicy,
+    stop_policy: input.stopPolicy,
     repeat: input.repeat ?? 1, replace_ic_before_next_cycle: input.replaceIc ?? true,
     // Manager-issued: admits at most one Batch and can be reconciled later.
     start_id: startId,
+    ...(input.truncationApproval ? { truncation_approval: input.truncationApproval } : {}),
+  };
+  const common = {
+    ...run,
+    icpn: input.icpn,
+    ...("operation" in input ? { operation: input.operation } : { operations: [...input.operations] }),
+    retry_limit: input.retryLimit,
     // The Manager freezes this exact revision once for the whole Batch.
     ...(input.profile ? { profile: { ...input.profile } } : {}),
     // The Manager refuses the Batch when the file is not the confirmed one any more.
     ...(input.route ? { route_id: input.route.route_id, route_sha256: input.route.route_sha256 } : {}),
     ...(input.targetFinalization && input.targetFinalization !== "NO_RESET"
       ? { target_finalization: input.targetFinalization } : {}),
-    ...(input.truncationApproval ? { truncation_approval: input.truncationApproval } : {}),
   };
-  const body = "image" in input
+  const body = "project" in input
+    ? { ...run, project_base64: input.project, project_filename: input.filename }
+    : "quick" in input
+    ? { ...run, quick: true, icpn: input.icpn, image_base64: bytesToBase64(input.quick), image_filename: input.filename }
+    : "image" in input
     ? { ...common, image_base64: bytesToBase64(input.image), image_filename: input.filename }
     : "bundle" in input
     ? { ...common, bundle_base64: bytesToBase64(input.bundle) }
@@ -787,6 +805,16 @@ export type ProfileElectrical = {
   measurement: string;
 };
 
+/** The Job settings of a Config: with the Profile, everything but the Programming Image. */
+export type ConfigJob = {
+  /** The FPGA Image a Job must find on the PPU; null: a Mock PPU has none. */
+  fpga_package_sha256: string | null;
+  operations: SequenceOperation[];
+  target_finalization: CompletionPolicy;
+  /** New Jobs after a definite FAIL; not the WAIT retry inside a Job. */
+  retry_limit: number;
+};
+
 export type ProgrammingProfileView = {
   kind: "builtin" | "user";
   profile_id: string | null;
@@ -802,6 +830,10 @@ export type ProgrammingProfileView = {
   constraints: ProfileConstraints | null;
   /** What a Job really runs with, and its risks (codes); null: not set. */
   effective_programming?: EffectiveProgramming | null;
+  /** null: saved without Job settings, so no Project can use it yet. */
+  job?: ConfigJob | null;
+  /** The built-in view that is the Official Config of this IC (read-only). */
+  official?: { evidence: { level: string; basis: string; configuration_id: string | null } } | null;
   electrical: ProfileElectrical;
   created_at?: string;
   updated_at?: string;
@@ -823,7 +855,7 @@ export async function listProgrammingProfiles(alias: string | null, icpn: string
 }
 
 export async function createProgrammingProfile(
-  alias: string, input: { display_name: string; base_route_id: string; profile: ProfileDocument },
+  alias: string, input: { display_name: string; base_route_id: string; profile: ProfileDocument; job: ConfigJob },
 ): Promise<ProgrammingProfileView> {
   const payload = await request<{ ok: true; profile: ProgrammingProfileView }>(profileUrl(alias), {
     method: "POST", body: JSON.stringify(input),
@@ -833,7 +865,7 @@ export async function createProgrammingProfile(
 
 export async function saveProgrammingProfile(
   alias: string, id: string,
-  input: { revision: number; display_name: string; base_route_id: string; profile: ProfileDocument },
+  input: { revision: number; display_name: string; base_route_id: string; profile: ProfileDocument; job: ConfigJob },
 ): Promise<ProgrammingProfileView> {
   const payload = await request<{ ok: true; profile: ProgrammingProfileView }>(profileUrl(alias, id), {
     method: "PUT", body: JSON.stringify(input),
@@ -845,6 +877,52 @@ export async function deleteProgrammingProfile(alias: string, id: string, revisi
   await request<{ ok: true }>(profileUrl(alias, id, { revision: String(revision) }), { method: "DELETE" });
 }
 
+
+/** An FPGA Image a Config may name; the PPU still admits every Image itself. */
+export type FpgaImageView = {
+  fpga_package_sha256: string; image_id: string; version: string; abi_major: number;
+  target: { platform: string; board: string; fpga_part: string };
+  origin: "official" | "customer" | "project"; status?: "VALID" | "INVALID"; reason?: string;
+};
+
+export async function listFpgaImages(): Promise<FpgaImageView[]> {
+  return (await request<{ ok: true; fpga_images: FpgaImageView[] }>(`${PROGRAMMING}/fpga-images`)).fpga_images;
+}
+
+/** What a Project file is, as the Manager proved it. Nothing here comes from the file unproven. */
+export type ProgrammingProjectView = {
+  project_id: string;
+  icpn: string;
+  config: { kind: "official"; route_id: string } | { kind: "customer"; profile_id: string; revision: number; display_name: string };
+  qualification: string;
+  route: { route_id: string; route_sha256: string };
+  job: ConfigJob;
+  effective_programming?: EffectiveProgramming | null;
+  fpga_image: FpgaImageView | null;
+  programming_image: { filename: string; sha256: string; size: number };
+};
+/** The user keeps the file; the Controller keeps none. */
+export type ProjectFile = { view: ProgrammingProjectView; base64: string; filename: string };
+/** Which settings a new file gets: a saved Config, the official one, or those of a Project. */
+export type ProjectConfig = { official: "physical" | "mock" } | { profile_id: string; revision: number }
+  | { project_base64: string };
+
+async function projectRequest(alias: string, path: string, body: object) {
+  return request<{ ok: true; project: ProgrammingProjectView; project_base64?: string }>(
+    `${PROGRAMMING}/${path}?ppu_alias=${encodeURIComponent(alias)}`, { method: "POST", body: JSON.stringify(body) });
+}
+
+/** A Config and one Programming Image as one file. */
+export async function makeProject(alias: string, icpn: string, config: ProjectConfig, image: File): Promise<Omit<ProjectFile, "filename">> {
+  const answer = await projectRequest(alias, "projects", { icpn, config,
+    image_base64: bytesToBase64(new Uint8Array(await image.arrayBuffer())), image_filename: image.name });
+  return { view: answer.project, base64: answer.project_base64! };
+}
+
+export async function openProject(alias: string, file: File): Promise<ProjectFile> {
+  const base64 = bytesToBase64(new Uint8Array(await file.arrayBuffer()));
+  return { view: (await projectRequest(alias, "projects/open", { project_base64: base64 })).project, base64, filename: file.name };
+}
 
 export async function getControllerProgrammingHistory(date: string, offset = 0, limit = 200): Promise<{
   records: CycleHistoryPage["records"]; next_offset: number; total: number;

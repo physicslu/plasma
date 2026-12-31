@@ -28,7 +28,7 @@ test.beforeEach(async ({ page }) => {
 test("EMode: New -> edit -> Save -> the Batch names only the saved revision", async ({ page }) => {
   const counters = await mockManager(page);
   const { workspace, job } = await openEMode(page);
-  const select = job.getByLabel("Engineering Programming Profile");
+  const select = job.getByLabel("Engineering Config");
   await expect(select).toHaveValue("builtin:z2-site2-stm32f103c8t6-operations");
   await expect(job.locator("[data-programming-profile-summary]")).toContainText(/Built-in|內建/);
   await expect(job.getByLabel("Job Completion Policy")).toHaveValue("NO_RESET");
@@ -36,8 +36,8 @@ test("EMode: New -> edit -> Save -> the Batch names only the saved revision", as
   await expect(job.getByLabel("Job Completion Policy").locator('option[value="RESET_RUN"]')).toHaveJSProperty("disabled", true);
 
   await job.getByRole("button", { name: /^(New|新增)$/ }).click();
-  const editor = job.getByRole("region", { name: "Programming Profile Editor" });
-  await expect(editor.getByRole("tab")).toHaveCount(6);
+  const editor = job.getByRole("region", { name: "Config Editor" });
+  await expect(editor.getByRole("tab")).toHaveCount(7);
   await editor.getByLabel("Profile display name").fill("Fast SWD");
   await editor.getByRole("tab", { name: /Provider (Settings|設定)/ }).click();
   await editor.getByLabel("SWD clock kHz").fill("2000");
@@ -76,10 +76,10 @@ test("EMode: a revision conflict is shown and nothing is overwritten", async ({ 
   await mockManager(page, { profileConflict: true });
   const { job } = await openEMode(page);
   await job.getByRole("button", { name: /^(New|新增)$/ }).click();
-  const editor = job.getByRole("region", { name: "Programming Profile Editor" });
+  const editor = job.getByRole("region", { name: "Config Editor" });
   await editor.locator('[data-profile-action="save"]').click();
   await expect(job.locator("[data-programming-profile-notice]")).toContainText(/Revision (conflict|衝突)/);
-  await expect(job.getByLabel("Engineering Programming Profile")).toHaveValue("builtin:z2-site2-stm32f103c8t6-operations");
+  await expect(job.getByLabel("Engineering Config")).toHaveValue("builtin:z2-site2-stm32f103c8t6-operations");
   await expect(editor.locator("[data-profile-dirty-note]")).toBeVisible();
 });
 
@@ -91,22 +91,22 @@ test("PMode selects and views a Profile but offers no Editor", async ({ page }) 
   const job = page.getByRole("region", { name: "Production Programming Job" });
   await job.getByLabel("Target IC").fill("STM32F103");
   await job.getByRole("option", { name: /STM32F103C8T6/ }).click();
-  await expect(job.getByLabel("Production Programming Profile")).toHaveValue("builtin:z2-site2-stm32f103c8t6-operations");
+  await expect(job.getByLabel("Production Config")).toHaveValue("builtin:z2-site2-stm32f103c8t6-operations");
   await expect(job.getByLabel("Job Completion Policy")).toBeVisible();
   for (const name of [/^(New|新增)$/, /^(Edit|編輯)$/, /^(Duplicate|複製)$/, /^(Delete|刪除)$/]) {
     await expect(job.getByRole("button", { name })).toHaveCount(0);
   }
-  await expect(job.getByRole("region", { name: "Programming Profile Editor" })).toHaveCount(0);
+  await expect(job.getByRole("region", { name: "Config Editor" })).toHaveCount(0);
 });
 
 test("EMode Edit / Duplicate / Delete, then PMode runs the saved revision", async ({ page }) => {
   // Phase 4: one mock Manager store across EMode and PMode (same Browser).
   const counters = await mockManager(page, { ppus: [Z2] });
   const { job } = await openEMode(page);
-  const select = job.getByLabel("Engineering Programming Profile");
+  const select = job.getByLabel("Engineering Config");
   const summary = job.locator("[data-programming-profile-summary]");
   const notice = job.locator("[data-programming-profile-notice]");
-  const editor = job.getByRole("region", { name: "Programming Profile Editor" });
+  const editor = job.getByRole("region", { name: "Config Editor" });
   const save = editor.locator('[data-profile-action="save"]');
   const clock = async (khz: string) => {
     await editor.getByRole("tab", { name: /Provider (Settings|設定)/ }).click();
@@ -155,7 +155,7 @@ test("EMode Edit / Duplicate / Delete, then PMode runs the saved revision", asyn
   const production = page.getByRole("region", { name: "Production Programming Job" });
   await production.getByLabel("Target IC").fill("STM32F103");
   await page.getByRole("option", { name: /STM32F103C8T6/ }).click();
-  const pmode = production.getByLabel("Production Programming Profile");
+  const pmode = production.getByLabel("Production Config");
   await pmode.selectOption(`user:${savedId}`);
   await expect(production.locator("[data-programming-profile-summary]")).toContainText("Fast SWD · r2");
   await production.getByLabel("Production Programming Image file").setInputFiles(firmwareFile);
@@ -169,7 +169,7 @@ test("the user decides about pacing and the BSY check; the risk is shown before 
   const counters = await mockManager(page, { programmingSettings: true });
   const { workspace, job } = await openEMode(page);
   await job.getByRole("button", { name: "New", exact: true }).click();
-  const editor = job.getByRole("region", { name: "Programming Profile Editor" });
+  const editor = job.getByRole("region", { name: "Config Editor" });
   await editor.getByLabel("Profile display name").fill("Paced");
   await editor.getByRole("tab", { name: "Provider Settings" }).click();
   const effective = editor.locator("[data-effective-programming]");
@@ -225,7 +225,13 @@ test("the user decides about pacing and the BSY check; the risk is shown before 
   await expect(dialog).toContainText("Verify is recommended");
   await expect(dialog).not.toContainText("no Verify");
   await page.keyboard.press("Escape");
-  await job.getByRole("checkbox", { name: /verify/i }).uncheck();
+  // The Config decides the operations: one place to change them.
+  await expect(job.getByLabel("Engineering operation verify")).toBeDisabled();
+  await job.getByRole("button", { name: /^(Edit|編輯)$/ }).click();
+  await editor.getByRole("tab", { name: /Job (Settings|設定)/ }).click();
+  await editor.getByLabel("Config runs verify").uncheck();
+  await editor.locator('[data-profile-action="save"]').click();
+  await expect(job.locator("[data-programming-profile-notice]")).toContainText(/revision 2/);
   await start.click();
   await expect(dialog).toContainText("BSY check off and no Verify");
   await page.getByTestId("confirm-programming-start").click();
@@ -237,7 +243,7 @@ test("a Provider without these settings shows who decides them and offers no fie
   await mockManager(page);
   const { job } = await openEMode(page);
   await job.getByRole("button", { name: "New", exact: true }).click();
-  const editor = job.getByRole("region", { name: "Programming Profile Editor" });
+  const editor = job.getByRole("region", { name: "Config Editor" });
   await editor.getByRole("tab", { name: "Provider Settings" }).click();
   await expect(editor.locator("[data-manufacturer-reference]")).toContainText("NOT_DECLARED");
   await expect(editor.getByLabel("Programming pacing us")).toHaveCount(0);

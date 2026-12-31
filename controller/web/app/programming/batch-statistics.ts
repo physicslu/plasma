@@ -253,6 +253,13 @@ export type CycleHistoryRecord = {
   continue_seq?: number;
   after_cycle_index?: number | null;
   wait_reason?: string | null;
+  settled_at?: string | null;
+  finished_at?: string | null;
+  batch_id?: string;
+  /** Absent: neither a Project nor Quick Programming. */
+  project?: { project_id: string; filename: string | null; qualification: string };
+  quick_programming?: { qualification: string };
+  customer_route?: { route_id: string; route_sha256: string; qualification: string };
 };
 
 export type CycleHistoryPage = {
