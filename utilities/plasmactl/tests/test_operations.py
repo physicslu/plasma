@@ -271,6 +271,8 @@ def remote_update(tmp_path, monkeypatch):
             if control.get("upload_preflight_refused"):
                 return 409, {"ok": False, "error": {"code": "PPU_INTERFACE_CONTRACT_INCOMPATIBLE"}}
             calls.append(("POST", "uploads", body))
+            if "storage" in control:
+                return 409, control["storage"]
             if control["refuse"] is not None:
                 return 409, {"ok": False, "error": "operation_state_refused",
                              "code": control["refuse"]}
@@ -507,3 +509,16 @@ def test_remote_reconciled_update_requires_matching_complete_runtime(remote_upda
     assert len(_posts(calls, "deployments")) == 1
 
 
+@pytest.mark.parametrize("force", [False, True])
+def test_remote_update_shows_the_storage_reason(remote_update, force):
+    """#2050: the PPU's own code and byte counts reach the operator."""
+    submit, calls, control, *_ = remote_update
+    control["storage"] = {
+        "ok": False, "error": "bootstrap_request_rejected", "code": "UPLOAD_STORAGE_INSUFFICIENT",
+        "message": "UPLOAD_STORAGE_INSUFFICIENT: free_bytes=5 required_bytes=9 path=/opt/plasma",
+        "free_bytes": 5, "required_bytes": 9}
+    receipt, code = submit(force=force)
+    assert code == 4 and receipt["submission"] == "REFUSED"
+    assert receipt["reason"] == "Manager refused HTTP 409: UPLOAD_STORAGE_INSUFFICIENT"
+    assert receipt["message"] == control["storage"]["message"]
+    assert _posts(calls, "deployments") == []

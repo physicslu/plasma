@@ -52,6 +52,20 @@ class DeploymentAPIError(RuntimeError):
     """Fail-closed transport/contract error, never contains credential material."""
 
 
+def storage_reason(raw: bytes) -> str:
+    """The code and the byte counts of a storage refusal, or "". Nothing else
+    of an unproven answer is repeated."""
+    try:
+        answer = json.loads(raw)
+    except (ValueError, RecursionError):
+        return ""
+    if not isinstance(answer, dict) or answer.get("code") not in (
+            "UPLOAD_STORAGE_INSUFFICIENT", "UPLOAD_STORAGE_UNKNOWN", "UPLOAD_STORAGE_WRITE_FAILED"):
+        return ""
+    return ":" + answer["code"] + "".join(
+        f":{key}={answer[key]}" for key in ("free_bytes", "required_bytes") if type(answer.get(key)) is int)
+
+
 class DeploymentOutcomeUnknown(DeploymentAPIError):
     """Write or activation outcome is unknown; do not automatically retry."""
 
@@ -242,7 +256,8 @@ class BootstrapAPIClient:
                 return response.status, raw, dict(response.headers.items())
         except HTTPError as exc:
             # Never echo response headers/body (could contain secrets).
-            raise DeploymentAPIError(f"API_HTTP_REJECTED:{exc.code}") from None
+            reason = storage_reason(exc.read(_MAX_JSON)) if exc.code == 409 else ""
+            raise DeploymentAPIError(f"API_HTTP_REJECTED:{exc.code}{reason}") from None
         except (URLError, OSError, TimeoutError) as exc:
             raise DeploymentOutcomeUnknown(
                 f"API_TRANSPORT_OUTCOME_UNKNOWN:{type(exc).__name__}"
@@ -269,7 +284,8 @@ class BootstrapAPIClient:
         }
         status, raw, response_headers = self._send(method, path, payload, headers)
         if status < 200 or status >= 300:
-            raise DeploymentAPIError(f"API_HTTP_REJECTED:{status}")
+            raise DeploymentAPIError(
+                f"API_HTTP_REJECTED:{status}{storage_reason(raw) if status == 409 else ''}")
         proof = next((value for key, value in response_headers.items()
                       if key.lower() == self._auth.RESPONSE_HEADER.lower()), None)
         try:

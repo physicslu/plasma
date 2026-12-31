@@ -23,6 +23,8 @@ from __future__ import annotations
 import argparse
 import base64
 import binascii
+import contextlib
+import errno
 import functools
 import hashlib
 import hmac
@@ -112,13 +114,23 @@ class DeploymentNotExecuted(RuntimeError):
     Coordinator journal and the current release are byte/target identical.
     """
 
+    storage: dict[str, Any] | None = None  # when the disk was the reason
+
 
 KIT_PREINSTALL_REFUSED_EXIT = 3
 KIT_PREINSTALL_REFUSED_CODE = "kit_preinstall_refused"
 
 
 class BootstrapServiceError(RuntimeError):
-    pass
+    detail: Mapping[str, Any] = {}
+
+
+class StorageRefused(BootstrapServiceError):
+    """Too little, unreadable or failing storage; ``detail`` goes into the answer."""
+
+    def __init__(self, refusal: Mapping[str, Any]) -> None:
+        super().__init__(_storage_policy().storage_message(refusal))
+        self.detail = dict(refusal)
 
 
 # The Runtime's fixed control socket; the B3 Deployment Engine defaults to it.
@@ -1032,11 +1044,39 @@ def _upload_paths(paths: ServicePaths, upload_id: str) -> UploadPaths:
     )
 
 
+def _storage_policy() -> ModuleType:
+    return _load_script(Path(__file__).with_name("ppu-bootstrap.py"), "plasma_ppu_storage_policy")
+
+
+def require_upload_storage(paths: ServicePaths, size: int, *, kept: bool = False) -> None:
+    """Refuse before the first byte what the disk cannot hold until it is
+    installed. The bytes of a ``kept`` upload are already there."""
+    policy = _storage_policy()
+    space = policy.UPLOAD_SPACE
+    refusal = policy.storage_refusal(
+        "UPLOAD", {paths.uploads_root: 0 if kept else size * space["compressed"],
+                   paths.product_root: size * space["installed"]},
+        temporary=size * space["temporary"])
+    if refusal is not None:
+        raise StorageRefused(refusal)
+
+
+def _write_failed(paths: ServicePaths, upload_id: str | None, exc: OSError) -> StorageRefused:
+    """The disk failed while an upload was written. That upload cannot go on, so
+    its incomplete file makes room again."""
+    if upload_id is not None:
+        with contextlib.suppress(OSError):
+            _upload_paths(paths, upload_id).partial.unlink(missing_ok=True)
+    return StorageRefused({"code": "UPLOAD_STORAGE_WRITE_FAILED", "free_bytes": None, "required_bytes": None,
+                           "errno": errno.errorcode.get(exc.errno or 0, type(exc).__name__)})
+
+
 def create_upload(paths: ServicePaths, *, size: object, sha256: object) -> dict[str, Any]:
     if isinstance(size, bool) or not isinstance(size, int) or not 0 < size <= MAX_UPLOAD_BYTES:
         raise BootstrapServiceError(f"size must be an integer in range 1..{MAX_UPLOAD_BYTES}")
     if not isinstance(sha256, str) or not HEX64_RE.fullmatch(sha256.lower()):
         raise BootstrapServiceError("sha256 must be a 64-character hexadecimal digest")
+    require_upload_storage(paths, size)
     upload_id = uuid.uuid4().hex
     upload = _upload_paths(paths, upload_id)
     paths.uploads_root.mkdir(parents=True, exist_ok=True)
@@ -1239,6 +1279,25 @@ def prune_uploads(paths: ServicePaths, *, now: float | None = None) -> list[str]
     return pruned
 
 
+def _kit_storage_refusal(output: str) -> dict[str, Any] | None:
+    prefix = "PLASMA_PREINSTALL_REFUSAL="
+    for line in reversed(output.splitlines()):
+        if line.startswith(prefix):
+            return _storage_detail(line[len(prefix):])
+    return None
+
+
+def _storage_detail(text: object) -> dict[str, Any] | None:
+    """A ``storage_refusal`` that the Kit tool or the Coordinator wrote down."""
+    try:
+        value = json.loads(text) if isinstance(text, str) else None
+    except ValueError:
+        return None
+    if not isinstance(value, dict) or not str(value.get("code")).startswith("INSTALL_STORAGE_"):
+        return None
+    return {key: value.get(key) for key in ("code", "free_bytes", "required_bytes", "path")}
+
+
 def run_deployment_subprocess(
     paths: ServicePaths,
     upload_id: str,
@@ -1280,7 +1339,9 @@ def run_deployment_subprocess(
     )
     if completed.returncode == KIT_PREINSTALL_REFUSED_EXIT:
         tail = completed.stdout[-8000:] if completed.stdout else ""
-        raise DeploymentNotExecuted(f"deployment kit refused before install: {tail}")
+        refused = DeploymentNotExecuted(f"deployment kit refused before install: {tail}")
+        refused.storage = _kit_storage_refusal(tail)
+        raise refused
     if completed.returncode != 0:
         tail = completed.stdout[-8000:] if completed.stdout else ""
         raise BootstrapServiceError(f"deployment engine failed with exit {completed.returncode}: {tail}")
@@ -1565,6 +1626,7 @@ def _b3_known_failure(
         "coordinator_transaction_id": record["transaction_id"],
         "coordinator_state": record["state"],
         "error_code": code if isinstance(code, str) and code else record["state"],
+        **({"storage": storage} if (storage := _storage_detail(record.get("error_message"))) else {}),
     }
 
 
@@ -2479,7 +2541,9 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
                     record["state"] = "failed"
                     record["error_code"] = known["error_code"]
                     record["error"] = known["coordinator_state"]
-                    record["result"] = {"result": "FAIL", "coordinator_receipt": known}
+                    storage = known.pop("storage", None)
+                    record["result"] = {"result": "FAIL", "coordinator_receipt": known,
+                                        **({"storage": storage} if storage else {})}
                 else:
                     record["state"] = "recovery_required"
                     record["error_code"] = "b3_install_outcome_unreconciled"
@@ -2759,7 +2823,8 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
                 record["error_code"] = (KIT_PREINSTALL_REFUSED_CODE if unchanged
                                         else "coordinator_result_unreconciled")
                 record["error"] = str(exc)
-                record["result"] = None
+                record["result"] = ({"result": "FAIL", "storage": exc.storage}
+                                    if unchanged and exc.storage else None)
             except Exception as exc:
                 # A failed/ambiguous runner may already have activated a
                 # release. Do not make this transaction retryable without
@@ -3532,9 +3597,13 @@ class BootstrapHandler(BaseHTTPRequestHandler):
                         wanted = {"size": body.get("size"), "sha256": body.get("sha256")}
                         kept = (find_committed_upload(self.owner.bootstrap_paths, **wanted)
                                 if "reuse" in body else None)
+                        if kept:
+                            require_upload_storage(self.owner.bootstrap_paths, kept["size"], kept=True)
                         upload = kept or create_upload(self.owner.bootstrap_paths, **wanted)
-                    except BaseException:
+                    except BaseException as exc:
                         self.owner.operation_gate.release(owner["id"])
+                        if isinstance(exc, OSError):
+                            raise _write_failed(self.owner.bootstrap_paths, None, exc) from exc
                         raise
                     self.owner.operation_gate.bind(owner["id"], upload_id=upload["upload_id"])
                     self._json(HTTPStatus.OK if kept else HTTPStatus.CREATED,
@@ -3542,21 +3611,21 @@ class BootstrapHandler(BaseHTTPRequestHandler):
                     return
                 match = re.fullmatch(r"/v1/uploads/([0-9a-f]{32})/(chunks|commit)", path)
                 if match:
-                    self.owner.require_upload_owner(match.group(1))
-                match = re.fullmatch(r"/v1/uploads/([0-9a-f]{32})/chunks", path)
-                if match:
-                    upload = append_chunk(
-                        self.owner.bootstrap_paths,
-                        match.group(1),
-                        offset=body.get("offset"),
-                        data_base64=body.get("data_base64"),
-                        sha256=body.get("sha256"),
-                    )
-                    self._json(HTTPStatus.OK, {"ok": True, "upload": upload})
-                    return
-                match = re.fullmatch(r"/v1/uploads/([0-9a-f]{32})/commit", path)
-                if match:
-                    upload = commit_upload(self.owner.bootstrap_paths, match.group(1))
+                    owner = self.owner.require_upload_owner(match.group(1))
+                    try:
+                        upload = (append_chunk(
+                            self.owner.bootstrap_paths,
+                            match.group(1),
+                            offset=body.get("offset"),
+                            data_base64=body.get("data_base64"),
+                            sha256=body.get("sha256"),
+                        ) if match.group(2) == "chunks"
+                            else commit_upload(self.owner.bootstrap_paths, match.group(1)))
+                    except FileNotFoundError:
+                        raise  # the same request sent twice: the other one has moved the file
+                    except OSError as exc:
+                        self.owner.operation_gate.release(owner["id"])
+                        raise _write_failed(self.owner.bootstrap_paths, match.group(1), exc) from exc
                     self._json(HTTPStatus.OK, {"ok": True, "upload": upload})
                     return
             if path == "/v1/deployments":
@@ -3574,7 +3643,7 @@ class BootstrapHandler(BaseHTTPRequestHandler):
         except BootstrapServiceError as exc:
             self._json(
                 HTTPStatus.CONFLICT,
-                {"ok": False, "error": "bootstrap_request_rejected", "message": str(exc)},
+                {"ok": False, "error": "bootstrap_request_rejected", "message": str(exc), **exc.detail},
             )
 
 

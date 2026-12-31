@@ -12,9 +12,11 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import shutil
+import tempfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 BOOTSTRAP_API_VERSION = "1"
 BOOTSTRAP_VERSION = "0.1.0"
@@ -22,6 +24,51 @@ BOOTSTRAP_VERSION = "0.1.0"
 # profile; the SWPC z2-like profile already owns 18081 for restricted diagnostics.
 DEFAULT_PORT = 18081
 MAX_IDENTITY_BYTES = 64 * 1024
+
+
+# Storage policy (#2050). The only place of these values: the upload, the Bundle
+# installation and the Runtime Kit installation all read them here.
+#: Kept free on each disk that holds uploads or the product. New Jobs stop at
+#: the same level (``plasma_core.job_logging.STORAGE_FLOOR_BYTES``).
+STORAGE_RESERVE_BYTES = 1024 ** 3
+#: Space for an upload whose content is not known yet, in multiples of its
+#: size, 8 in all: the archive itself, its files unpacked for the installation,
+#: and the installed files. Estimated from one Runtime Kit (7.3 times its size),
+#: no guarantee for others: the installation measures again with real sizes.
+UPLOAD_SPACE = {"compressed": 1, "temporary": 4, "installed": 3}
+
+
+def storage_refusal(stage: str, needs: Mapping[Path, int], *, temporary: int = 0) -> dict[str, Any] | None:
+    """Why there is not enough space, or None. Changes nothing.
+
+    ``needs``: bytes still to be written under each folder; ``temporary``: those
+    in the temporary folder. What lies on one file system is added up, and the
+    reserve counts once for each. A temporary folder on a file system of its own
+    needs no reserve. Space that cannot be read is a refusal.
+    """
+    wanted: dict[int, list[Any]] = {}
+    path = None
+    try:
+        for path, size, reserve in (*((path, size, STORAGE_RESERVE_BYTES) for path, size in needs.items()),
+                                    *([(Path(tempfile.gettempdir()), temporary, 0)] if temporary else [])):
+            while not path.exists():
+                path = path.parent
+            disk = wanted.setdefault(path.stat().st_dev, [path, 0, 0])
+            disk[1] += size
+            disk[2] = max(disk[2], reserve)
+        for path, size, reserve in wanted.values():
+            free = shutil.disk_usage(path).free
+            if free < size + reserve:
+                return {"code": f"{stage}_STORAGE_INSUFFICIENT", "free_bytes": free,
+                        "required_bytes": size + reserve, "path": str(path)}
+    except OSError:
+        return {"code": f"{stage}_STORAGE_UNKNOWN", "free_bytes": None,
+                "required_bytes": sum(needs.values()) + temporary + STORAGE_RESERVE_BYTES, "path": str(path)}
+    return None
+
+
+def storage_message(refusal: Mapping[str, Any]) -> str:
+    return refusal["code"] + ": " + " ".join(f"{key}={value}" for key, value in refusal.items() if key != "code")
 
 
 class BootstrapError(RuntimeError):

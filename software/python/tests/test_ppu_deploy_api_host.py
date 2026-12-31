@@ -596,3 +596,22 @@ def test_console_no_fpga_standard_b3_explicitly_activates_without_hardware(tmp_p
     assert body["fpga_load"] is False
     owner.verify(body["authorization"], credential=TOKEN, action="bundle.activate",
                  device_id=DEVICE, subject_sha256="a" * 64, transaction_id=tx)
+
+
+@pytest.mark.parametrize("answer,shown", [
+    ({"code": "UPLOAD_STORAGE_INSUFFICIENT", "free_bytes": 5, "required_bytes": 9},
+     "API_HTTP_REJECTED:409:UPLOAD_STORAGE_INSUFFICIENT:free_bytes=5:required_bytes=9"),
+    ({"code": "UPLOAD_STORAGE_UNKNOWN", "free_bytes": None, "required_bytes": 9},
+     "API_HTTP_REJECTED:409:UPLOAD_STORAGE_UNKNOWN:required_bytes=9"),
+    ({"code": "UPLOAD_STORAGE_INSUFFICIENT", "free_bytes": "do not leak"},
+     "API_HTTP_REJECTED:409:UPLOAD_STORAGE_INSUFFICIENT"),
+    ({"code": "do not leak"}, "API_HTTP_REJECTED:409"),
+    ({"code": ["do not leak"]}, "API_HTTP_REJECTED:409"),
+])
+def test_a_storage_refusal_shows_only_its_code_and_byte_counts(tmp_path: Path, answer, shown):
+    api, fake = make(tmp_path)
+    fake.override["/v1/status"] = (409, json.dumps(
+        {"ok": False, "error": "bootstrap_request_rejected", "message": "do not leak", **answer}).encode())
+    with pytest.raises(client.DeploymentAPIError) as exc:
+        api.status()
+    assert str(exc.value) == shown
