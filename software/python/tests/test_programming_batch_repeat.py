@@ -1084,6 +1084,24 @@ def test_sse_reconnect_resumes_durable_cycle_cursor_without_resend(tmp_path):
     broker.unsubscribe(reconnect)
 
 
+def test_the_day_history_is_in_time_order_and_new_records_only_come_after_it(tmp_path):
+    """The History page reads it backwards by number, so a number never moves (#2097)."""
+    s = Session(tmp_path, sites=(1, 2), repeat=4, replace_ic_before_next_cycle=False)
+    s.done()
+    s.batches.production_log.flush_pending()
+    day = s.batches.cycle_records(s.batch_id)["records"][0]["settled_at"][:10]
+    before = s.batches.controller_history(day)
+    assert before["total"] == 8 and [r["seq"] for r in before["records"]] == list(range(8))
+    times = [r["settled_at"] for r in before["records"]]
+    assert times == sorted(times)
+    with s.batches._lock:
+        s.batches._archive_controller_record({"type": "probe", "batch_id": s.batch_id,
+                                              "at": times[-1]})
+    s.batches.production_log.flush_pending()
+    after = s.batches.controller_history(day, 5, 3)
+    assert after["total"] == 9 and after["records"] == before["records"][5:]
+
+
 def test_daily_controller_archive_survives_batch_and_ppu_history_loss(tmp_path, monkeypatch):
     import plasma_manager.programming_batch as module
     import plasma_manager.programming as workflow_module

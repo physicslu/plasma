@@ -231,6 +231,32 @@ test("History names the Project file, Quick Programming and what SAFE_OFF was", 
   await page.getByRole("button", { name: "Load", exact: true }).click();
   const rows = page.getByRole("table", { name: "Programming records" }).locator("tbody tr");
   await expect(rows).toHaveCount(2);
-  for (const text of ["2026-12-31 10:00:00", "PASS", "Project · Line 1.plasma", MARK, "VERIFIED"]) await expect(rows.nth(0)).toContainText(text);
-  for (const text of ["FAIL · VERIFY", "Quick Programming", "OFFICIAL", "NOT VERIFIED"]) await expect(rows.nth(1)).toContainText(text);
+  for (const text of ["2026-12-31 10:00:00", "PASS", "Project · Line 1.plasma", MARK, "VERIFIED"]) await expect(rows.nth(1)).toContainText(text);
+  for (const text of ["FAIL · VERIFY", "Quick Programming", "OFFICIAL", "NOT VERIFIED"]) await expect(rows.nth(0)).toContainText(text);
+});
+
+test("History shows the newest record first, also when records arrive between two pages", async ({ page }) => {
+  const day = new Date().toISOString().slice(0, 10);
+  const record = (seq: number) => ({ seq, type: "cycle", batch_id: "1".repeat(32), ppu_alias: "z2", site_id: 2, cycle_index: seq + 1,
+    outcome: "PASS", settled_at: new Date(Date.parse(`${day}T00:00:00Z`) + seq * 60_000).toISOString() });
+  const history = Array.from({ length: 250 }, (_, seq) => record(seq));
+  await openEMode(page, { history });
+  await page.getByRole("navigation", { name: "Engineering Mode" }).getByRole("button", { name: "History", exact: true }).click();
+  await page.getByRole("button", { name: "Load", exact: true }).click();
+  const table = page.getByRole("table", { name: "Programming records" }).locator("tbody tr");
+  const more = page.getByRole("button", { name: "Load more", exact: true });
+  const cycles = () => table.evaluateAll(all => all.map(row => Number(/Cycle (\d+)/.exec(row.textContent ?? "")?.[1])));
+  const down = (from: number, to: number) => Array.from({ length: from - to + 1 }, (_, index) => from - index);
+  await expect.poll(cycles).toEqual(down(250, 151));
+  await expect(page.getByText("100 / 250")).toBeVisible();
+  history.push(record(250), record(251));
+  await more.click();
+  await expect.poll(cycles).toEqual(down(250, 51));
+  await more.click();
+  await expect.poll(cycles).toEqual(down(250, 1));
+  await expect(more).toHaveCount(0);
+  const times = await table.locator("td:first-child").allTextContents();
+  expect(times).toEqual([...times].sort().reverse());
+  await page.getByRole("button", { name: "Load", exact: true }).click();
+  await expect.poll(cycles).toEqual(down(252, 153));
 });

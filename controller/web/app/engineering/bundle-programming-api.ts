@@ -943,15 +943,11 @@ export async function getControllerProgrammingHistory(date: string, offset = 0, 
   return request(`${PROGRAMMING}/history?date=${encodeURIComponent(date)}&offset=${offset}&limit=${limit}`);
 }
 
-
-export async function getControllerProgrammingHistoryWindow(date: string, maximum = 1000) {
-  const records: CycleHistoryPage["records"] = [];
-  let offset = 0;
-  for (let pageNumber = 0; pageNumber < Math.ceil(maximum / 200); pageNumber++) {
-    const page = await getControllerProgrammingHistory(date, offset);
-    records.push(...page.records);
-    if (page.next_offset <= offset || page.next_offset >= page.total) break;
-    offset = page.next_offset;
-  }
-  return records.slice(0, maximum);
+/** The newest records of a day first. The Manager numbers them oldest first and only
+ * appends: reading backwards from a number never skips or repeats a record. */
+export async function getNewestProgrammingHistory(date: string, limit: number, before?: number) {
+  const end = before ?? (await getControllerProgrammingHistory(date, 0, 1)).total;
+  const start = Math.max(0, end - limit);
+  const records = end ? (await getControllerProgrammingHistory(date, start, end - start)).records : [];
+  return { records: [...records].reverse(), before: start, total: end };
 }
