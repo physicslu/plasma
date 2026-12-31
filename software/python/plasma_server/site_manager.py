@@ -206,6 +206,8 @@ class SiteManager:
         self._retention_not_before = 0.0
         # OK, LOW, FULL or UNKNOWN, the time of that look, and what the log says.
         self._storage_state, self._storage_seen, self._storage_logged = "UNKNOWN", 0.0, "OK"
+        # The state last told, and how often that changed: a number only goes up.
+        self._storage_told, self._storage_changes = "UNKNOWN", 0
         self._log_task: asyncio.Task[None] | None = None
         # DPS-01: Bootstrap's published PPU Operation State (None: no Bootstrap
         # authority wired, e.g. an in-process host test Runtime).
@@ -341,7 +343,9 @@ class SiteManager:
         else:
             state = ("OK" if free is None or free >= STORAGE_WARNING_BYTES
                      else "LOW" if free >= STORAGE_FLOOR_BYTES else "FULL")
-        self._storage_state, self._storage_seen = state, time.monotonic()
+        with self._execution_lock:
+            self._storage_state, self._storage_seen = state, time.monotonic()
+            self._storage_now()
         if state == self._storage_logged:
             return
         self.server_log.event(
@@ -351,15 +355,20 @@ class SiteManager:
             new_jobs_refused=state == "FULL")
         self._storage_logged = state
 
-    def storage_snapshot(self) -> dict[str, str]:
-        """For display: a Job admission measures the disk itself. In memory, so no
+    def _storage_now(self) -> tuple[str, int] | None:
+        """The state to tell and its number, which is new after every change, also
+        back to an earlier state. The caller holds the execution lock.
+
+        For display: a Job admission measures the disk itself. In memory, so no
         reader waits for the disk; a look that is overdue is UNKNOWN, not OK.
-        Empty where no Site Worker keeps evidence, so that no limit applies."""
+        None where no Site Worker keeps evidence, so that no limit applies."""
         if self.output.evidence_acks is None:
-            return {}
+            return None
         overdue = 2 * self.config.server.receipt_maintenance_interval_s + STORAGE_LOOK_S
-        return {"storage_state": self._storage_state
-                if time.monotonic() - self._storage_seen < overdue else "UNKNOWN"}
+        state = self._storage_state if time.monotonic() - self._storage_seen < overdue else "UNKNOWN"
+        if state != self._storage_told:
+            self._storage_told, self._storage_changes = state, self._storage_changes + 1
+        return state, self._storage_changes
 
     def hold_for_retention(self, on_wait: Callable[[], None]) -> dict[str, Any]:
         """The admission gate for ONE short round of retention (#1870).
@@ -1865,14 +1874,17 @@ class SiteManager:
             if self._clock_correction:
                 # BUSY, but no maintenance: the Batch's own Jobs wait for it.
                 activation = {**activation, "active": False}
-        storage = self.storage_snapshot()
+            storage = self._storage_now()
+            # Never repeats: new after every Job, cancel request, Runtime start and
+            # change of the storage state.
+            revision = f"{self._runtime_epoch}:{self.registry.changes}"
+            if storage is not None:
+                revision += f":{storage[1]}"
         return {
             # Observation only: admission reads its own authorities.
             "operation_state": operation,
-            # New after every Job, cancel request and Runtime start; the state of the
-            # storage is part of it, so an idle PPU is read again when that changes.
-            "revision": ":".join((self._runtime_epoch, str(self.registry.changes), *storage.values())),
-            **storage,
+            "revision": revision,
+            **({} if storage is None else {"storage_state": storage[0]}),
             "ppu_id": ppu.id,
             "facility_id": ppu.facility_id,
             "model": ppu.model,

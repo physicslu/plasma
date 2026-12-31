@@ -1052,6 +1052,7 @@ async def test_every_storage_state_is_published_and_changes_the_revision(tmp_pat
             revisions.append(snapshot["revision"])
         same = [first == second for first, second in zip(revisions, revisions[1:])]
         assert same == [True, False, True, False, False, False]
+        assert len(set(revisions)) == 5                 # OK again is not the first OK
         assert "free" not in json.dumps(snapshot) and str(tmp_path) not in json.dumps(snapshot)
         manager.server_log.flush()
         assert manager.server_log.path.read_text().count("ppu_storage_unknown") == 1
@@ -1070,6 +1071,70 @@ async def test_an_overdue_look_is_unknown_and_the_next_one_is_not(tmp_path, monk
         assert overdue["storage_state"] == "UNKNOWN" and overdue["revision"] != before["revision"]
         unit.manager._watch_storage()
         assert unit.manager.ppu_snapshot()["storage_state"] == "OK"
+
+
+@pytest.mark.asyncio
+async def test_a_revision_never_comes_back_with_an_earlier_state(tmp_path, monkeypatch):
+    async with ppu(tmp_path) as unit:
+        manager, seen = unit.manager, []
+        limit = 2 * manager.config.server.receipt_maintenance_interval_s + site_manager.STORAGE_LOOK_S
+
+        def look(amount):
+            free(monkeypatch, amount * 1024 ** 3)
+            manager._watch_storage()
+
+        def told(state):
+            snapshots = [manager.ppu_snapshot() for _ in range(3)]
+            assert {item["storage_state"] for item in snapshots} == {state}
+            [revision] = {item["revision"] for item in snapshots}   # no change: the same one
+            assert revision not in seen
+            seen.append(revision)
+
+        for _ in range(3):
+            look(10); told("OK")
+            look(4); told("LOW")
+            look(10); told("OK")
+            manager._storage_seen -= limit; told("UNKNOWN")
+            look(10); told("OK")
+            look(0); told("FULL")
+        look(10); look(0); told("FULL")                 # OK in between, seen by nobody
+        manager.registry.changes += 1; told("FULL")
+
+
+@pytest.mark.asyncio
+async def test_readers_beside_a_changing_state_never_get_one_revision_for_two_states(tmp_path, monkeypatch):
+    async with ppu(tmp_path) as unit:
+        manager, answers, stop = unit.manager, [], threading.Event()
+
+        def read():
+            mine = []
+            while not stop.is_set():
+                item = manager.ppu_snapshot()
+                mine.append((item["revision"], item["storage_state"]))
+            answers.append(mine)
+
+        readers = [threading.Thread(target=read) for _ in range(4)]
+        for reader in readers:
+            reader.start()
+
+        def change():
+            for turn in range(300):
+                free(monkeypatch, (10, 4, 10, 0)[turn % 4] * 1024 ** 3)
+                manager._watch_storage()
+                if turn % 50 == 0:
+                    manager._storage_seen = 0.0 - 10**6
+                    time.sleep(0.001)
+        await asyncio.to_thread(change)
+        stop.set()
+        for reader in readers:
+            reader.join(10)
+        states: dict[str, set[str]] = {}
+        for mine in answers:
+            numbers = [int(revision.rsplit(":", 1)[1]) for revision, _state in mine]
+            assert numbers == sorted(numbers)           # one reader never goes back
+            for revision, state in mine:
+                states.setdefault(revision, set()).add(state)
+        assert len(states) > 5 and all(len(found) == 1 for found in states.values())
 
 
 @pytest.mark.asyncio
