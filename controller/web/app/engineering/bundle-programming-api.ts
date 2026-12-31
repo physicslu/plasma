@@ -899,7 +899,6 @@ export type ProgrammingProjectView = {
   job: ConfigJob;
   effective_programming?: EffectiveProgramming | null;
   fpga_image: FpgaImageView | null;
-  programmer: { component: string; version?: string } & Record<string, unknown> | null;
   programming_image: { filename: string; sha256: string; size: number };
 };
 /** The user keeps the file; the Controller keeps none. */
