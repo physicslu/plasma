@@ -172,6 +172,8 @@ class FlashProfile:
     erase_granularity: int
     # Bundle Profile SWD clock; None retains the selected Engine default.
     clock_hz: int | None = None
+    # Effective settings of the native Programmer (#2052); None: its default.
+    programming_settings: dict[str, Any] | None = None
 
     def erase_length(self, size: int) -> int:
         """Image size rounded up to whole erase units."""
@@ -415,7 +417,7 @@ def parse_flash_profile(raw: object) -> FlashProfile:
     """Validate the Runtime-supplied profile shape; raises SiteWorkerDenied."""
     required = {"icpn", "target_config", "flash_base", "flash_size", "erase_granularity"}
     _require(type(raw) is dict and required <= set(raw)
-             and set(raw) <= required | {"transport_settings"}, "PROFILE_INVALID")
+             and set(raw) <= required | {"transport_settings", "programming_settings"}, "PROFILE_INVALID")
     icpn, cfg = raw["icpn"], raw["target_config"]
     base, size, unit = raw["flash_base"], raw["flash_size"], raw["erase_granularity"]
     _require(type(icpn) is str and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}", icpn)
@@ -435,7 +437,17 @@ def parse_flash_profile(raw: object) -> FlashProfile:
         # HALF_PERIOD >= 4. Never round an unrepresentable Profile silently.
         _require(type(clock_hz) is int and 1000 <= clock_hz <= 12_500_000
                  and clock_hz % 1000 == 0, "PROFILE_CLOCK_INVALID")
-    return FlashProfile(icpn, cfg, base, size, unit, clock_hz)
+    programming = raw.get("programming_settings")
+    if "programming_settings" in raw:
+        _require(type(programming) is dict and bool(programming)
+                 and set(programming) <= {"pacing_us", "busy_check"},
+                 "PROFILE_PROGRAMMING_SETTINGS_INVALID")
+        pacing, check = programming.get("pacing_us", 0), programming.get("busy_check", True)
+        _require(type(pacing) is int and 0 <= pacing <= 1_000_000 and type(check) is bool,
+                 "PROFILE_PROGRAMMING_SETTINGS_INVALID")
+        # The effective values: without a pacing the BSY check is always on.
+        programming = {"pacing_us": pacing, "busy_check": check or pacing == 0}
+    return FlashProfile(icpn, cfg, base, size, unit, clock_hz, programming)
 
 
 class SiteTransportAdapter(Protocol):
