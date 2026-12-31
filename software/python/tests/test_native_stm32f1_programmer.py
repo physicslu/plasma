@@ -691,9 +691,10 @@ def test_a_sealed_site_is_proven_and_opened_by_the_program_that_sealed_it(chip, 
 # ------------------------------------------------ evidence retention (#1870)
 
 def test_retention_never_runs_beside_a_native_job_and_keeps_what_is_not_proven(
-        chip, program_file, tmp_path):
+        chip, program_file, tmp_path, monkeypatch):
     """The real Runtime gate and one Worker with OpenOCD and native evidence."""
-    from .test_ppu_log_retention import Store, day
+    from .test_ppu_log_retention import Store, day, give_space
+    give_space(monkeypatch)
     (tmp_path / "openocd").mkdir()
     store = Store(tmp_path / "openocd")  # an OpenOCD PASS that may leave
     store.job("done")

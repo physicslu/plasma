@@ -33,6 +33,21 @@ DAY = 86400
 SHA = "a" * 64
 
 
+def give_space(monkeypatch, real=os.statvfs):
+    """The free space of the test host decides nothing; a test sets its own."""
+    def roomy(path):
+        disk = real(path)
+        return SimpleNamespace(**{
+            **{name: getattr(disk, name) for name in dir(disk) if name.startswith("f_")},
+            "f_bavail": 100 * 1024 ** 3 // disk.f_frsize})
+    monkeypatch.setattr(os, "statvfs", roomy)
+
+
+@pytest.fixture(autouse=True)
+def enough_space(monkeypatch):
+    give_space(monkeypatch)
+
+
 def day(moment):
     return datetime.fromtimestamp(moment, timezone.utc).strftime("%Y-%m-%d")
 
