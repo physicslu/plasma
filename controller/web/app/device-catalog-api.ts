@@ -513,7 +513,11 @@ export async function searchDevices(
     headers: { Accept: "application/json" },
     signal: options.signal,
   });
-  const payload = (await response.json()) as DeviceSearchResponse & {
+  // An error answer without JSON (a proxy page) is told by its HTTP status.
+  const payload = (await response.json().catch(error => {
+    if (response.ok) throw error;
+    return {};
+  })) as DeviceSearchResponse & {
     error?: { message?: string };
   };
   if (!response.ok) {

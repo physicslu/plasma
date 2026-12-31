@@ -5,6 +5,7 @@ import "./details.css";
 import "./global-nav.css";
 import { GlobalNav } from "./global-nav";
 import { I18nProvider } from "./i18n";
+import { NavigationFeedback } from "./navigation-feedback";
 import { GatewayTransportProvider } from "./gateway-transport-provider";
 import { WorkspaceSessionProvider } from "./workspace-session";
 
@@ -50,6 +51,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           <WorkspaceSessionProvider>
             <GatewayTransportProvider>
               <GlobalNav />
+              <NavigationFeedback />
               {children}
             </GatewayTransportProvider>
           </WorkspaceSessionProvider>

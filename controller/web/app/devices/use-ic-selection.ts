@@ -25,7 +25,9 @@ export function useICSelection({
   const [searchResult, setSearchResult] = useState(EMPTY_RESULTS);
   const [pageOffset, setPageOffset] = useState(0);
   const [selected, setSelected] = useState<DeviceSearchResult | null>(null);
-  const [catalogSize, setCatalogSize] = useState<number | null>(null);
+  const [sizeOf, setSizeOf] = useState<{ levels: string; size: number } | null>(null);
+  const [sizeAttempt, setSizeAttempt] = useState(0);
+  const [sizeFailure, setSizeFailure] = useState<{ request: string; error: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [history, setHistory] = useState<string[]>([]);
@@ -35,6 +37,11 @@ export function useICSelection({
   const request = useRef<AbortController | null>(null);
   const levelKey = levels.join(",");
   const stableLevels = useMemo(() => levelKey.split(",").map(Number) as Array<1 | 2 | 3>, [levelKey]);
+  // The total of the levels on the screen; the answer for others does not count.
+  const sizeRequest = `${levelKey}#${sizeAttempt}`;
+  const catalogSize = sizeOf?.levels === levelKey ? sizeOf.size : null;
+  const catalogSizeError = catalogSize === null && sizeFailure?.request === sizeRequest ? sizeFailure.error : null;
+  const catalogSizeLoading = !compact && catalogSize === null && catalogSizeError === null;
   const showHistory = !disabled && historyOpen && !query.trim();
 
   useEffect(() => {
@@ -46,10 +53,17 @@ export function useICSelection({
     if (compact) return;
     const controller = new AbortController();
     void searchDevices("", { limit: 1, levels: stableLevels, signal: controller.signal })
-      .then(payload => { if (!controller.signal.aborted) setCatalogSize(payload.catalog_size); })
-      .catch(() => undefined);
+      .then(payload => {
+        if (!controller.signal.aborted) setSizeOf({ levels: levelKey, size: payload.catalog_size });
+      })
+      .catch(sizeError => {
+        if (!controller.signal.aborted) setSizeFailure({
+          request: sizeRequest,
+          error: sizeError instanceof Error ? sizeError.message : String(sizeError),
+        });
+      });
     return () => controller.abort();
-  }, [compact, stableLevels]);
+  }, [compact, levelKey, sizeRequest, stableLevels]);
 
   useEffect(() => {
     const normalized = query.trim();
@@ -65,7 +79,7 @@ export function useICSelection({
         });
         if (controller.signal.aborted) return;
         setSearchResult(payload);
-        setCatalogSize(payload.catalog_size);
+        setSizeOf({ levels: levelKey, size: payload.catalog_size });
       } catch (searchError) {
         if (controller.signal.aborted) return;
         setSearchResult(EMPTY_RESULTS);
@@ -79,7 +93,7 @@ export function useICSelection({
       controller.abort();
       if (request.current === controller) request.current = null;
     };
-  }, [compact, disabled, pageOffset, pageSize, query, selectedLabel, stableLevels]);
+  }, [compact, disabled, levelKey, pageOffset, pageSize, query, selectedLabel, stableLevels]);
 
   function resetSearch() {
     request.current?.abort();
@@ -180,7 +194,8 @@ export function useICSelection({
   }
 
   return {
-    query, searchResult, pageOffset, selected, catalogSize, loading, error, history,
+    query, searchResult, pageOffset, selected, catalogSize, catalogSizeLoading, catalogSizeError,
+    retryCatalogSize: () => setSizeAttempt(attempt => attempt + 1), loading, error, history,
     historyIndex, showHistory, open, updateQuery, resetSearch, changePage, choose, settle,
     chooseHistory, focusSearch, closeSearch, onSearchKeyDown,
     clearHistory: () => persistHistory([]),
