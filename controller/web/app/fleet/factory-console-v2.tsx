@@ -11,7 +11,7 @@ import { BatchSummary } from "../operator-ui/batch-summary";
 import { ProgrammingJobPanel } from "../operator-ui/programming-job-panel";
 import { ProgrammingBatchReceiptLookup } from "../operator-ui/programming-run-view";
 import {
-  ProgrammingProfileSelector, selectedProfileOf, type ProfileSelection,
+  ProgrammingProfileSelector, programmingRows, selectedProfileOf, type ProfileSelection,
 } from "../engineering/programming-profile-editor";
 import type { CompletionPolicy, ProgrammingProfileView } from "../engineering/bundle-programming-api";
 import { OperatorPanel } from "../operator-ui/operator-panel";
@@ -299,7 +299,7 @@ function ppuState(sites: SiteRuntime[]): SiteRunState | "partial" {
 
 
 export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null }: { mockOnly?: boolean; mockSettings?: MockRuntimeSettings | null }) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const liveUpdates = useSyncExternalStore(subscribeManagerEventsStatus, getManagerEventsStatus, () => "polling" as const);
   const text = Object.fromEntries(copyKeys.map(key => [key, t(`pmode.${key}`)])) as Record<typeof copyKeys[number], string>;
   const {
@@ -1600,6 +1600,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
                   ...(customerRoute ? [[t("programming.resources"),
                     `${customerRoute.route_id} · ${customerRoute.qualification} · SHA256 ${customerRoute.route_sha256.slice(0, 12)}`] as [string, string]] : []),
                   [t("programming.profile"), selectedProfile?.view.display_name ?? "Default"],
+                  ...programmingRows(selectedProfile?.view ?? null, managedChosen, locale),
                   [t("programming.finalization"), finalization],
                 ],
               }}

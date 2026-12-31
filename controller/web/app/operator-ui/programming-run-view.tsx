@@ -22,6 +22,11 @@ function sectionList(sections: VerifiedSection[]) {
     <div key={address}>{hex(address)}–{hex(address + length - 1)} ({length} B) <code>{sha256}</code></div>));
 }
 
+/** What the Flash writes of this Job really ran with, as the PPU reported it. */
+function flashWriteText(ran: { pacing_us?: number; busy_check?: boolean } | undefined): string {
+  return ran?.busy_check == null ? "—" : `Pacing ${ran.pacing_us ?? "?"} µs · BSY check ${ran.busy_check ? "ON" : "OFF"}`;
+}
+
 /** The ranges the PPU read back for a HEX file; null: not a HEX file, or not verified. */
 function readBack(receipt: ProgrammingRun["receipt"]): VerifiedSection[] | null {
   const step = receipt?.image_plan ? receipt.observed_steps?.verify as
@@ -100,7 +105,9 @@ export function ProgrammingRunView({
           <dt>Expected Image</dt><dd><code>{receipt.expected_image_sha256 ?? "—"}</code></dd>
           <dt>PPU Observed Image</dt><dd><code>{receipt.observed_image_sha256 ?? "—"}</code></dd>
           <dt>Readback SHA256</dt><dd data-testid="receipt-readback">{sections ? sectionList(sections)
-            : <code>{receipt.image_plan ? "NOT VERIFIED" : receipt.readback_sha256 ?? "—"}</code>}</dd>
+            : <code>{receipt.expected_image_sha256 && receipt.operations && !receipt.operations.includes("verify")
+              ? "NOT_PERFORMED" : receipt.readback_sha256 ?? "—"}</code>}</dd>
+          <dt>Flash write</dt><dd data-testid="receipt-flash-write">{flashWriteText(receipt.provider_settings?.effective)}</dd>
           <dt>Verified Bytes</dt><dd data-testid="receipt-bytes">{receipt.image_plan
             ? `${receipt.bytes_verified ?? 0} / ${receipt.image_plan.sections.reduce((total, item) => total + item.length, 0)} (decoded; HEX file ${receipt.expected_image_size ?? "—"} B)`
             : `${receipt.bytes_verified ?? "—"} / ${receipt.expected_image_size ?? "—"}`}</dd>

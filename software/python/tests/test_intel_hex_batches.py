@@ -131,8 +131,9 @@ def test_a_file_inside_the_window_passes_and_keeps_two_different_hashes(tmp_path
 
 
 @pytest.mark.parametrize("operations,filename,note", [
-    (["program"], "app.hex", "NOT VERIFIED"), (["erase", "program"], "app.hex", "NOT VERIFIED"),
-    (["program", "verify"], "app.hex", None), (["program"], "app.bin", None)])
+    (["program"], "app.hex", "VERIFY NOT_PERFORMED"), (["erase", "program"], "app.hex", "VERIFY NOT_PERFORMED"),
+    (["program", "verify"], "app.hex", None), (["program"], "app.bin", "VERIFY NOT_PERFORMED"),
+    (["program", "verify"], "app.bin", None)])
 def test_a_hex_pass_without_readback_says_so_everywhere(tmp_path, operations, filename, note):
     batches, workflow, _ = bench(tmp_path) if filename.endswith("hex") else rig(tmp_path)[:3]
     raw = hex_file(INSIDE) if filename.endswith("hex") else b"firmware"
@@ -146,7 +147,7 @@ def test_a_hex_pass_without_readback_says_so_everywhere(tmp_path, operations, fi
         batch, last, batch["units"][0]["attempts"][-1], *receipts(workflow, batch))] == [note] * 4
     assert ("verified_sections" in last) is (filename.endswith("hex") and "verify" in operations)
     for line in result_lines(tmp_path, batch):
-        assert ("NOT VERIFIED" in line.split("{")[0]) is (note is not None), line
+        assert ("VERIFY NOT_PERFORMED" in line.split("{")[0]) is (note is not None), line
     shown = cli.summarize_batch(batch)
     assert shown.get("display") == (note and f"PASS — {note}")
     assert (f"z2:2 PASS — {note}" in cli._progress_line(batch)) is (note is not None)
@@ -160,7 +161,7 @@ def test_a_cut_file_that_is_not_read_back_says_both(tmp_path):
     assert first["outcome"] == "BLOCKED" and "result_note" not in first
     done, _ = submit(batches, workflow, CROSSING, sites=(2,), operations=["program"],
                      truncation_approval=first["truncation"]["plan_sha256"])
-    assert (done["outcome"], done["result_note"]) == ("PASS", "TRUNCATED, NOT VERIFIED")
+    assert (done["outcome"], done["result_note"]) == ("PASS", "TRUNCATED, VERIFY NOT_PERFORMED")
 
 
 def test_one_approval_covers_the_repeats_of_its_batch_with_one_frozen_plan(tmp_path):

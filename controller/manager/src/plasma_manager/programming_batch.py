@@ -609,8 +609,8 @@ def unit_statistics(unit: Mapping[str, Any]) -> dict[str, int]:
 
 
 def _image_result(receipt: Mapping[str, Any]) -> dict[str, Any]:
-    """What an operator must see of a HEX file's Job: the bytes outside the
-    Flash window and what a PASS does not prove; nothing for any other Job."""
+    """What an operator must see of a Job: the bytes of a HEX file outside the
+    Flash window and what a PASS does not prove."""
     noted = {"result_note": receipt["result_note"]} if receipt.get("result_note") else {}
     dropped = (receipt.get("image_plan") or {}).get("dropped")
     if not dropped:

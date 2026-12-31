@@ -164,3 +164,70 @@ test("EMode Edit / Duplicate / Delete, then PMode runs the saved revision", asyn
   expect(counters.batches[0].body.profile).toEqual({ profile_id: savedId, revision: 2,
     snapshot_sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
 });
+
+test("the user decides about pacing and the BSY check; the risk is shown before START and nothing is refused", async ({ page }) => {
+  const counters = await mockManager(page, { programmingSettings: true });
+  const { workspace, job } = await openEMode(page);
+  await job.getByRole("button", { name: "New", exact: true }).click();
+  const editor = job.getByRole("region", { name: "Programming Profile Editor" });
+  await editor.getByLabel("Profile display name").fill("Paced");
+  await editor.getByRole("tab", { name: "Provider Settings" }).click();
+  const effective = editor.locator("[data-effective-programming]");
+  const risk = (code: string) => editor.locator(`[data-programming-risk="${code}"]`);
+  await expect(editor.locator("[data-manufacturer-reference]")).toContainText("40 / 52.5 / 70 µs");
+  await expect(effective).toContainText("Pacing 0 µs · BSY ON");
+  // A pacing of 0 keeps the check on, whatever the user chose.
+  await editor.getByLabel("BSY check").uncheck();
+  await expect(effective).toContainText("Pacing 0 µs · BSY ON");
+  await expect(risk("BUSY_CHECK_OFF")).toHaveCount(0);
+  await editor.getByLabel("Programming pacing us").fill("60");
+  await expect(effective).toContainText("Pacing 60 µs · BSY OFF");
+  await expect(risk("PACING_BELOW_MANUFACTURER_PROGRAM_TIME")).toContainText("writes can be lost");
+  await expect(risk("BUSY_CHECK_OFF")).toHaveCount(0);
+  // From the manufacturer's longest time on: no claim that writes get lost.
+  await editor.getByLabel("Programming pacing us").fill("69");
+  await expect(risk("PACING_BELOW_MANUFACTURER_PROGRAM_TIME")).toBeVisible();
+  await editor.getByLabel("Programming pacing us").fill("70");
+  await expect(risk("PACING_BELOW_MANUFACTURER_PROGRAM_TIME")).toHaveCount(0);
+  await expect(risk("BUSY_CHECK_OFF")).toContainText("waits by time");
+  const save = editor.locator('[data-profile-action="save"]');
+  for (const wrong of ["1000001", "80.5", "-1"]) {
+    await editor.getByLabel("Programming pacing us").fill(wrong);
+    await expect(save).toBeDisabled();
+  }
+  await editor.getByLabel("SWD clock kHz").fill("2000");
+  await editor.getByLabel("Programming pacing us").fill("80");
+  await expect(risk("BUSY_CHECK_OFF")).toBeVisible();
+  await expect(risk("PACING_BELOW_MANUFACTURER_PROGRAM_TIME")).toHaveCount(0);
+  await editor.getByText("All timing parameters").click();
+  await expect(editor.getByLabel("Timing parameters").locator('[data-parameter-state="READ_ONLY"]')).toHaveCount(1);
+  await save.click();
+  await expect(job.locator("[data-programming-profile-summary]")).toContainText("Pacing 80 µs · BSY OFF");
+
+  await workspace.getByLabel("Select SITE 2 for programming").check();
+  await job.getByLabel("Engineering Programming Image file").setInputFiles(firmwareFile);
+  const start = job.getByRole("button", { name: /START PROGRAMMING/ });
+  const dialog = page.getByRole("dialog");
+  await start.click();
+  await expect(dialog).toContainText("Verify is recommended");
+  await expect(dialog).not.toContainText("no Verify");
+  await page.keyboard.press("Escape");
+  await job.getByRole("checkbox", { name: /verify/i }).uncheck();
+  await start.click();
+  await expect(dialog).toContainText("BSY check off and no Verify");
+  await page.getByTestId("confirm-programming-start").click();
+  await expect.poll(() => counters.batches.length).toBe(1);
+  expect(counters.batches[0].body.operations).toEqual(["erase", "program"]);
+});
+
+test("a Provider without these settings shows who decides them and offers no field", async ({ page }) => {
+  await mockManager(page);
+  const { job } = await openEMode(page);
+  await job.getByRole("button", { name: "New", exact: true }).click();
+  const editor = job.getByRole("region", { name: "Programming Profile Editor" });
+  await editor.getByRole("tab", { name: "Provider Settings" }).click();
+  await expect(editor.locator("[data-manufacturer-reference]")).toContainText("NOT_DECLARED");
+  await expect(editor.getByLabel("Programming pacing us")).toHaveCount(0);
+  await editor.getByText("All timing parameters").click();
+  await expect(editor.locator('[data-parameter-state="PROVIDER_MANAGED"]')).toHaveCount(1);
+});
