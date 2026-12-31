@@ -25,6 +25,15 @@ TRUSTED: dict[str, tuple[dict[str, Any], ...]] = {
         "driver_abi": "plasma_swd:5"},),
 }
 
+#: Component -> the Programmer Package file of its released Programmer (the first one
+#: in TRUSTED), as scripts/programmer-package.py builds it.
+PACKAGES: dict[str, dict[str, Any]] = {
+    "openocd-engine": {
+        "sha256": "f8575aad7b37d33416eec6f6682d1d1aacc77cf8a3c4dfbb2ca1eb5c73629a09", "size": 11127794},
+    "native-programmer": {
+        "sha256": "28e64443c215c482f9c3f7ed3bcedef165c8e62ad2e586f281de3e0c8a8e883b", "size": 383873},
+}
+
 
 class ProgrammerRefused(ValueError):
     def __init__(self, code: str, detail: str):

@@ -898,6 +898,7 @@ export type ProgrammingProjectView = {
   route: { route_id: string; route_sha256: string };
   job: ConfigJob;
   effective_programming?: EffectiveProgramming | null;
+  /** null: a Mock Project. */
   fpga_image: FpgaImageView | null;
   programming_image: { filename: string; sha256: string; size: number };
 };
@@ -908,7 +909,7 @@ export type ProjectConfig = { official: "physical" | "mock" } | { profile_id: st
   | { project_base64: string };
 
 async function projectRequest(alias: string, path: string, body: object) {
-  return request<{ ok: true; project: ProgrammingProjectView; project_base64?: string }>(
+  return request<{ ok: true; project: ProgrammingProjectView; project_base64?: string; export_base64?: string }>(
     `${PROGRAMMING}/${path}?ppu_alias=${encodeURIComponent(alias)}`, { method: "POST", body: JSON.stringify(body) });
 }
 
@@ -919,9 +920,21 @@ export async function makeProject(alias: string, icpn: string, config: ProjectCo
   return { view: answer.project, base64: answer.project_base64! };
 }
 
+/** An exported Project: the Project file with its programming engine (#2052, P5). */
+export const EXPORT_EXTENSION = ".plasma-export";
+
+/** Opens a Project file, or takes the Project out of an export. */
 export async function openProject(alias: string, file: File): Promise<ProjectFile> {
   const base64 = bytesToBase64(new Uint8Array(await file.arrayBuffer()));
+  if (file.name.endsWith(EXPORT_EXTENSION)) {
+    const answer = await projectRequest(alias, "projects/import", { export_base64: base64 });
+    return { view: answer.project, base64: answer.project_base64!, filename: `${file.name.slice(0, -EXPORT_EXTENSION.length)}.plasma` };
+  }
   return { view: (await projectRequest(alias, "projects/open", { project_base64: base64 })).project, base64, filename: file.name };
+}
+
+export async function exportProject(alias: string, project: ProjectFile): Promise<string> {
+  return (await projectRequest(alias, "projects/export", { project_base64: project.base64 })).export_base64!;
 }
 
 export async function getControllerProgrammingHistory(date: string, offset = 0, limit = 200): Promise<{

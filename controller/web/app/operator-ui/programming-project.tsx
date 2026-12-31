@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { useI18n } from "../i18n";
 import {
-  makeProject, openProject,
+  EXPORT_EXTENSION, exportProject, makeProject, openProject,
   type ConfigJob, type CustomerRoute, type EffectiveProgramming, type ProgrammingProfileView, type ProgrammingRoute,
   type ProgrammingSource, type ProjectConfig, type ProjectFile,
 } from "../engineering/bundle-programming-api";
@@ -19,8 +19,8 @@ import { saveFilePicker, writeFile } from "./save-file";
 
 /** Not .zip: some browsers unpack a downloaded .zip on their own. */
 const EXTENSION = ".plasma";
-/** One Bundle (21 MiB) and its document, the Manager's own limit. */
-const MAX_PROJECT_BYTES = 21 * 1024 * 1024 + 256 * 1024;
+/** What one request can carry; the Manager checks the exact limit of each kind. */
+const MAX_PROJECT_BYTES = (29 * 1024 * 1024 - 64 * 1024) / 4 * 3;
 
 /** `handle`: where Save writes again; null: the browser cannot, so Save asks or downloads. */
 export type OpenProject = ProjectFile & { handle: FileSystemFileHandle | null };
@@ -156,24 +156,23 @@ export function ProjectFiles({ alias, disabled, project, onProject, file, icpn, 
 
   const open = (picked: File) => act(async ppu => {
     if (picked.size > MAX_PROJECT_BYTES) throw new Error(L("檔案超過 Project 的大小上限。", "The file is larger than a Project can be."));
-    onProject({ ...await openProject(ppu, picked), handle: null });
-    return L(`已開啟 ${picked.name}`, `Opened ${picked.name}`);
+    const opened = await openProject(ppu, picked);
+    onProject({ ...opened, handle: null });
+    return opened.filename === picked.name ? L(`已開啟 ${picked.name}`, `Opened ${picked.name}`)
+      : L(`已匯入 ${picked.name}`, `Imported ${picked.name}`);
   });
 
-  const save = (saveAs: boolean) => act(async ppu => {
-    // Unchanged: exactly the same bytes. Otherwise the Manager makes the new file.
-    const made = project && !file ? project : await makeProject(ppu, project?.view.icpn ?? icpn!,
-      project ? { project_base64: project.base64 } : config!.value!, file!);
-    const blob = new Blob([Uint8Array.from(atob(made.base64), char => char.charCodeAt(0))], { type: "application/octet-stream" });
-    const suggestedName = project?.filename ?? `${(file!.name.replace(/\.[^.]*$/, "") || "project")}${EXTENSION}`;
-    let handle = saveAs ? null : project?.handle ?? null;
+  /** Writes a file where the user wants it; null: the user closed the dialog. */
+  async function put(base64: string, suggestedName: string, extension: string, known: FileSystemFileHandle | null) {
+    const blob = new Blob([Uint8Array.from(atob(base64), char => char.charCodeAt(0))], { type: "application/octet-stream" });
+    let handle = known;
     const picker = saveFilePicker();
     if (!handle && picker) {
       try {
-        handle = await picker({ suggestedName, types: [{ description: "PLASMA Project", accept: { "application/octet-stream": [EXTENSION] } }] });
+        handle = await picker({ suggestedName, types: [{ description: "PLASMA Project", accept: { "application/octet-stream": [extension] } }] });
       } catch (reason) {
         const name = (reason as { name?: string } | null)?.name;
-        if (name === "AbortError") return L("未儲存。", "Not saved.");
+        if (name === "AbortError") return null;
         if (name !== "SecurityError") throw reason;
         // The browser allows no picker here: the file goes to its download folder.
       }
@@ -186,7 +185,23 @@ export function ProjectFiles({ alias, disabled, project, onProject, file, icpn, 
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
     }
-    const filename = handle?.name ?? suggestedName;
+    return { filename: handle?.name ?? suggestedName, handle };
+  }
+
+  const exportFile = () => act(async ppu => {
+    const written = await put(await exportProject(ppu, project!),
+      `${project!.filename.replace(/\.[^.]*$/, "")}${EXPORT_EXTENSION}`, EXPORT_EXTENSION, null);
+    return written ? L(`已匯出 ${written.filename}`, `Exported ${written.filename}`) : L("未匯出。", "Not exported.");
+  });
+
+  const save = (saveAs: boolean) => act(async ppu => {
+    // Unchanged: exactly the same bytes. Otherwise the Manager makes the new file.
+    const made = project && !file ? project : await makeProject(ppu, project?.view.icpn ?? icpn!,
+      project ? { project_base64: project.base64 } : config!.value!, file!);
+    const written = await put(made.base64, project?.filename ?? `${(file!.name.replace(/\.[^.]*$/, "") || "project")}${EXTENSION}`,
+      EXTENSION, saveAs ? null : project?.handle ?? null);
+    if (!written) return L("未儲存。", "Not saved.");
+    const { filename, handle } = written;
     // Only what was written is what a START may run.
     onProject({ view: made.view, base64: made.base64, filename, handle });
     return handle ? L(`已儲存 ${filename}`, `Saved ${filename}`)
@@ -201,8 +216,11 @@ export function ProjectFiles({ alias, disabled, project, onProject, file, icpn, 
       {config !== undefined && <>
         <button type="button" disabled={off || Boolean(missing)} title={missing ?? undefined} onClick={() => void save(false)}>{L("儲存 Project", "Save Project")}</button>
         <button type="button" disabled={off || Boolean(missing)} title={missing ?? undefined} onClick={() => void save(true)}>{L("另存 Project…", "Save As…")}</button>
+        {project?.view.fpga_image && <button type="button" disabled={off || Boolean(file)}
+          title={L("包含燒錄程式，可在另一台 Controller 開啟", "With its programming engine, for another Controller")}
+          onClick={() => void exportFile()}>{L("匯出 Project…", "Export Project…")}</button>}
       </>}
-      <input ref={input} type="file" hidden disabled={off} aria-label="Project file to open" accept={`${EXTENSION},application/octet-stream`}
+      <input ref={input} type="file" hidden disabled={off} aria-label="Project file to open" accept={`${EXTENSION},${EXPORT_EXTENSION},application/octet-stream`}
         onChange={event => { const picked = event.target.files?.[0]; event.target.value = ""; if (picked) void open(picked); }} />
       <b data-project-name>{project ? `${project.filename}${file ? " *" : ""}` : L("沒有開啟的 Project", "No Project open")}</b>
       {config && missing && <small>{missing}</small>}

@@ -1,0 +1,21 @@
+PLASMA OpenOCD Engine
+=====================
+The file in payload/ is OpenOCD with the PLASMA SWD driver, for linux-armv7l.
+
+License of the whole program: GNU General Public License, version 2 or later
+(GPL-2.0.txt). It comes WITHOUT ANY WARRANTY.
+
+It is a changed version of OpenOCD. The changes are the PLASMA driver, added by
+source/plasma/scripts/ci/inject-plasma-openocd5088-native.py, and one more target
+configuration file.
+
+Source, complete, in this package:
+  source/openocd   OpenOCD, commit in programmer-package.json;
+                   more licence texts: source/openocd/COPYING, source/openocd/LICENSES
+  source/jimtcl    Jim Tcl, linked in; licence: source/jimtcl/LICENSE
+  source/plasma    PLASMA driver and the build scripts
+Build: source/plasma/scripts/build-plasma-openocd.sh with
+source/plasma/release/plasma-openocd-engine.json.
+
+Not in this package: libc, libm, libusb-1.0 and libgpiod. The program uses those of
+the operating system.
