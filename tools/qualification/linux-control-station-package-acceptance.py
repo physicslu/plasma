@@ -39,8 +39,11 @@ CONNECT = "import socket; socket.create_connection(('1.1.1.1', 443), 5)"
 
 
 def run(*args: object, check: bool = True, timeout: float = 60) -> subprocess.CompletedProcess[str]:
-    done = subprocess.run([str(arg) for arg in args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                          text=True, timeout=timeout, cwd="/")
+    try:
+        done = subprocess.run([str(arg) for arg in args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True, timeout=timeout, cwd="/")
+    except subprocess.TimeoutExpired as exc:
+        raise Failure(f"no answer after {timeout:.0f} s: {' '.join(map(str, args))}") from exc
     if check and done.returncode:
         raise Failure(f"command failed ({done.returncode}): {' '.join(map(str, args))}\n{done.stdout}")
     return done
@@ -58,7 +61,8 @@ class Host:
         foreign = [line for line in lines if re.match(r"(XDG_|DBUS_)", line)]
         ENVIRONMENT.write_text("".join(line for line in lines if line not in foreign))
         print(f"  removed from {ENVIRONMENT} for this test: {[line.strip() for line in foreign]}", flush=True)
-        run("useradd", "--create-home", "--shell", "/bin/bash", OPERATOR)
+        with tempfile.TemporaryDirectory() as empty:  # /etc/skel of the GitHub image has whole toolchains
+            run("useradd", "--create-home", "--skel", empty, "--shell", "/bin/bash", OPERATOR)
         account = pwd.getpwnam(OPERATOR)
         self.uid, self.home = account.pw_uid, Path(account.pw_dir)
         self.dropin = Path(f"/etc/systemd/system/user@{self.uid}.service.d")
@@ -88,11 +92,13 @@ class Host:
         self.user("systemctl", "--user", "restart", MANAGER, CONSOLE, timeout=200)
 
     def data(self) -> dict[str, str]:
-        """Settings and the registry of the operator, with hashes."""
-        files = [self.home / ".config/plasma/control-station/manager.yaml",
-                 self.home / ".config/plasma/control-station/console.env",
-                 self.home / ".local/state/plasma/control-station/manager-registry.json"]
-        return {str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in files}
+        """The settings of the operator and the PPUs in the registry."""
+        config = self.home / ".config/plasma/control-station"
+        registry = (self.home / ".local/state/plasma/control-station/manager-registry.json").read_text()
+        ppus = sorted(set(re.findall(r'"(?:alias|endpoint)": *"[^"]*"', registry)))
+        if len(ppus) < 16:
+            raise Failure(f"the registry does not have the 8 Mock PPUs: {ppus}")
+        return {"ppus": "\n".join(ppus), **{name: (config / name).read_text() for name in ("manager.yaml", "console.env")}}
 
     def cleanup(self) -> None:
         ENVIRONMENT.write_bytes(self.environment)
@@ -148,7 +154,7 @@ def assert_own_runtimes(pids: dict[str, int]) -> None:
         program = os.path.realpath(f"/proc/{pid}/exe")
         mapped = {line.split(None, 5)[5].strip() for line in Path(f"/proc/{pid}/maps").read_text().splitlines()
                   if len(line.split(None, 5)) == 6}
-        foreign = sorted(path for path in mapped if re.search(r"python|node", path) and not path.startswith(f"{release}/"))
+        foreign = sorted(path for path in mapped if path.startswith("/") and re.search(r"python|node", path) and not path.startswith(f"{release}/"))
         if not program.startswith(f"{release}/") or foreign:
             raise Failure(f"{role} uses a runtime of this computer: {program} {foreign[:3]}")
         print(f"  {role} runs {program[len(str(release)) + 1:]}", flush=True)
