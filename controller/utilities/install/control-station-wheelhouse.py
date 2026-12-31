@@ -116,6 +116,18 @@ def wheel_license_inventory(directory: Path) -> tuple[dict, dict[str, bytes]]:
 RUNTIME_INPUT_WHEELS = {"fastapi", "uvicorn", "pydantic-core", "fastapi-offline", "pyyaml"}
 
 
+# Exact versions and hashes of everything a product build may download. A build
+# never picks a version itself; see docs/deployment/runtime-policy.md.
+SOURCE_LOCKS = {"runtime": "requirements/controller.lock", "backend": "requirements/build-backend.lock"}
+
+
+def _source_lock(project: Path, group: str) -> tuple[Path, set[str]]:
+    path = project / SOURCE_LOCKS[group]
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"missing dependency lock: {SOURCE_LOCKS[group]}")
+    return path, set(re.findall(r"--hash=sha256:([0-9a-f]{64})\b", path.read_text(encoding="utf-8")))
+
+
 def _input_requirements(project: Path) -> dict:
     # The existing build backend remains authoritative. Do not introduce
     # a second list of application or runtime dependencies.
@@ -156,6 +168,9 @@ def _resolved_manifest(project: Path, inputs: Path) -> dict:
             raise ValueError("unexpected resolved wheel input file")
         if b"plasma-multichannel==" in expected:
             raise ValueError("application distribution cannot enter dependency inputs")
+        _, approved = _source_lock(project, name)
+        if any(hashlib.sha256(p.read_bytes()).hexdigest() not in approved for p in folder.glob("*.whl")):
+            raise ValueError("resolved wheel is not in the dependency lock: " + name)
         locks[name] = hashlib.sha256(expected).hexdigest()
     return {"schema": "plasma.controller.resolved-inputs.v1",
             "target": release_target(), "python_version": platform.python_version(),
@@ -165,10 +180,11 @@ def _resolved_manifest(project: Path, inputs: Path) -> dict:
 
 
 def resolve_inputs(project: Path, inputs: Path) -> dict:
-    """Connected dependency resolution, before any application wheel is built.
+    """Download the locked dependencies, before any application wheel is built.
 
-    This creates an immutable candidate input lock, not a claim that future
-    package-index resolutions will pick the same dependency versions.
+    Versions and hashes come from the committed locks only, so another day or
+    another index cannot change them. The project's own requirements must be
+    satisfied by exactly these files, or the lock is out of date.
     """
     inputs.mkdir(parents=True, exist_ok=False)
     try:
@@ -177,7 +193,11 @@ def resolve_inputs(project: Path, inputs: Path) -> dict:
             folder = inputs / name
             folder.mkdir()
             subprocess.run([sys.executable, "-m", "pip", "--disable-pip-version-check",
-                            "download", "--only-binary=:all:", "--dest", str(folder),
+                            "download", "--only-binary=:all:", "--require-hashes", "--dest", str(folder),
+                            "-r", str(_source_lock(project, name)[0])], check=True, env=_resolver_environment())
+            subprocess.run([sys.executable, "-m", "pip", "--disable-pip-version-check",
+                            "install", "--dry-run", "--quiet", "--ignore-installed", "--no-index",
+                            "--only-binary=:all:", "--find-links", str(folder),
                             *requirements[name]], check=True, env=_resolver_environment())
             (folder / "requirements.lock").write_bytes(lock_bytes(folder, required=required))
         manifest = _resolved_manifest(project, inputs)
@@ -339,17 +359,11 @@ def build_locked(project: Path, directory: Path, inputs: Path) -> None:
 
 
 def build(project: Path, directory: Path) -> None:
-    directory = directory.resolve()
-    directory.mkdir(parents=True, exist_ok=False)
-    with tempfile.TemporaryDirectory(prefix="plasma-controller-product-source-") as temporary:
-        source = Path(temporary) / "source"
-        stage_product_source(project.resolve(), source)
-        subprocess.run([
-            sys.executable, "-m", "pip", "--disable-pip-version-check", "wheel",
-            "--only-binary=:all:", "--wheel-dir", str(directory),
-            str(source) + "[controller]",
-        ], check=True)
-    (directory / "requirements.lock").write_bytes(lock_bytes(directory))
+    """Download the locked inputs, then build from them alone."""
+    with tempfile.TemporaryDirectory(prefix="plasma-controller-inputs-") as temporary:
+        inputs = Path(temporary) / "inputs"
+        resolve_inputs(project.resolve(), inputs)
+        build_locked(project, directory.resolve(), inputs)
 
 
 def install(directory: Path, target: Path) -> None:

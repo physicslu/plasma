@@ -1,6 +1,7 @@
 from __future__ import annotations
 from product_catalog_fixture import product_catalog_inputs
 
+import hashlib
 import importlib.util
 import json
 import subprocess
@@ -349,6 +350,9 @@ def test_controller_resolved_inputs_bind_dependency_bytes_and_project(tmp_path: 
     for group, names in (("runtime", tool.RUNTIME_INPUT_WHEELS), ("backend", {"setuptools", "wheel"})):
         folder = inputs / group
         (folder / "requirements.lock").write_bytes(tool.lock_bytes(folder, required=names))
+    (project / "requirements").mkdir()
+    for group, relative in tool.SOURCE_LOCKS.items():
+        shutil.copyfile(inputs / group / "requirements.lock", project / relative)
     manifest = tool._resolved_manifest(project, inputs)
     (inputs / "resolved.json").write_text(json.dumps(manifest), encoding="utf-8")
     assert tool.validate_resolved_inputs(project, inputs) == manifest
@@ -358,6 +362,14 @@ def test_controller_resolved_inputs_bind_dependency_bytes_and_project(tmp_path: 
     with pytest.raises(ValueError, match="resolved input lock mismatch"):
         tool.validate_resolved_inputs(project, inputs)
     wheel.write_bytes(original)
+    # A wheel that the committed lock does not name is refused, even when the
+    # download folder agrees with itself.
+    committed = project / tool.SOURCE_LOCKS["runtime"]
+    approved = committed.read_text(encoding="utf-8")
+    committed.write_text(approved.replace(hashlib.sha256(original).hexdigest(), "0" * 64), encoding="utf-8")
+    with pytest.raises(ValueError, match="not in the dependency lock"):
+        tool.validate_resolved_inputs(project, inputs)
+    committed.write_text(approved, encoding="utf-8")
     with (project / "pyproject.toml").open("a", encoding="utf-8") as stream:
         stream.write("\n# changed recipe\n")
     with pytest.raises(ValueError, match="identity mismatch"):
@@ -717,3 +729,38 @@ def test_split_namespace_package_source_and_artifacts(tmp_path: Path, monkeypatc
     (gateway / "__init__.py").touch()
     with pytest.raises(ValueError, match="invalid package source"):
         tool.package_sources(project)
+
+
+def _locked_versions(path: Path) -> dict[str, str]:
+    import re
+    return {re.sub(r"[-_.]+", "-", name).lower(): version for name, version in
+            re.findall(r"^([A-Za-z0-9._-]+)==([^ ;\\\n]+)", path.read_text(encoding="utf-8"), re.M)}
+
+
+def test_ci_tests_the_versions_that_the_products_ship() -> None:
+    project = ROOT / "software/python"
+    tested = _locked_versions(project / "ci-constraints.txt")
+    for name in ("controller", "ppu", "build-backend"):
+        shipped = _locked_versions(project / f"requirements/{name}.lock")
+        assert shipped
+        differs = {k: (v, tested.get(k)) for k, v in shipped.items() if k in tested and tested[k] != v}
+        assert not differs, f"{name}.lock and ci-constraints.txt differ: {differs}"
+    controller = _locked_versions(project / "requirements/controller.lock")
+    assert controller.keys() <= tested.keys()
+    assert _locked_versions(project / "requirements/ppu.lock").items() <= controller.items()
+
+
+def test_product_builds_download_only_locked_bytes(monkeypatch, tmp_path: Path) -> None:
+    tool = runtime._wheelhouse_tool()
+    calls = []
+
+    def refuse(command, **_):
+        calls.append(command)
+        raise RuntimeError("no network in this test")
+
+    monkeypatch.setattr(tool.subprocess, "run", refuse)
+    with pytest.raises(RuntimeError, match="no network"):
+        tool.build(ROOT / "software/python", tmp_path / "wheelhouse")
+    assert len(calls) == 1 and "download" in calls[0] and "--require-hashes" in calls[0]
+    assert calls[0][-2:] == ["-r", str(ROOT / "software/python/requirements/controller.lock")]
+    assert not (tmp_path / "wheelhouse").exists()

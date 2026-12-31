@@ -106,7 +106,10 @@ jobs:
           python-version: "3.12"
 
       - name: Install PPU build and test dependencies
-        run: python -m pip install ./software/python pytest
+        # The Runtime ships the PyYAML of this environment, so it is locked first.
+        run: |
+          python -m pip install --require-hashes --only-binary=:all: -r software/python/requirements/ppu.lock
+          python -m pip install ./software/python pytest
 
       - name: Verify merged PR validation evidence for PPU packaging regression
         id: packaging-evidence

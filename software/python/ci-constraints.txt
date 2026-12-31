@@ -3,19 +3,20 @@
 #
 # A PR and its merge must install identical distributions, or the PR validation
 # receipt is a MISS and main re-runs the whole suite. Refresh this file in its
-# own PR; add a pin here when a dependency is added.
+# own PR; add a pin here when a dependency is added. Packages that the product
+# ships have the versions of requirements/controller.lock (tested).
 
 # Build backend (--build-constraint): its version is written into wheel metadata.
 setuptools==84.2.1
 
 # Direct and transitive test dependencies (-c).
 annotated-doc==0.0.7
-annotated-types==0.8.0
-anyio==4.16.0
+annotated-types==0.9.0
+anyio==4.17.0
 certifi==2026.11.20
 click==8.5.1
 coverage==7.18.0
-fastapi==0.168.4
+fastapi==0.170.8
 fastapi-offline==1.7.7
 h11==0.16.0
 httpcore==1.0.9
