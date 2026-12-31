@@ -102,7 +102,7 @@ The package brings the locked Python and Node.js of `release/product-runtimes.js
 
 The target does not run `npm install`, Git, Vite, Vinext CLI, or Wrangler. The Manager packages come from the wheels in the package, without a network.
 
-CI proves this with the real PKG: the firewall of macOS refuses everything that leaves the Mac, for operator and root, and the Python and Node.js of the Mac are taken away. Install, start, Mock Batch, failed upgrade with rollback, upgrade, restart and uninstall then run. Not tested: an Intel Mac, macOS 11, a customer's Mac. The package is not signed and not notarized.
+CI proves this with the real PKG: the firewall of macOS refuses everything that leaves the Mac, for operator and root, and the Python and Node.js of the Mac are taken away. Install, start, Mock Batch, failed upgrade with rollback, upgrade, restart and uninstall then run. The network is off for each of these actions, and on in between, because the CI host needs it. Not tested: an Intel Mac, macOS 11, a customer's Mac. The package is not signed and not notarized.
 
 ## 4. Service contract
 

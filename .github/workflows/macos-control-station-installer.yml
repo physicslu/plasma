@@ -136,6 +136,7 @@ jobs:
             --output-dir "$RUNNER_TEMP/controller-rollback-fixture" \
             --runtime-archives "$RUNNER_TEMP/plasma-runtime-archives"
       - name: Install, start, upgrade, roll back and uninstall without a network and without Python or Node.js of the Mac
+        timeout-minutes: 25
         shell: /bin/bash -euo pipefail {0}
         run: |
           # Same content under the identity of the parent commit. Never a product.

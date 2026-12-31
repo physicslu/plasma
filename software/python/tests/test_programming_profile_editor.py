@@ -1047,3 +1047,56 @@ def test_the_user_decides_and_the_receipt_says_what_ran(
     receipt = workflow.run_status("z2", batch["units"][0]["attempts"][-1]["run_id"])["run"]["receipt"]
     assert receipt["provider_settings"]["effective"] == ran
     assert receipt["verification"] == ("PERFORMED" if verify else "NOT_PERFORMED")
+
+
+def paced_batch(tmp_path, catalog_db, pacing, image, *, operations=("erase", "program", "verify"),
+                filename="fw.bin"):
+    from .test_bundle_programming_workflow import register_resource
+    from .test_native_stm32f1_programmer import ROUTE
+
+    base = bundle_v3.parse_route(json.loads(ROUTE.read_text()))
+    document = json.loads(profile_v2.builtin_profile(base).canonical_json)
+    document["provider"]["settings"].update(programming_pacing_us=pacing)
+    batches, workflow, gateway = batch_rig(tmp_path, catalog_db, register_resource(
+        profile_v2.apply_profile(base, snapshot(document))))
+    shutil.copy(ROUTE, tmp_path / "routes")
+    view = workflow.profiles.create({"display_name": "Paced", "base_route_id": base.route_id,
+                                     "profile": document})["profile"]
+    body = _batch_body(workflow, {"profile_id": view["profile_id"], "revision": 1},
+                       operations=list(operations))
+    if image is not None:
+        body.update(image_base64=base64.b64encode(image).decode(), image_filename=filename)
+    return batches, gateway, body
+
+
+# 65,536 bytes are 32,768 Flash writes: 5,493 us fit into 180 s, 5,494 us do not.
+@pytest.mark.parametrize("pacing,size,refused", [
+    (5_493, 65_536, False), (5_494, 65_536, True), (5_494, 65_534, True),
+    (1_000_000, 360, False), (1_000_000, 361, True)])
+def test_a_pacing_that_cannot_fit_into_the_job_is_refused_before_start(
+        tmp_path, catalog_db, pacing, size, refused):
+    batches, gateway, body = paced_batch(tmp_path, catalog_db, pacing, b"\x5a" * size)
+    if not refused:
+        batch = batches.status_batch(batches.start_batch(body)["batch"]["batch_id"])["batch"]
+        assert batch["outcome"] == "PASS", batch
+        # The time that was checked is the time the PPU gets.
+        assert {post["timeout_s"] for job in gateway.jobs.values() for post in job.posts} == {profile_v2.JOB_TIMEOUT_S}
+        return
+    with pytest.raises(ProgrammingError) as denied:
+        batches.start_batch(body)
+    assert (denied.value.status, denied.value.code) == (422, "pacing_exceeds_job_time")
+    assert not batches._batches and not gateway.jobs
+    # The start_id was not used up: the same request with a smaller Image starts.
+    body["image_base64"] = base64.b64encode(b"\x5a" * 128).decode()
+    assert batches.start_batch(body)["batch"]["batch_id"]
+
+
+@pytest.mark.parametrize("operations,image,filename", [
+    (("verify",), b"\x5a" * 1024, "fw.bin"),
+    (("erase", "program", "verify"), b":020000040800F2\n" + b":0100000001FE\n"
+     + b":00000001FF\n" * 1 + b"\n" * 1024, "fw.hex")])
+def test_the_ppu_alone_judges_a_job_without_program_and_an_intel_hex_file(
+        tmp_path, catalog_db, operations, image, filename):
+    batches, _, body = paced_batch(tmp_path, catalog_db, 1_000_000, image,
+                                   operations=operations, filename=filename)
+    assert batches.start_batch(body)["batch"]["batch_id"]
