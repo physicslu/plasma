@@ -109,24 +109,9 @@ The patch fails closed on version/layout drift and runs at build time; the insta
 
 ## Self-contained runtime ownership
 
-The MSI contains pinned runtimes:
+The MSI contains its own Python and Node.js. `release/product-runtimes.json` fixes their version, address and SHA-256; `product-runtimes.py fetch` checks them, and the MSI build refuses any other runtime. `windows-installer.json` records what was used.
 
-```text
-CPython 3.12.10 Windows embeddable x64
-Node.js 22.23.0 Windows x64
-```
-
-Pinned source archive digests:
-
-```text
-CPython 3.12.10 embed-amd64 ZIP
-4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3
-
-Node.js 22.23.0 win-x64 ZIP
-425a5bd68cc95e8eb16bcccd0a75081b48983fc6a26f67126bd4d6c7198231e8
-```
-
-The service launchers bind only to bundled runtime paths under the immutable release. They do not inspect user/machine PATH or alternate Python registrations.
+The service launchers bind only to bundled runtime paths under the immutable release. They do not inspect user/machine PATH or alternate Python registrations, and they ignore `NODE_OPTIONS`, `NODE_PATH` and the `PYTHON*` variables of the computer. Python and Node.js of the computer are not changed.
 
 ## MSI build
 

@@ -92,10 +92,6 @@ def test_windows_installer_contract_constants_are_pinned() -> None:
     assert module.WINSW_VERSION == "2.12.0"
     assert module.WINSW_X64_SHA256 == "05b82d46ad331cc16bdc00de5c6332c1ef818df8ceefcd49c726553209b3a0da"
     assert module.WIX_TOOLSET_VERSION == "5.0.2"
-    assert module.BUNDLED_PYTHON_VERSION == "3.12.10"
-    assert "3.12.10 x64" in module.BUNDLED_PYTHON_SOURCE
-    assert module.BUNDLED_NODE_VERSION == "22.23.0"
-    assert module.BUNDLED_NODE_ARCHIVE_SHA256 == "425a5bd68cc95e8eb16bcccd0a75081b48983fc6a26f67126bd4d6c7198231e8"
     assert module.normalize_architecture("AMD64") == "x86_64"
     with pytest.raises(module.WindowsInstallerError):
         module.normalize_architecture("arm64")
@@ -187,6 +183,16 @@ def test_windows_acceptance_requires_packaged_css_and_javascript_assets() -> Non
     assert "Windows installer Control Station entry/assets after SCM restart: PASS" in source
 
 
+def _runtimes():
+    return _load()._runtimes_tool()
+
+
+def _as_locked(root: Path, name: str) -> Path:
+    tool = _runtimes()
+    (root / tool.RECORD).write_text(json.dumps(tool.record(tool.load_lock(), name, "windows-x86_64")), encoding="utf-8")
+    return root
+
+
 def _fake_python_runtime(root: Path) -> Path:
     root.mkdir(parents=True)
     for name in ("python.exe", "python3.dll", "python312.dll", "LICENSE.txt",
@@ -195,14 +201,14 @@ def _fake_python_runtime(root: Path) -> Path:
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes((name + "\n").encode())
-    return root
+    return _as_locked(root, "python")
 
 
 def _fake_node_runtime(root: Path) -> Path:
     root.mkdir(parents=True)
     (root / "node.exe").write_bytes(b"node\n")
     (root / "LICENSE").write_text("node license\n", encoding="utf-8")
-    return root
+    return _as_locked(root, "node")
 
 
 def test_stage_and_wix_source_keep_scm_mutable_config_and_bundled_runtime_boundaries(
@@ -219,6 +225,10 @@ def test_stage_and_wix_source_keep_scm_mutable_config_and_bundled_runtime_bounda
         "LICENSE-WINSW.txt",
     ):
         (packaging / name).write_text(name + "\n", encoding="utf-8")
+
+    licenses = repo / "controller/packaging/licenses"
+    licenses.mkdir()
+    (licenses / "python-components.txt").write_text("licenses\n", encoding="utf-8")
 
     runtime = tmp_path / "runtime"
     (runtime / "console").mkdir(parents=True)
@@ -261,8 +271,12 @@ def test_stage_and_wix_source_keep_scm_mutable_config_and_bundled_runtime_bounda
     assert manifest["program_files_root"] == rf"%ProgramFiles%\Plasma\releases\{release_id}"
     assert manifest["runtime_ownership"] == "bundled"
     assert "external_prerequisites" not in manifest
-    assert manifest["bundled_runtimes"]["python"]["version"] == "3.12.10"
-    assert manifest["bundled_runtimes"]["node"]["version"] == "22.23.0"
+    lock = _runtimes().load_lock()
+    for name in ("python", "node"):
+        bundled = manifest["bundled_runtimes"][name]
+        assert bundled["version"] == lock[name]["version"]
+        assert bundled["archive_sha256"] == lock[name]["archives"]["windows-x86_64"]["sha256"]
+    assert (release_root / "THIRD_PARTY_LICENSES" / "Python-components.txt").is_file()
 
     wxs = tmp_path / "installer.wxs"
     module.generate_wix_source(
@@ -1017,3 +1031,69 @@ def test_installed_mock_reopens_its_store_after_batch(tmp_path):
     reopened.maintain_receipts()
     assert reopened.pending_evidence_ids() == ["open"]
     assert sorted(path.name for path in tmp_path.iterdir()) == [".diag-bad", "open"]
+
+
+def test_msi_refuses_a_runtime_that_is_not_the_locked_one(tmp_path: Path) -> None:
+    module = _load()
+    node = _fake_node_runtime(tmp_path / "node")
+    python = _fake_python_runtime(tmp_path / "python")
+    record = python / _runtimes().RECORD
+    other = json.loads(record.read_text(encoding="utf-8")) | {"archive_sha256": "0" * 64}
+    for change in (lambda: record.write_text(json.dumps(other), encoding="utf-8"), record.unlink):
+        change()
+        with pytest.raises(module.WindowsInstallerError, match="locked runtime|not fetched"):
+            module._stage_bundled_runtimes(release_root=tmp_path / "release", python_runtime_dir=python, node_runtime_dir=node)
+    assert not (tmp_path / "release").exists()
+
+
+def test_runtime_lock_is_complete_and_packaging_builds_with_its_node() -> None:
+    lock = _runtimes().load_lock()
+    platforms = {"windows-x86_64", "macos-arm64", "macos-x86_64", "linux-x86_64"}
+    for name in ("python", "node"):
+        assert lock[name]["archives"].keys() == platforms and lock[name]["license"]
+        for archive in lock[name]["archives"].values():
+            assert re.fullmatch(r"[0-9a-f]{64}", archive["sha256"]) and lock[name]["version"] in archive["url"]
+    for workflow in ("windows-control-station-installer", "macos-control-station-installer", "control-station-runtime"):
+        text = (REPO_ROOT / f".github/workflows/{workflow}.yml").read_text(encoding="utf-8")
+        assert re.findall(r'node-version: "([^"]+)"', text) == [lock["node"]["version"]]
+
+
+def test_fetch_takes_only_the_locked_bytes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+    import tarfile
+    import zipfile
+
+    tool = _runtimes()
+    copy = tmp_path / "copy"
+    copy.mkdir()
+    with tarfile.open(copy / "python.tar.gz", "w:gz") as archive:
+        info = tarfile.TarInfo("python/python.exe")
+        info.size = 3
+        archive.addfile(info, io.BytesIO(b"exe"))
+    with zipfile.ZipFile(copy / "node.zip", "w") as archive:
+        for name in ("node-v1/node.exe", "node-v1/LICENSE", "node-v1/npm.cmd"):
+            archive.writestr(name, name)
+    lock = {name: {"version": "1", "archives": {"p": {"url": f"https://example.invalid/{file}",
+                   "sha256": hashlib.sha256((copy / file).read_bytes()).hexdigest()}}}
+            for name, file in (("python", "python.tar.gz"), ("node", "node.zip"))}
+    monkeypatch.setattr(tool, "load_lock", lambda: lock)
+    tool.fetch("p", tmp_path / "good", copy)
+    assert tool.verify_runtime(tmp_path / "good/python", "python", "p")["version"] == "1"
+    assert sorted(p.name for p in (tmp_path / "good/node").iterdir()) == ["LICENSE", "node.exe", tool.RECORD]
+    with (copy / "python.tar.gz").open("ab") as stream:
+        stream.write(b"x")
+    with pytest.raises(tool.RuntimeLockError, match="SHA-256 mismatch"):
+        tool.fetch("p", tmp_path / "bad", copy)
+    assert not (tmp_path / "bad/python").exists()
+    with pytest.raises(tool.RuntimeLockError, match="no locked python for other"):
+        tool.fetch("other", tmp_path / "none", copy)
+    with pytest.raises(tool.RuntimeLockError, match="not https"):
+        tool._download("http://example.invalid/python.tar.gz", tmp_path / "x")
+
+
+def test_console_service_clears_node_settings_of_the_computer() -> None:
+    import xml.etree.ElementTree as ET
+
+    service = ET.parse(REPO_ROOT / "controller/packaging/windows/plasma-console-service.xml").getroot()
+    values = {item.get("name"): item.get("value") for item in service.findall("env")}
+    assert values["NODE_OPTIONS"] == "" and values["NODE_PATH"] == ""

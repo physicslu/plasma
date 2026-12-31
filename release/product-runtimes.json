@@ -1,0 +1,50 @@
+{
+  "schema": "plasma.product-runtimes.v1",
+  "comment": "Python and Node.js that PLASMA products bring along. Policy: docs/deployment/runtime-policy.md",
+  "python": {
+    "version": "3.12.16",
+    "source": "https://github.com/astral-sh/python-build-standalone/releases/tag/20261215",
+    "license": "PSF-2.0",
+    "archives": {
+      "windows-x86_64": {
+        "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-x86_64-pc-windows-msvc-install_only_stripped.tar.gz",
+        "sha256": "51ce1061f62891598a63d3adefd55d4e6381ac82f2d2dbc7fe352511789831da"
+      },
+      "macos-arm64": {
+        "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-aarch64-apple-darwin-install_only_stripped.tar.gz",
+        "sha256": "608715a9847420a9928bdf8d2fb8138b85fdd688880a5f957c25513160597255"
+      },
+      "macos-x86_64": {
+        "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-x86_64-apple-darwin-install_only_stripped.tar.gz",
+        "sha256": "c6383b7e07bfda82bde259e716b1a66b57e794601bc883c4a60a14d5685fa995"
+      },
+      "linux-x86_64": {
+        "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
+        "sha256": "482ab7e324d42b0701f9ae88a8a86e9591b84a9a89d69e91d760796474609aad"
+      }
+    }
+  },
+  "node": {
+    "version": "22.24.0",
+    "source": "https://nodejs.org/download/release/v22.24.0/",
+    "license": "MIT",
+    "archives": {
+      "windows-x86_64": {
+        "url": "https://nodejs.org/download/release/v22.24.0/node-v22.24.0-win-x64.zip",
+        "sha256": "4263b6f719b291ceec663d4416100e745429f3981e76eb97d362409e635e3366"
+      },
+      "macos-arm64": {
+        "url": "https://nodejs.org/download/release/v22.24.0/node-v22.24.0-darwin-arm64.tar.gz",
+        "sha256": "3c50870c74752340f1413be9b5005f1b1d71dbbe8e1a890a9425568614a75b5b"
+      },
+      "macos-x86_64": {
+        "url": "https://nodejs.org/download/release/v22.24.0/node-v22.24.0-darwin-x64.tar.gz",
+        "sha256": "c31d8e8e0312aa534472f9bbc08745cc00df11ec32038a29a52c34a486478741"
+      },
+      "linux-x86_64": {
+        "url": "https://nodejs.org/download/release/v22.24.0/node-v22.24.0-linux-x64.tar.xz",
+        "sha256": "d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2"
+      }
+    }
+  }
+}

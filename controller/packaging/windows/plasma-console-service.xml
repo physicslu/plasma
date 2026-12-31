@@ -4,6 +4,9 @@
   <description>Plasma operator Console and same-host BFF</description>
   <executable>%BASE%\..\host-runtime\node\node.exe</executable>
   <arguments>--require "%BASE%\console-environment.cjs" "%BASE%\..\runtime\console\server.js"</arguments>
+  <!-- Node.js settings of the customer's computer must not reach this service. -->
+  <env name="NODE_OPTIONS" value="" />
+  <env name="NODE_PATH" value="" />
   <env name="HOST" value="127.0.0.1" />
   <env name="PORT" value="18000" />
   <env name="PLASMA_FLEET_UI_ENABLED" value="1" />

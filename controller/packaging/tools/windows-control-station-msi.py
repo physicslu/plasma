@@ -21,10 +21,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 WINSW_VERSION = "2.12.0"
 WINSW_X64_SHA256 = "05b82d46ad331cc16bdc00de5c6332c1ef818df8ceefcd49c726553209b3a0da"
 WIX_TOOLSET_VERSION = "5.0.2"
-BUNDLED_PYTHON_VERSION = "3.12.10"
-BUNDLED_PYTHON_SOURCE = "CPython full distribution from actions/setup-python@v5 (3.12.10 x64)"
-BUNDLED_NODE_VERSION = "22.23.0"
-BUNDLED_NODE_ARCHIVE_SHA256 = "425a5bd68cc95e8eb16bcccd0a75081b48983fc6a26f67126bd4d6c7198231e8"
+RUNTIME_PLATFORM = "windows-x86_64"
 UPGRADE_CODE = "3A273357-8467-4C07-A06E-B40F8D1531E7"
 SERVICE_MANAGER = "PlasmaManager"
 WIX_UTIL_EXTENSION = "WixToolset.Util.wixext"  # the workflow installs the version of WiX itself
@@ -51,6 +48,10 @@ def _release_tool(repo_root: Path):
 
 def _runtime_tool(repo_root: Path):
     return _load(repo_root / "controller" / "packaging" / "tools" / "control-station-runtime.py", "plasma_windows_runtime")
+
+
+def _runtimes_tool():
+    return _load(Path(__file__).resolve().parent / "product-runtimes.py", "plasma_product_runtimes")
 
 
 def normalize_architecture(machine: str) -> str:
@@ -111,7 +112,7 @@ def _require_file(root: Path, relative: str, label: str) -> Path:
     return path
 
 
-def _stage_bundled_runtimes(*, release_root: Path, python_runtime_dir: Path, node_runtime_dir: Path) -> str:
+def _stage_bundled_runtimes(*, release_root: Path, python_runtime_dir: Path, node_runtime_dir: Path) -> tuple[str, dict]:
     python_runtime_dir = python_runtime_dir.resolve()
     node_runtime_dir = node_runtime_dir.resolve()
     if not python_runtime_dir.is_dir():
@@ -132,6 +133,14 @@ def _stage_bundled_runtimes(*, release_root: Path, python_runtime_dir: Path, nod
         node_license = node_runtime_dir / "LICENSE.txt"
     if not node_license.is_file() or node_license.stat().st_size <= 0:
         raise WindowsInstallerError(f"bundled Node.js license is missing under {node_runtime_dir}")
+
+    # Only the locked archives may ship, not a runtime that the build host has.
+    tool = _runtimes_tool()
+    try:
+        records = {name: tool.verify_runtime(directory, name, RUNTIME_PLATFORM)
+                   for name, directory in (("python", python_runtime_dir), ("node", node_runtime_dir))}
+    except tool.RuntimeLockError as exc:
+        raise WindowsInstallerError(str(exc)) from exc
 
     host_runtime = release_root / "host-runtime"
     python_target = host_runtime / "python"
@@ -156,7 +165,7 @@ def _stage_bundled_runtimes(*, release_root: Path, python_runtime_dir: Path, nod
     shutil.copy2(node_runtime_dir / "node.exe", node_target / "node.exe")
     shutil.copy2(node_license, node_target / "LICENSE.txt")
 
-    return digest.hexdigest()
+    return digest.hexdigest(), records
 
 
 def stage_payload(
@@ -170,7 +179,7 @@ def stage_payload(
     release_root = staging_root / "release"
     bin_dir = release_root / "bin"
     shutil.copytree(runtime_dir, release_root / "runtime")
-    python_payload_sha256 = _stage_bundled_runtimes(
+    python_payload_sha256, runtimes = _stage_bundled_runtimes(
         release_root=release_root,
         python_runtime_dir=python_runtime_dir,
         node_runtime_dir=node_runtime_dir,
@@ -187,6 +196,7 @@ def stage_payload(
     licenses = release_root / "THIRD_PARTY_LICENSES"
     licenses.mkdir()
     shutil.copy2(packaging / "LICENSE-WINSW.txt", licenses / "WinSW.txt")
+    shutil.copy2(repo_root / "controller/packaging/licenses/python-components.txt", licenses / "Python-components.txt")
     installer_manifest = {
         "schema_version": 2,
         "product": "plasma",
@@ -202,17 +212,19 @@ def stage_payload(
         "runtime_ownership": "bundled",
         "bundled_runtimes": {
             "python": {
-                "version": BUNDLED_PYTHON_VERSION,
+                "version": runtimes["python"]["version"],
                 "executable": r"host-runtime\python\python.exe",
-                "source": BUNDLED_PYTHON_SOURCE,
+                "source": runtimes["python"]["url"],
+                "archive_sha256": runtimes["python"]["archive_sha256"],
                 "payload_sha256": python_payload_sha256,
                 "manager_venv": r"manager-venv\Scripts\python.exe",
                 "license": r"host-runtime\python\LICENSE.txt",
             },
             "node": {
-                "version": BUNDLED_NODE_VERSION,
+                "version": runtimes["node"]["version"],
                 "executable": r"host-runtime\node\node.exe",
-                "archive_sha256": BUNDLED_NODE_ARCHIVE_SHA256,
+                "source": runtimes["node"]["url"],
+                "archive_sha256": runtimes["node"]["archive_sha256"],
                 "license": r"host-runtime\node\LICENSE.txt",
             },
         },
@@ -356,8 +368,9 @@ def build_msi(
             python_runtime_dir=python_runtime_dir.resolve(), node_runtime_dir=node_runtime_dir.resolve(),
         )
         staged_python = release_root / "host-runtime" / "python" / "python.exe"
+        version_info = tuple(int(part) for part in _runtimes_tool().load_lock()["python"]["version"].split("."))
         subprocess.run([str(staged_python), "-I", "-B", "-c",
-                        "import sys, venv, ensurepip; assert sys.version_info[:3] == (3, 12, 10); assert ensurepip.version()"],
+                        f"import sys, venv, ensurepip; assert sys.version_info[:3] == {version_info}; assert ensurepip.version()"],
                        check=True)
         subprocess.run([str(staged_python), "-I", "-B", str(release_root / "runtime/manager/prepare-venv.py"),
                         "probe-release", "--runtime", str(release_root / "runtime")], check=True)
