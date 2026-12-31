@@ -426,8 +426,10 @@ Reuse reads nothing more and hands its identity read to the Reservation; a
 B1/B2/B3 decision first asks the existing Platform gate and `target_block`
 (PPU released, no run, no lease, Site idle), then runs the one Manager
 activation (`_activate_bundle`, `fpga_load=false`) under the Platform launch
-gate. Every PPU is activated before any Reservation is acquired, so no
-Reservation TTL waits on another PPU's B3. The Reservation then re-derives the
+gate. Up to eight PPUs of a Batch do this side by side (#1774), each with its
+own steps in order; a Stop or a shared control failure starts no further PPU,
+and those in work are settled first. Every PPU is activated before any
+Reservation is acquired, so no Reservation TTL waits on another PPU's B3. The Reservation then re-derives the
 identity under the PPU's own lock (a change in between fails closed), and a
 held Reservation refuses the asset quiesce lease B3 needs, so no activation
 can happen inside a Batch run; a Batch plan that would need one is refused
