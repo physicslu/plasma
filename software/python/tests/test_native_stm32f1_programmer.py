@@ -331,9 +331,10 @@ def test_nothing_is_written_after_an_error_or_a_timeout(tmp_path, chip, program_
 # What the program did before: it relied on the chip to hold the bus.
 READY = '''        if (flash_ready(100, "FLASH_PROGRAM_ERROR"))
             return -1;
+'''
+LOOP_END = '''            sleep_us((long)(left * 1e3) + 1);
     }
 '''
-UNCHECKED = "    }\n" + READY.replace("        if", "    if").replace("            r", "        r")[:-6]
 
 
 @pytest.mark.parametrize("nth,size", [(1, 4), (1, 1500), (2, 1500), (300, 1500)])  # (1, 4): the last one
@@ -341,8 +342,9 @@ def test_the_model_catches_a_program_that_does_not_wait(tmp_path, chip, program_
                                                              size):
     """The chip loses one half-word that arrives while it is busy, and reports no error."""
     source = (C_ROOT / "stm32f1/plasma_stm32f1.c").read_text()
-    assert source.count(READY) == 1
-    (tmp_path / "old.c").write_text(source.replace(READY, UNCHECKED))
+    assert source.count(READY) == source.count(LOOP_END) == 1
+    (tmp_path / "old.c").write_text(source.replace(READY, "").replace(
+        LOOP_END, LOOP_END + READY.replace("        ", "    ", 1)))
     old = build(tmp_path / "old", tmp_path / "old.c")
     chip.fault(f"lose-busy={nth}")
     adapter, _, _ = make_adapter(tmp_path, old, 5000)
@@ -355,6 +357,178 @@ def test_the_model_catches_a_program_that_does_not_wait(tmp_path, chip, program_
     adapter, _, _ = make_adapter(tmp_path, program_file, 5000)
     assert go(adapter, bind(d(size)))["result"] == "PASS"
     assert chip.memory[:size] == d(size) and not chip.did("early", "lost")
+
+
+# ------------------------------------------------ pacing and BSY check (#2052)
+
+def paced(us, busy_check=False):
+    return {"programming_settings": {"pacing_us": us, "busy_check": busy_check}}
+
+
+def gaps(chip) -> list[int]:
+    return [int(line[2], 16) for line in chip.did("gap")]
+
+
+@pytest.mark.parametrize("khz", [2000, 5000, 8000])
+@pytest.mark.parametrize("us", [70, 80])
+@pytest.mark.parametrize("size", [1, 2, 126, 1500, 2049])
+def test_without_the_busy_check_the_fpga_keeps_the_least_time(tmp_path, chip, program_file, khz,
+                                                              us, size):
+    adapter, _, _ = make_adapter(tmp_path, program_file, khz)
+    result = go(adapter, bind(d(size), **paced(us)))
+    assert (result["result"], result["safe_off"]) == ("PASS", True), result
+    assert result["flash_write"] == {"pacing_us": us, "busy_check": False,
+                                     "wait_extra_transfers": 0}
+    assert chip.memory[:size] == d(size) and half_words(chip) == list(range(0, size, 2))
+    assert not chip.did("wait", "dropped", "lost")
+    if size > 2:
+        assert min(gaps(chip)) >= us
+        # Not a wait on top of the transfers: they count.
+        assert sorted(gaps(chip))[len(gaps(chip)) // 2] <= max(us, 3 * 54e3 / khz) + 1
+
+
+def test_the_gap_test_sees_a_program_that_forgets_the_idle_clocks(tmp_path, chip):
+    source = (C_ROOT / "stm32f1/plasma_stm32f1.c").read_text()
+    assert source.count("data), idle_after_write);") == 1
+    (tmp_path / "fast.c").write_text(source.replace("data), idle_after_write);", "data), 8);"))
+    adapter, _, _ = make_adapter(tmp_path, build(tmp_path / "fast", tmp_path / "fast.c"), 5000)
+    go(adapter, bind(d(1500), **paced(80)))
+    assert min(gaps(chip)) < 80
+
+
+@pytest.mark.parametrize("lost", [0, 1, 300])
+def test_a_chip_slower_than_the_pacing(tmp_path, chip, program_file, lost):
+    """The shared recovery works as before and is counted; lost data is no PASS."""
+    chip.fault("slow-chip=90" + (f",lose-busy={lost}" if lost else ""))
+    adapter, _, _ = make_adapter(tmp_path, program_file, 5000)
+    result = go(adapter, bind(d(1500), **paced(80)))
+    assert result["safe_off"] is True and result["flash_write"]["wait_extra_transfers"] > 0
+    assert chip.did("wait")
+    if lost:
+        assert (result["result"], result["code"]) == ("FAIL", "VERIFY_MISMATCH"), result
+    else:
+        assert result["result"] == "PASS", result
+        assert half_words(chip) == list(range(0, 1500, 2)) and chip.memory[:1500] == d(1500)
+
+
+@pytest.mark.parametrize("last", [0, 5, 511, 512, 749])
+@pytest.mark.parametrize("fault,code", [("pgerr", "FLASH_PROGRAM_ERROR"),
+                                        ("program-hangs", None)])
+def test_without_the_busy_check_an_error_is_still_a_failure(tmp_path, chip, program_file, fault,
+                                                            code, last):
+    chip.fault(f"{fault}={last}")
+    adapter, _, _ = make_adapter(tmp_path, program_file)
+    result = go(adapter, bind(d(1500), **paced(80)), finalization="RESET_RUN")
+    assert (result["result"], result["failed_step"]) == ("FAIL", "program"), result
+    assert code in (None, result["code"]) and result["safe_off"] is True
+    assert result["finalization"]["execution"] == "NOT_EXECUTED"
+    block = (last // 512 + 1) * 512  # FLASH_SR is read at the end of each block
+    assert len(half_words(chip)) <= min(block, 750)
+
+
+@pytest.mark.parametrize("us", [0, 80, 1000])
+def test_with_the_busy_check_the_pacing_is_a_least_time_too(tmp_path, chip, program_file, us):
+    adapter, argvs, _ = make_adapter(tmp_path, program_file, 5000)
+    result = go(adapter, bind(d(300), **paced(us, True)))
+    assert result["result"] == "PASS" and result["flash_write"]["busy_check"] is True, result
+    assert min(gaps(chip)) >= us and not chip.did("early", "wait")
+    plain_log = chip.did("gap")
+    chip.log.unlink()
+    assert go(adapter, bind(d(300)))["result"] == "PASS"
+    assert not any("pacing" in arg for arg in argvs[1])  # an older Bundle: the same command line
+    assert us or chip.did("gap") == plain_log
+
+
+@pytest.mark.parametrize("settings,code", [
+    ({"pacing_us": 0, "busy_check": False}, "PROFILE_PROGRAMMING_SETTINGS_INVALID"),
+    ({"pacing_us": 1001, "busy_check": True}, "PROFILE_PROGRAMMING_SETTINGS_INVALID"),
+    ({"pacing_us": 80.0, "busy_check": True}, "PROFILE_PROGRAMMING_SETTINGS_INVALID"),
+    ({"pacing_us": 80, "busy_check": 0}, "PROFILE_PROGRAMMING_SETTINGS_INVALID"),
+    ({"pacing_us": 80}, "PROFILE_PROGRAMMING_SETTINGS_INVALID"),
+    (None, "PROFILE_PROGRAMMING_SETTINGS_INVALID")])
+def test_the_worker_refuses_a_forbidden_pair(settings, code):
+    with pytest.raises(worker.SiteWorkerDenied) as refused:
+        bind(b"x", programming_settings=settings)
+    assert refused.value.code == code
+
+
+@pytest.mark.parametrize("extra", [
+    ["busy_check=0"], ["busy_check=0", "pacing_us=69"], ["pacing_us=1001"], ["busy_check=2"],
+    ["pacing_us=-1"], ["busy_check=0", "pacing_us=140", "khz=5000"],
+    ["busy_check=0", "pacing_us=80", "khz=10000"]])
+def test_the_program_refuses_a_pacing_it_cannot_keep(tmp_path, chip, program_file, extra):
+    done = subprocess.run([program_file, "site=2", "khz=2000", "size=65536", *extra],
+                          capture_output=True, text=True)
+    assert done.returncode == 2 and "PLASMA_ERROR=ARGUMENT_INVALID" in done.stdout, done.stdout
+    assert chip.did("attach") == []
+
+
+def test_openocd_never_ignores_the_settings(tmp_path):
+    other, bound, sim = direct(tmp_path, FW_A)
+    import dataclasses
+    profile = dataclasses.replace(bound.profile, **paced(80, True))
+    with pytest.raises(worker.TransportDenied, match="PROGRAMMING_SETTINGS_UNSUPPORTED"):
+        go(other, dataclasses.replace(bound, profile=profile))
+
+
+def with_settings(route, clock=5_000_000, **settings):
+    from plasma_opf import profile_v2
+    doc = json.loads(profile_v2.builtin_profile(route).canonical_json)
+    doc["provider"]["settings"] = {**({} if clock is None else {"swd_clock_hz": clock}), **settings}
+    return profile_v2.apply_profile(route, profile_v2.parse_profile_v2(doc))
+
+
+@pytest.mark.parametrize("clock,settings,code", [
+    (5_000_000, {"programming_pacing_us": 0, "busy_check_enable": False},
+     "PACING_TOO_SHORT_WITHOUT_BUSY_CHECK"),
+    (5_000_000, {"programming_pacing_us": 69, "busy_check_enable": False},
+     "PACING_TOO_SHORT_WITHOUT_BUSY_CHECK"),
+    (10_000_000, {"programming_pacing_us": 80, "busy_check_enable": False},
+     "PACING_TOO_LONG_FOR_SWD_CLOCK"),
+    (None, {"programming_pacing_us": 80, "busy_check_enable": False}, "PACING_NEEDS_SWD_CLOCK"),
+    (5_000_000, {"programming_pacing_us": 80}, "PROVIDER_SETTING_INVALID"),
+    (5_000_000, {"busy_check_enable": True}, "PROVIDER_SETTING_INVALID"),
+    (5_000_000, {"programming_pacing_us": 1001, "busy_check_enable": True},
+     "PROVIDER_SETTING_INVALID"),
+    (5_000_000, {"programming_pacing_us": 80, "busy_check_enable": 1}, "PROVIDER_SETTING_INVALID")])
+def test_a_profile_with_a_forbidden_pair_is_not_saved(clock, settings, code):
+    from plasma_opf import profile_v2
+    with pytest.raises(profile_v2.ProfileV2Error, match=code):
+        with_settings(native_route(), clock, **settings)
+
+
+def test_the_rule_of_the_bundle_and_of_the_program_are_the_same(tmp_path, chip, program_file):
+    for khz in (500, 2000, 3000, 5000, 8000, 10000, 12500):
+        for us in (69, 70, 80, 82, 83, 131, 132, 328, 329, 1000):
+            settings = {"pacing_us": us, "busy_check": False}
+            try:
+                bundle_v3.check_programming_settings(settings, worker.NATIVE_PROVIDER, khz * 1000)
+                allowed = True
+            except bundle_v3.BundleBuildError:
+                allowed = False
+            done = subprocess.run([program_file, "site=2", f"khz={khz}", f"pacing_us={us}",
+                                   "busy_check=0"], capture_output=True, text=True)
+            assert ("ARGUMENT_INVALID" not in done.stdout) is allowed, (khz, us, done.stdout)
+
+
+def test_only_this_provider_offers_the_settings_and_old_resources_keep_their_identity():
+    from plasma_opf import profile_v2
+    official = bundle_v3.parse_route(json.loads(
+        (ROOT / "data/opf/programming-routes/z2-site2-stm32f103c8t6-operations.json").read_text()))
+    both = {"programming_pacing_us", "busy_check_enable"}
+    assert not both & set(profile_v2.profile_constraints(official)["provider_settings"])
+    assert both < set(profile_v2.profile_constraints(native_route())["provider_settings"])
+    with pytest.raises(profile_v2.ProfileV2Error, match="PROVIDER_SETTING_UNSUPPORTED"):
+        with_settings(official, programming_pacing_us=80, busy_check_enable=True)
+    for route in (official, native_route()):
+        plain = bundle_v3.resource_set_descriptor(route)
+        assert "programming_settings" not in json.dumps(plain)
+        same = profile_v2.apply_profile(route, profile_v2.builtin_profile(route))
+        assert bundle_v3.resource_set_descriptor(same) == plain
+    data = json.loads(json.dumps({**json.loads(ROUTE.read_text())}))
+    data["profile"]["flash_profile"].update(paced(0))
+    with pytest.raises(bundle_v3.BundleBuildError, match="PACING_TOO_SHORT_WITHOUT_BUSY_CHECK"):
+        bundle_v3.parse_route(data)
 
 
 def test_an_fpga_image_without_the_data_phase_still_fails(tmp_path, chip, program_file):
@@ -547,7 +721,7 @@ def test_the_test_route_changes_only_what_selects_the_programmer():
 
 
 @contextlib.contextmanager
-def native_stack(program: Path, *, installed=True, openocd=False):
+def native_stack(program: Path, *, installed=True, openocd=False, route=None):
     """``openocd=False``: the OpenOCD engine of this PPU is not installed."""
     with short_tmp() as folder:
         root = Path(folder)
@@ -562,14 +736,15 @@ def native_stack(program: Path, *, installed=True, openocd=False):
             shutil.copy2(program, release / "ppu/native" / site_engine.NATIVE_PROGRAM)
             (release / "ppu/native" / site_engine.NATIVE_PROGRAM).chmod(0o755)
         adapter, argvs, _ = make_adapter(root, program)
-        built = bundle_v3.build_user_image_bundle(native_route(), FW_A)
+        route = route or native_route()
+        built = bundle_v3.build_user_image_bundle(route, FW_A)
         stack = Stack(root, bundle_options={"programming_bundle": built},
                       provider_adapters=(adapter,) if installed else ())
         stack.native_argvs = argvs
         real = site_engine.native_engine
         with patch.object(site_engine, "native_engine",
                           lambda *_a, **_k: real(product, require_root=False)):
-            yield stack, bundle_v3.resource_set_descriptor(native_route()), openocd
+            yield stack, bundle_v3.resource_set_descriptor(route), openocd
 
 
 async def entered(stack, openocd):
@@ -610,6 +785,19 @@ def test_rest_jobs_run_without_any_openocd(chip, program_file, openocd):
     assert find(result, "opf_openocd_sha256") is None
     for at, data in INSIDE:
         assert chip.memory[at - BASE:at - BASE + len(data)] == data
+
+
+def test_the_settings_of_a_bundle_reach_the_program_and_its_evidence(chip, program_file):
+    route = with_settings(native_route(), programming_pacing_us=80, busy_check_enable=False)
+    done, argvs, resource = native_jobs(
+        program_file, lambda r: ops_body(r, EPV, FW_A), route=route)
+    status, job = done[0]
+    assert status == 202 and job["state"] == "success", job
+    assert resource["constraints"]["programming_settings"] == {"pacing_us": 80, "busy_check": False}
+    assert {"khz=5000", "pacing_us=80", "busy_check=0"} <= set(argvs[0])
+    assert find(job["result"], "flash_write") == {"pacing_us": 80, "busy_check": False,
+                                                  "wait_extra_transfers": 0}
+    assert min(gaps(chip)) >= 80
 
 
 def test_hex_truncation_needs_the_exact_approval(chip, program_file):

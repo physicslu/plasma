@@ -28,6 +28,8 @@ NATIVE_TARGET = "target/plasma_native_stm32f1.cfg"
 _DID = re.compile(r"^(erased|wrote|read) (0x[0-9a-f]{8}) (\d+)(?: padding \d+)?$", re.MULTILINE)
 _ERROR = re.compile(r"^PLASMA_ERROR=([A-Z0-9_]{1,64})$", re.MULTILINE)
 _TARGET = re.compile(r"^PLASMA_TARGET idcode=(0x[0-9a-f]{8}) flash_kib=(\d+) ", re.MULTILINE)
+_PROGRAMMING = re.compile(
+    r"^PLASMA_PROGRAMMING pacing_us=(\d+) busy_check=([01]) wait_extra=(\d+)$", re.MULTILINE)
 _STEP_OF = {"erase": "erased", "program": "wrote", "verify": "read", "read": "read"}
 
 
@@ -93,6 +95,10 @@ class NativeStm32f1Adapter(Abi5OpenocdAdapter):
                 kept = [(address, image.payload)]
             argv = [*self._command(site, self._clock_khz(profile)), f"size={profile.flash_size}",
                     f"readback={readback}"]
+            wanted_settings = profile.programming_settings or {"pacing_us": 0, "busy_check": True}
+            if profile.programming_settings is not None:
+                argv += [f"pacing_us={wanted_settings['pacing_us']}",
+                         f"busy_check={int(wanted_settings['busy_check'])}"]
             if kept:
                 data.write_bytes(b"".join(part for _, part in kept))
                 data.chmod(0o600)
@@ -130,6 +136,10 @@ class NativeStm32f1Adapter(Abi5OpenocdAdapter):
             chip = _TARGET.search(log)
             if chip:
                 base["target"] = {"idcode": chip[1], "flash_size": int(chip[2]) * 1024}
+            ran = _PROGRAMMING.findall(log)
+            if ran:
+                base["flash_write"] = {"pacing_us": int(ran[0][0]), "busy_check": ran[0][1] == "1",
+                                       "wait_extra_transfers": sum(int(row[2]) for row in ran)}
             marks = set(_FINAL_MARK.findall(log))
             final = {"requested": finalization, "observed_target_state": "NOT_OBSERVED",
                      "execution": ("NOT_REQUESTED" if finalization == NO_RESET
@@ -157,6 +167,8 @@ class NativeStm32f1Adapter(Abi5OpenocdAdapter):
             if seen != did:
                 return result("FAIL", code=f"{open_step.upper()}_RANGE_NOT_OBSERVED",
                               failed_step=open_step)
+            if did["wrote"] and {k: base["flash_write"][k] for k in wanted_settings} != wanted_settings:
+                return result("FAIL", code="PROGRAMMING_SETTINGS_NOT_OBSERVED", failed_step="program")
             # The program compared already; its files are the independent proof.
             raw = readback.read_bytes()
             if len(raw) != sum(size for _, size in did["read"]):

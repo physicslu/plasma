@@ -238,7 +238,7 @@ def _parse_profile(raw: bytes, target: str, image_size: int | None) -> dict[str,
     required = {"schema", "icpn", "target_config", "flash_base", "flash_size",
                 "erase_granularity"}
     _need(type(payload) is dict and required <= set(payload)
-          and set(payload) <= required | {"transport_settings"}
+          and set(payload) <= required | {"transport_settings", "programming_settings"}
           and payload.get("schema") == PROFILE_SCHEMA, "REFERENCE_PROFILE_INVALID")
     values = {key: value for key, value in payload.items() if key != "schema"}
     try:

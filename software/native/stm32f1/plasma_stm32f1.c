@@ -2,7 +2,7 @@
  * PLASMA Programmer for STM32F1 medium-density parts (1 KiB pages), one Site,
  * one Job, one process, over the ABI-v5 SWD transaction IP.
  *
- * usage: plasma-stm32f1 site=N khz=N [route=0xHEX48]
+ * usage: plasma-stm32f1 site=N khz=N [route=0xHEX48] [pacing_us=N] [busy_check=0|1]
  *          [size=BYTES [readback=FILE] [data=FILE] [final=RESET_HALT|RESET_RUN]
  *           {echo=TEXT | erase=ADDR,LEN | write=ADDR,LEN | expect=ADDR,LEN | read=ADDR,LEN}...]
  *
@@ -63,11 +63,18 @@ enum { DP_ABORT = 0x0, DP_CTRL = 0x4, DP_SELECT = 0x8, DP_RDBUFF = 0xC,
 #define CR_STRT 0x40u
 #define CR_LOCK 0x80u
 #define READ_TRIES 8
+#define TRANSFER_CLOCKS 46u /* request to parity, without the idle clocks */
+#define PROGRAM_MAX_US 70u /* longest half-word: ST DS5319 Rev 20, table 28 */
+#define PACED_QUEUE 128u /* bytes; 3 transfers for each half-word fit in one queue */
 
 static struct plasma_swd_fifo *swd;
 static int queue_rc;
 static uint32_t csw;
 static bool failed;
+static uint32_t wait_extra; /* transfers that the core needed after a WAIT */
+/* The least time between two half-words, and whether BSY = 0 is awaited. */
+static uint32_t pacing_us, idle_after_write, idle_after_tar;
+static bool busy_check = true;
 /* What the Flash must hold after the steps so far, where that is known. */
 static uint8_t expected[FLASH_MAX], known[FLASH_MAX];
 
@@ -100,10 +107,15 @@ static double now_ms(void)
     return (double)t.tv_sec * 1e3 + (double)t.tv_nsec / 1e6;
 }
 
+static void sleep_us(long us)
+{
+    const struct timespec t = {us / 1000000, (us % 1000000) * 1000L};
+    nanosleep(&t, NULL);
+}
+
 static void sleep_ms(long ms)
 {
-    const struct timespec t = {ms / 1000, (ms % 1000) * 1000000L};
-    nanosleep(&t, NULL);
+    sleep_us(ms * 1000);
 }
 
 /* --- SWD transfers: queued, then executed together by flush() ------------- */
@@ -114,10 +126,16 @@ static uint8_t request(bool ap, bool read, uint8_t reg)
     return x | (uint8_t)(__builtin_parity(x) << 5);
 }
 
-static void put(bool ap, uint8_t reg, uint32_t value)
+/* More than 8 idle clocks are possible after an AP transfer only. */
+static void put_then_idle(bool ap, uint8_t reg, uint32_t value, uint32_t clocks)
 {
     if (!queue_rc)
-        queue_rc = plasma_swd_fifo_queue_write(swd, request(ap, false, reg), value, 8);
+        queue_rc = plasma_swd_fifo_queue_write(swd, request(ap, false, reg), value, clocks);
+}
+
+static void put(bool ap, uint8_t reg, uint32_t value)
+{
+    put_then_idle(ap, reg, value, PLASMA_SWD_IDLE_DEFAULT);
 }
 
 static void get(bool ap, uint8_t reg, uint32_t *value)
@@ -128,8 +146,13 @@ static void get(bool ap, uint8_t reg, uint32_t *value)
 
 static int flush(void)
 {
+    /* The core repeats what a WAIT refused and then says OK. Every command it
+     * sends takes the next tag (1 to 65535), so the extra ones can be counted. */
+    const uint32_t queued = swd->count + (swd->ap_write_open ? 1u : 0u), tag = swd->next_tag;
     const int run = plasma_swd_fifo_run(swd), rc = queue_rc ? queue_rc : run;
     queue_rc = 0;
+    if (!rc)
+        wait_extra += (swd->next_tag + 65535u - tag) % 65535u - queued;
     if (rc) {
         csw = 0;
         printf("PLASMA_SWD rc=%d meta=0x%08x\n", rc, (unsigned)swd->last_meta);
@@ -308,34 +331,71 @@ static int erase(uint32_t at, uint32_t length)
     return 0;
 }
 
-/* ST PM0075, 2.3.3: one half-word, then wait for BSY = 0. The next one is not
- * even queued before that answer is here: the chip can lose a half-word that
- * arrives as BSY ends, without an error bit (issue 2031), and an ACK OK only
- * says that the bus took it. unlock() and erase() end with the same check.
- *
- * The Flash takes half-words. The other byte of an odd edge is written as 0xFF:
+/* The Flash takes half-words. The other byte of an odd edge is written as 0xFF:
  * the chip refuses (PGERR) a half-word that is not erased, so a programmed
  * neighbour cannot change. */
+static uint32_t half_word(uint32_t a, uint32_t at, uint32_t length, const uint8_t *data)
+{
+    const uint32_t low = a < at ? 0xFFu : data[a - at];
+    const uint32_t high = a + 1 < at + length ? data[a + 1 - at] : 0xFFu;
+    return (low | high << 8) << (8 * (a & 2u));
+}
+
+/* Without the BSY check (issue 2052, not the sequence of PM0075): the FPGA keeps
+ * the least time between two half-words with the idle clocks behind the two AP
+ * writes that each one needs. FLASH_SR is read once for each block. A half-word
+ * that the chip loses sets no error bit: only the readback finds it. */
+static int program_paced(uint32_t first, uint32_t last, uint32_t at, uint32_t length,
+                         const uint8_t *data)
+{
+    for (uint32_t a = first; a < last;) {
+        const uint32_t end = (a | (PACED_QUEUE - 1)) + 1, stop = end < last ? end : last;
+        for (; a < stop; a += 2) {
+            if (csw != CSW_HALF)
+                put(true, AP_CSW, CSW_HALF);
+            csw = CSW_HALF;
+            put_then_idle(true, AP_TAR, a, idle_after_tar);
+            put_then_idle(true, AP_DRW, half_word(a, at, length, data), idle_after_write);
+            get(false, DP_RDBUFF, NULL);
+        }
+        if (flush())
+            return fail("SWD_TRANSFER_FAILED");
+        if ((a % BLOCK == 0 || a == last) && flash_ready(100, "FLASH_PROGRAM_ERROR"))
+            return -1;
+    }
+    return 0;
+}
+
+/* The default is ST PM0075, 2.3.3: one half-word, then wait for BSY = 0. The next
+ * one is not even queued before that answer is here: the chip can lose a
+ * half-word that arrives as BSY ends, without an error bit (issue 2031), and an
+ * ACK OK only says that the bus took it. unlock() and erase() end with the same
+ * check. A pacing is the least time to the next half-word, not an extra wait. */
 static int program(uint32_t at, uint32_t length, const uint8_t *data)
 {
-    const uint32_t first = at & ~1u, last = (at + length + 1u) & ~1u;
+    const uint32_t first = at & ~1u, last = (at + length + 1u) & ~1u, before = wait_extra;
     if (store(FLASH_CR, CR_PG))
         return fail("SWD_TRANSFER_FAILED");
-    for (uint32_t a = first; a < last; a += 2) {
-        const uint32_t low = a < at ? 0xFFu : data[a - at];
-        const uint32_t high = a + 1 < at + length ? data[a + 1 - at] : 0xFFu;
+    if (!busy_check && program_paced(first, last, at, length, data))
+        return -1;
+    for (uint32_t a = first; busy_check && a < last; a += 2) {
         address(CSW_HALF, a);
-        put(true, AP_DRW, (low | high << 8) << (8 * (a & 2u)));
+        put(true, AP_DRW, half_word(a, at, length, data));
         get(false, DP_RDBUFF, NULL);
         if (flush())
             return fail("SWD_TRANSFER_FAILED");
+        const double end = now_ms() + pacing_us / 1e3;
         if (flash_ready(100, "FLASH_PROGRAM_ERROR"))
             return -1;
+        for (double left; pacing_us && (left = end - now_ms()) > 0;)
+            sleep_us((long)(left * 1e3) + 1);
     }
     if (store(FLASH_CR, 0))
         return fail("SWD_TRANSFER_FAILED");
     printf("wrote 0x%08x %u padding %u\n", (unsigned)at, (unsigned)length,
            (unsigned)(last - first - length));
+    printf("PLASMA_PROGRAMMING pacing_us=%u busy_check=%d wait_extra=%u\n",
+           (unsigned)pacing_us, busy_check, (unsigned)(wait_extra - before));
     return 0;
 }
 
@@ -389,6 +449,20 @@ static bool range(const char *text, uint32_t size, uint32_t *at, uint32_t *lengt
     return true;
 }
 
+/* From one half-word to the next: the write, RDBUFF and the next address. */
+static bool pace(uint32_t us, uint32_t half)
+{
+    const uint32_t need = (us * 50u + half - 1u) / half; /* SWCLK periods, rounded up */
+    const uint32_t least = 3 * TRANSFER_CLOCKS + 3 * PLASMA_SWD_IDLE_DEFAULT;
+    const uint32_t most = PLASMA_SWD_IDLE_MAX - PLASMA_SWD_IDLE_DEFAULT; /* more, each */
+    const uint32_t more = need > least ? need - least : 0;
+    if (us < PROGRAM_MAX_US || more > 2 * most)
+        return false;
+    idle_after_write = PLASMA_SWD_IDLE_DEFAULT + (more < most ? more : most);
+    idle_after_tar = PLASMA_SWD_IDLE_DEFAULT + (more < most ? 0 : more - most);
+    return true;
+}
+
 static int usage(const char *arg)
 {
     printf("PLASMA_ERROR=ARGUMENT_INVALID\n%.80s\n", arg);
@@ -398,7 +472,7 @@ static int usage(const char *arg)
 int main(int argc, char **argv)
 {
     static uint8_t data[FLASH_MAX];
-    unsigned long long site = 0, khz = 0, route = 0, size = 0;
+    unsigned long long site = 0, khz = 0, route = 0, size = 0, pacing = 0, check = 1;
     const char *final = NULL, *text;
     FILE *image = NULL, *readback = NULL;
     uint32_t at, length, used = 0, pages = 0, dpidr = 0, again = 0;
@@ -419,6 +493,10 @@ int main(int argc, char **argv)
             ok = number(text, '\0', 0xFFFFFFFFFFFFull, &route, NULL) && route;
         else if ((text = option(argv[i], "size")))
             ok = !size && number(text, '\0', FLASH_MAX, &size, NULL) && size && size % PAGE == 0;
+        else if ((text = option(argv[i], "pacing_us")))
+            ok = number(text, '\0', 1000, &pacing, NULL);
+        else if ((text = option(argv[i], "busy_check")))
+            ok = number(text, '\0', 1, &check, NULL);
         else if ((text = option(argv[i], "data")))
             ok = !image && (image = fopen(text, "rb")) &&
                  ((given = fread(data, 1, sizeof(data), image)) > 0) && fgetc(image) == EOF;
@@ -447,6 +525,14 @@ int main(int argc, char **argv)
     }
     if (!site || !khz || used != given || (final && !size))
         return usage("site, khz, data or final");
+    /* Never faster than asked: SWCLK = 100 MHz / (2 * half). */
+    uint32_t half = (50000u + (uint32_t)khz - 1u) / (uint32_t)khz;
+    half = half < PLASMA_SWD_HALF_MIN ? PLASMA_SWD_HALF_MIN
+         : half > PLASMA_SWD_HALF_MAX ? PLASMA_SWD_HALF_MAX : half;
+    pacing_us = (uint32_t)pacing;
+    busy_check = check;
+    if (!busy_check && !pace((uint32_t)pacing, half))
+        return usage("pacing_us");
 
     if (plasma_swd_ps_owner_select_site((unsigned)site) ||
         (route && plasma_swd_ps_owner_select_route(route)))
@@ -455,10 +541,6 @@ int main(int argc, char **argv)
     printf("plasma_swd: %s\n", why);
     if (attached)
         return 1;
-    /* Never faster than asked: SWCLK = 100 MHz / (2 * half). */
-    uint32_t half = (50000u + (uint32_t)khz - 1u) / (uint32_t)khz;
-    half = half < PLASMA_SWD_HALF_MIN ? PLASMA_SWD_HALF_MIN
-         : half > PLASMA_SWD_HALF_MAX ? PLASMA_SWD_HALF_MAX : half;
     int rc = plasma_swd_ps_owner_set_half_period(half);
     if (rc || connect_target(&dpidr))
         rc = fail("TARGET_NOT_CONNECTED");

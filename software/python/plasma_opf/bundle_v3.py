@@ -48,7 +48,22 @@ PROVIDER_SETTINGS_SCHEMA: dict[str, dict[str, Any]] = {
     "swd_clock_hz": {"type": "integer", "unit": "Hz", "minimum": 1000,
                      "maximum": 12_500_000, "multiple_of": 1000,
                      "default": None, "route_field": "flash_profile.transport_settings.clock_hz"},
+    # #2052, native Programmer only: the least time between two Flash writes, and
+    # whether BSY = 0 is awaited before the next one. Omitted: 0 and true.
+    "programming_pacing_us": {"type": "integer", "unit": "us", "minimum": 0, "maximum": 1000,
+                              "multiple_of": 1, "default": 0,
+                              "providers": ["plasma-native-stm32f1"],
+                              "route_field": "flash_profile.programming_settings.pacing_us"},
+    "busy_check_enable": {"type": "boolean", "default": True,
+                          "providers": ["plasma-native-stm32f1"],
+                          "route_field": "flash_profile.programming_settings.busy_check"},
 }
+#: Longest Flash program time of every IC the Provider supports, in us:
+#: ST DS5319 Rev 20, Table 28, 16-bit programming time, TA -40 to +105 C.
+PROGRAM_TIME_MAX_US = {"plasma-native-stm32f1": 70}
+#: SWCLK periods from one half-word to the next that the FPGA can keep (native
+#: Programmer: 3 transfers of 46, idle clocks 255 + 8 + 255).
+PACED_CLOCKS_MAX = 656
 MAX_PROGRAMMING_PROFILE_BYTES = 16384
 # Controlled compatibility map: (Flash Profile schema, Driver ABI) -> the Site
 # interface a Route requires (U10). The physical SWD Driver ABI keeps
@@ -181,6 +196,23 @@ class ProgrammingRoute:
 ROUTE_OPERATIONS = frozenset({"erase", "program", "verify", "read"})
 
 
+def check_programming_settings(value: object, provider_id: str, clock_hz: int | None) -> None:
+    """The one rule for pacing and BSY check (#2052); raises BundleBuildError."""
+    longest = PROGRAM_TIME_MAX_US.get(provider_id)
+    _need(longest is not None, "PROGRAMMING_SETTINGS_UNSUPPORTED")
+    _need(type(value) is dict and set(value) == {"pacing_us", "busy_check"}
+          and type(value["pacing_us"]) is int and 0 <= value["pacing_us"] <= 1000
+          and type(value["busy_check"]) is bool, "PROGRAMMING_SETTINGS_INVALID")
+    if value["busy_check"]:
+        return
+    # Without the check only the time protects the Flash write before.
+    _need(value["pacing_us"] >= longest, "PACING_TOO_SHORT_WITHOUT_BUSY_CHECK")
+    _need(clock_hz is not None, "PACING_NEEDS_SWD_CLOCK")
+    # Same rounding as the Programmer: SWCLK = 100 MHz / (2 * half).
+    half = max(4, -(-50_000_000 // clock_hz))
+    _need(-(-value["pacing_us"] * 50 // half) <= PACED_CLOCKS_MAX, "PACING_TOO_LONG_FOR_SWD_CLOCK")
+
+
 def parse_route(payload: object) -> ProgrammingRoute:
     """Validate one route with the same rules the Bundle builders enforce."""
     _need(type(payload) is dict and set(payload) <= {
@@ -264,7 +296,7 @@ def parse_route(payload: object) -> ProgrammingRoute:
         required_flash = {"schema", "icpn", "target_config", "flash_base",
                           "flash_size", "erase_granularity"}
         _need(type(flash) is dict and required_flash <= set(flash)
-              and set(flash) <= required_flash | {"transport_settings"},
+              and set(flash) <= required_flash | {"transport_settings", "programming_settings"},
               "ROUTE_FLASH_PROFILE_INVALID")
         _need(flash["schema"] == FLASH_PROFILE_SCHEMA and flash["icpn"] == caps["target"]
               and type(flash["target_config"]) is str and bool(flash["target_config"])
@@ -282,6 +314,9 @@ def parse_route(payload: object) -> ProgrammingRoute:
                   and 1000 <= settings["clock_hz"] <= 12_500_000
                   and settings["clock_hz"] % 1000 == 0,
                   "ROUTE_TRANSPORT_CLOCK_INVALID")
+        if "programming_settings" in flash:
+            check_programming_settings(flash["programming_settings"], provider["id"],
+                                       (flash.get("transport_settings") or {}).get("clock_hz"))
     return ProgrammingRoute(
         route_id=route_id, target=dict(target), image_package_kind=image_package["kind"],
         provider_id=provider["id"], provider_version=provider["version"],
@@ -529,6 +564,8 @@ def resource_set_descriptor(route: ProgrammingRoute, *,
                else {"completion_permitted": list(route.completion_permitted)}),
             # The SWD clock the Provider applies (absent: Engine default).
             **({} if clock is None else {"transport_clock_hz": clock}),
+            **({} if "programming_settings" not in flash
+               else {"programming_settings": dict(flash["programming_settings"])}),
         }),
         "fpga_package": caps["fpga_package"],
         "image_package_kind": route.image_package_kind,
@@ -573,7 +610,7 @@ def parse_resource_set(payload: object) -> dict[str, Any]:
                          "memory_base", "memory_size", "program_unit"}
               and "programming_profile" in payload, "RESOURCE_CONSTRAINTS_INVALID")
     else:
-        _need(type(c) is dict and set(c) - {"completion_permitted", "transport_clock_hz"} == {
+        _need(type(c) is dict and set(c) - {"completion_permitted", "transport_clock_hz", "programming_settings"} == {
             "icpn", "operations", "max_image_bytes", "target_config",
             "flash_base", "flash_size", "erase_granularity"}
             and type(c["icpn"]) is str and 0 < len(c["icpn"]) <= 96
@@ -594,6 +631,12 @@ def parse_resource_set(payload: object) -> dict[str, Any]:
         clock = c.get("transport_clock_hz", 1000)
         _need(_is_int(clock) and 1000 <= clock <= 12_500_000 and clock % 1000 == 0,
               "RESOURCE_CONSTRAINTS_INVALID")
+        if "programming_settings" in c:
+            check_programming_settings(
+                c["programming_settings"],
+                next((p.get("id") for p in payload["packages"] if type(p) is dict
+                      and p.get("kind") == "platform-provider"), None)
+                if type(payload["packages"]) is list else None, c.get("transport_clock_hz"))
     fw_kind = payload["image_package_kind"]
     _need(type(fw_kind) is str and SAFE_NAME.fullmatch(fw_kind) is not None
           and fw_kind not in RESOURCE_KINDS, "RESOURCE_IMAGE_KIND_INVALID")

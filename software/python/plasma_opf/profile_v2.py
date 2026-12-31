@@ -559,8 +559,11 @@ def _derived_document(resource: Mapping[str, Any]) -> dict[str, Any]:
         "identity": {"profile_id": kinds["programming-profile"],
                      "part_number": c["icpn"], "manufacturer_icpn": c["icpn"]},
         "provider": {"id": kinds["platform-provider"], "settings": (
-            {} if "transport_clock_hz" not in c
-            else {"swd_clock_hz": c["transport_clock_hz"]})},
+            {**({} if "transport_clock_hz" not in c
+                else {"swd_clock_hz": c["transport_clock_hz"]}),
+             **({} if "programming_settings" not in c
+                else {"programming_pacing_us": c["programming_settings"]["pacing_us"],
+                      "busy_check_enable": c["programming_settings"]["busy_check"]})})},
         "memory": {"regions": [{
             "id": FLASH_REGION_ID, "address": c["flash_base"], "size": c["flash_size"],
             "erase_unit": c["erase_granularity"],
@@ -625,11 +628,22 @@ def builtin_profile(route: bundle_v3.ProgrammingRoute) -> Snapshot:
     return profile_from_resource_set(bundle_v3.resource_set_descriptor(route))
 
 
-def _provider_settings(settings: Mapping[str, Any]) -> dict[str, Any]:
-    _need(set(settings) <= set(bundle_v3.PROVIDER_SETTINGS_SCHEMA),
-          "PROVIDER_SETTING_UNSUPPORTED")
+def provider_settings_schema(provider_id: str) -> dict[str, dict[str, Any]]:
+    """The settings this Provider really has; any other one is refused."""
+    return {name: rule for name, rule in bundle_v3.PROVIDER_SETTINGS_SCHEMA.items()
+            if provider_id in rule.get("providers", [provider_id])}
+
+
+def _provider_settings(settings: Mapping[str, Any], provider_id: str) -> dict[str, Any]:
+    schema = provider_settings_schema(provider_id)
+    _need(set(settings) <= set(schema), "PROVIDER_SETTING_UNSUPPORTED")
+    pair = {"programming_pacing_us", "busy_check_enable"} & set(settings)
+    _need(len(pair) != 1, "PROVIDER_SETTING_INVALID")  # one alone would hide the other
     for name, value in settings.items():
-        rule = bundle_v3.PROVIDER_SETTINGS_SCHEMA[name]
+        rule = schema[name]
+        if rule["type"] == "boolean":
+            _need(type(value) is bool, "PROVIDER_SETTING_INVALID")
+            continue
         _need(type(value) is int and rule["minimum"] <= value <= rule["maximum"]
               and value % rule["multiple_of"] == 0, "PROVIDER_SETTING_INVALID")
     return dict(settings)
@@ -654,7 +668,7 @@ def apply_profile(route: bundle_v3.ProgrammingRoute,
     _need(identity["profile_id"] == route.profile_id
           and doc["provider"]["id"] == route.provider_id, "PROFILE_ROUTE_MISMATCH")
     _need(route.flash_profile is not None, "ROUTE_PROFILE_EDIT_UNSUPPORTED")
-    settings = _provider_settings(doc["provider"]["settings"])
+    settings = _provider_settings(doc["provider"]["settings"], route.provider_id)
     regions = doc["memory"]["regions"]
     _need(len(regions) == 1, "PROVIDER_SINGLE_REGION_ONLY")
     region = regions[0]
@@ -675,10 +689,19 @@ def apply_profile(route: bundle_v3.ProgrammingRoute,
     _need(doc["hardware"]["power_source"] in POWER_SOURCES_SUPPORTED, "POWER_SOURCE_UNSUPPORTED")
     transport = ({"protocol": "swd", "clock_hz": settings["swd_clock_hz"]}
                  if "swd_clock_hz" in settings else None)
-    new_flash = {k: v for k, v in flash.items() if k != "transport_settings"}
+    new_flash = {k: v for k, v in flash.items()
+                 if k not in ("transport_settings", "programming_settings")}
     new_flash.update(flash_base=region["address"], flash_size=region["size"])
     if transport is not None:
         new_flash["transport_settings"] = transport
+    if "programming_pacing_us" in settings:
+        new_flash["programming_settings"] = {"pacing_us": settings["programming_pacing_us"],
+                                             "busy_check": settings["busy_check_enable"]}
+        try:
+            bundle_v3.check_programming_settings(new_flash["programming_settings"],
+                                                 route.provider_id, settings.get("swd_clock_hz"))
+        except bundle_v3.BundleBuildError as exc:
+            raise ProfileV2Error(str(exc)) from exc
     new_caps = dict(route.capabilities,
                     operations=[op for op in route_ops if op in region["operations"]],
                     max_image_bytes=min(route.max_image_bytes, region["size"]))
@@ -703,6 +726,9 @@ def profile_constraints(route: bundle_v3.ProgrammingRoute) -> dict[str, Any]:
     flash = route.flash_profile
     _need(flash is not None, "ROUTE_PROFILE_EDIT_UNSUPPORTED")
     clock = (flash.get("transport_settings") or {}).get("clock_hz")
+    programming = flash.get("programming_settings") or {}
+    route_values = {"swd_clock_hz": clock, "programming_pacing_us": programming.get("pacing_us"),
+                    "busy_check_enable": programming.get("busy_check")}
     return {
         "base_route": {"route_id": route.route_id, "platform": route.target["platform"],
                        "site_interface": route.site_interface,
@@ -721,13 +747,14 @@ def profile_constraints(route: bundle_v3.ProgrammingRoute) -> dict[str, Any]:
                          "option_bytes": "UNSUPPORTED"},
         },
         "provider_settings": {name: {
-            **{k: v for k, v in rule.items() if k != "route_field"},
-            "provider_range": {"minimum": rule["minimum"], "maximum": rule["maximum"]},
+            **{k: v for k, v in rule.items() if k not in ("route_field", "providers")},
+            "provider_range": (None if rule["type"] == "boolean" else
+                               {"minimum": rule["minimum"], "maximum": rule["maximum"]}),
             # No locked manufacturer source states an SWD clock limit.
             "manufacturer_limit": None,
-            "route_value": clock if name == "swd_clock_hz" else None,
+            "route_value": route_values[name],
             "editable": True,
-        } for name, rule in bundle_v3.PROVIDER_SETTINGS_SCHEMA.items()},
+        } for name, rule in provider_settings_schema(route.provider_id).items()},
         "read_only_settings": {"target_config": flash["target_config"],
                                "timeout": "PROVIDER_DEFAULT"},
         "completion": {"policies": list(FINALIZATIONS), "default": DEFAULT_FINALIZATION,
