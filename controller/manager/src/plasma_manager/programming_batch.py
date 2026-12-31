@@ -105,10 +105,10 @@ from .bootstrap import (PPU_CLASS_MOCK, PPU_CLASS_PHYSICAL, PPU_CLASS_UNKNOWN,
 from . import production_log, work_orders
 from .client import PPUHTTPError, PPUTransportError
 from .customer_routes import QUALIFICATION, CustomerRouteError, is_customer, parse_frozen
+from .programming_projects import MAX_RETRY_LIMIT, SELECT_KEYS
 from .machine_auth import ACTOR_PREFIX, Machine, owned
 
 BATCH_SCHEMA = "plasma.manager.programming-batch.v2"
-MAX_RETRY_LIMIT = 5
 #: Manual Repeat: Cycles per selected Site in one Manual Session (WP-02).
 MAX_REPEAT = 10000
 #: Seconds between renewals of a held Reservation, and after a lost answer.
@@ -176,6 +176,7 @@ BATCH_FIXED = frozenset({"schema", "batch_id", "start_id", "targets", "operation
                          "operation", "source", "icpn", "target_finalization", "profile",
                          "ppu_class", "mock_runtime", "policy", "created_at", "started_at",
                          "units", "submitted_by", "work_order", "customer_route",
+                         "project", "quick_programming",
                          "truncation_approval"})
 #: Events that carry a Batch's Cycle History record.
 CYCLE_EVENTS = ("CYCLE.SETTLED", "BATCH.CONTINUE", "BATCH.BLOCKED_DISPATCH")
@@ -963,6 +964,9 @@ class ProgrammingBatchCoordinator:
         if batch.get("customer_route"):
             record["customer_route"] = {key: batch["customer_route"][key] for key in (
                 "route_id", "route_sha256", "qualification")}
+        if batch.get("project"):
+            record["project"] = {key: batch["project"][key] for key in (
+                "project_id", "name", "qualification")}
         if unit is None:
             return production_log.event(
                 name, f"BATCH {batch['batch_id']} " + _history_detail(
@@ -1432,6 +1436,16 @@ class ProgrammingBatchCoordinator:
             raise ProgrammingError(503, "manager_shared_control_failure", str(exc)) from exc
 
     def _start(self, body: Mapping[str, Any], caller: Machine | None = None) -> dict[str, Any]:
+        selected: dict[str, Any] = {}
+        record: dict[str, Any] = {}
+        if isinstance(body, Mapping) and SELECT_KEYS & set(body):
+            # A Project or Quick Programming stands for one exact request, read
+            # ONCE and proven here; everything below is the same for all Batches.
+            body, selected, record = self.workflow.projects.select(body, lambda: batch_ppu_class({
+                target["ppu_alias"]: self.workflow.ppu_class(target["ppu_alias"])
+                for target in parse_targets(body)}) == PPU_CLASS_MOCK)
+            body = {**body, **{key: selected.pop(key) for key in list(selected)
+                               if key in PLAN_KEYS - {"profile"} | POLICY_KEYS}}
         if (not isinstance(body, Mapping)
                 or set(body) - PLAN_KEYS - {TARGET_KEY, ORDER_KEY, ROUTE_SHA_KEY} - POLICY_KEYS - START_KEYS
                 or len({"operations", "operation"} & set(body)) != 1
@@ -1454,7 +1468,8 @@ class ProgrammingBatchCoordinator:
         policy = parse_policy(body, site_count(targets))
         plan_body = {key: body[key] for key in body if key in PLAN_KEYS}
         start_id = body["start_id"]
-        if "profile" in plan_body:
+        plan_body.update(selected)  # frozen when the Project was saved, or just now
+        if "profile" in plan_body and not selected:
             # Resolve the selected revision ONCE: every Site, Cycle, Repeat and
             # Retry of this Batch runs this snapshot, whatever is saved later.
             plan_body["profile"] = self.workflow.profiles.freeze(
@@ -1564,6 +1579,7 @@ class ProgrammingBatchCoordinator:
                 **({"customer_route": _customer_provenance(
                     plan_body["customer_route"], preparation.prepared.resources)}
                    if "customer_route" in plan_body else {}),
+                **record,
                 **({ORDER_KEY: {**body[ORDER_KEY], "lot": order["lot"]}} if order else {}),
             }
             # Admission is journalled first: from here on the start can
@@ -2657,7 +2673,8 @@ class ProgrammingBatchCoordinator:
             """Asked only right before the PPU's Resources or FPGA Image change."""
             read: dict[str, Any] = {}
             return (self._platform_block(alias, evidence=read)
-                    or self.workflow.programmer_block(alias, prepared.route, read.get("platform")))
+                    or self.workflow.programmer_block(alias, prepared.route, read.get("platform"),
+                                                      prepared.parsed["programmer"]))
 
         observed: dict[str, tuple | None] = {}
         broken = threading.Event()

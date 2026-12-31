@@ -688,6 +688,9 @@ class BundleProgrammingWorkflow:
         # Controller-local Programming Profiles (SQLite Catalog DB, Phase 3).
         from .programming_profiles import ProgrammingProfileService
         self.profiles = ProgrammingProfileService(self)
+        # Official Configs, FPGA Images and Projects (#2052).
+        from .programming_projects import ProjectService
+        self.projects = ProjectService(self, journal_path)
         self._load_journal()
 
     # ------------------------------------------------------------------ journal
@@ -1266,14 +1269,15 @@ class BundleProgrammingWorkflow:
         return None
 
     def programmer_block(self, alias: str, route: bundle_v3.ProgrammingRoute,
-                         platform: Mapping[str, Any] | None) -> tuple[str, str] | None:
+                         platform: Mapping[str, Any] | None,
+                         expected: Mapping[str, Any] | None = None) -> tuple[str, str] | None:
         """Why this PPU must not be changed for a Batch of this Route: it could not
         run it. ``platform``: the status its Platform gate just read, if it did."""
         if programmer_identity.component_of(route) is None:
             return None
         try:
             programmer_identity.check(route, platform or self._timed_bootstrap_read(
-                alias, self.coordinator.status, "status"))
+                alias, self.coordinator.status, "status"), expected)
         except programmer_identity.ProgrammerRefused as exc:
             return TARGET_NOT_READY, exc.code.upper()
         return None
@@ -1626,7 +1630,7 @@ class BundleProgrammingWorkflow:
         allowed = {"icpn", "site_id", "operation", "operations", "image_base64",
                    "image_filename", "bundle_base64", "address", "length",
                    "target_finalization", "profile", "route_id", "customer_route",
-                   "truncation_approval"}
+                   "truncation_approval", "programmer"}
         if not isinstance(body, Mapping) or not {"icpn", "site_id"} <= set(body) \
                 or len({"operation", "operations"} & set(body)) != 1 or set(body) - allowed:
             raise ProgrammingError(400, "invalid_request",
@@ -1737,7 +1741,9 @@ class BundleProgrammingWorkflow:
                 "filename": body.get("image_filename"),
                 "address": address, "length": length, "target_finalization": finalization,
                 "profile": profile, "route_id": route_id, "customer_route": customer_route,
-                "truncation_approval": approval}
+                "truncation_approval": approval,
+                # Only a Project names one (programming_projects); no request may.
+                "programmer": body.get("programmer")}
 
     @staticmethod
     def _require_site(site: object) -> int:
@@ -1923,7 +1929,7 @@ class BundleProgrammingWorkflow:
         if runtime.get("state") != "runtime_active":
             raise ProgrammingError(409, "ppu_runtime_not_active", "PPU Runtime is not active")
         try:
-            programmer = programmer_identity.check(route, platform)
+            programmer = programmer_identity.check(route, platform, parsed["programmer"])
         except programmer_identity.ProgrammerRefused as exc:
             raise ProgrammingError(409, exc.code, f"{exc}; nothing was started") from exc
         reuse = (evidence is not None and evidence.get("alias") == alias

@@ -219,6 +219,8 @@ class ProgrammingProfileService:
             "constraints": None if route is None else profile_v2.profile_constraints(route),
             "effective_programming": profile_v2.effective_programming(document),
             "electrical": self._electrical_view(record["exact_icpn"], document, electrical),
+            # What makes it a Config; None: saved without, no Project can use it yet.
+            "job": self.workflow.projects.job(record["profile_id"], record["revision"]),
         }
 
     def _view_one(self, record: Mapping[str, Any]) -> dict[str, Any]:
@@ -227,13 +229,17 @@ class ProgrammingProfileService:
 
     def _builtin(self, route: bundle_v3.ProgrammingRoute, electrical) -> dict[str, Any]:
         snapshot = profile_v2.builtin_profile(route)
+        official = self.workflow.projects.official_view(route)
         return {"kind": "builtin", "profile_id": None, "display_name": f"Built-in · {route.route_id}",
                 "exact_icpn": route.icpn, "base_route_id": route.route_id, "revision": None,
                 "snapshot_sha256": snapshot.sha256, "profile": snapshot.data,
                 "status": "VALID", "errors": [],
                 "constraints": profile_v2.profile_constraints(route),
                 "effective_programming": profile_v2.effective_programming(snapshot.data),
-                "electrical": self._electrical_view(route.icpn, snapshot.data, electrical)}
+                "electrical": self._electrical_view(route.icpn, snapshot.data, electrical),
+                # An Official Config, read-only; None: only a built-in Profile.
+                "official": official and {"evidence": official["evidence"]},
+                "job": official and official["job"]}
 
     # ------------------------------------------------------------------ API
     def list(self, icpn: str | None, alias: str | None = None) -> dict[str, Any]:
@@ -259,24 +265,37 @@ class ProgrammingProfileService:
 
     def _client_body(self, body: object, *, update: bool) -> tuple[dict, bundle_v3.ProgrammingRoute]:
         allowed = _CLIENT_KEYS | ({"revision"} if update else set())
-        if not isinstance(body, Mapping) or set(body) != allowed:
+        if not isinstance(body, Mapping) or set(body) - {"job"} != allowed:
             raise ProgrammingError(400, "invalid_request",
-                                   "a Profile save carries exactly " + ", ".join(sorted(allowed)))
+                                   "a Profile save carries exactly " + ", ".join(sorted(allowed))
+                                   + " and optionally job")
         route = self._routes().get(body["base_route_id"]) \
             if isinstance(body["base_route_id"], str) else None
         if route is None:
             raise ProgrammingError(422, "profile_invalid", "BASE_ROUTE_UNAVAILABLE")
         return dict(body), route
 
+    def _saved(self, record: Mapping[str, Any], job: Mapping[str, Any] | None) -> dict[str, Any]:
+        """The answer of a save; the Job settings follow the revision they belong to."""
+        if job is not None:
+            try:
+                self.workflow.projects.save_job(record["profile_id"], record["revision"], job)
+            except OSError as exc:
+                raise ProgrammingError(500, "config_job_not_saved",
+                                       f"revision {record['revision']} was saved without its Job "
+                                       "settings; save it again") from exc
+        return {"ok": True, "profile": self._view_one(record)}
+
     def create(self, body: object) -> dict[str, Any]:
         data, route = self._client_body(body, update=False)
-        snapshot, _ = self.validate(route, data["profile"])
+        snapshot, effective = self.validate(route, data["profile"])
+        job = self.workflow.projects.check_job(data["job"], effective) if "job" in data else None
         repo = self._repo()
         record = self._call(lambda: repo.create_programming_profile(
             exact_icpn=route.icpn, display_name=data["display_name"],
             base_route_id=route.route_id, snapshot_json=snapshot.canonical_json.decode("utf-8"),
             snapshot_sha256=snapshot.sha256, actor=ACTOR))
-        return {"ok": True, "profile": self._view_one(record)}
+        return self._saved(record, job)
 
     def update(self, profile_id: str, body: object) -> dict[str, Any]:
         data, route = self._client_body(body, update=True)
@@ -284,12 +303,13 @@ class ProgrammingProfileService:
         current = self._call(lambda: repo.programming_profile(profile_id))
         if route.icpn != current["exact_icpn"]:
             raise ProgrammingError(422, "profile_invalid", "ICPN_MISMATCH")
-        snapshot, _ = self.validate(route, data["profile"])
+        snapshot, effective = self.validate(route, data["profile"])
+        job = self.workflow.projects.check_job(data["job"], effective) if "job" in data else None
         record = self._call(lambda: repo.update_programming_profile(
             profile_id, expected_revision=data["revision"], display_name=data["display_name"],
             base_route_id=route.route_id, snapshot_json=snapshot.canonical_json.decode("utf-8"),
             snapshot_sha256=snapshot.sha256, actor=ACTOR))
-        return {"ok": True, "profile": self._view_one(record)}
+        return self._saved(record, job)
 
     def delete(self, profile_id: str, revision: object) -> dict[str, Any]:
         if type(revision) is not int:

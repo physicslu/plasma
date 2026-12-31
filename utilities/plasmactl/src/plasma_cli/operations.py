@@ -213,6 +213,26 @@ def manager_config_path(value: Path | None) -> Path:
     return value.resolve()
 
 
+def fpga_image(manager_config: Path, action: str, value: Path | str | None) -> dict:
+    """FPGA Images of the Controller on this host, for its Projects (#2052)."""
+    from .api import FleetError
+    try:
+        from plasma_manager.config import load_manager_config
+        from plasma_manager.fpga_images import FpgaImages
+    except ImportError as exc:
+        raise FleetError(f"a Controller library is unavailable: {exc.name or exc}") from exc
+    try:
+        images = FpgaImages(load_manager_config(manager_config).registry_state_path)
+        if action == "add":
+            value = images.add(value)
+        elif action == "remove":
+            images.remove(value)
+        return {"ok": True, **({"fpga_images": images.list()} if action == "list"
+                               else {"fpga_package_sha256": value, "action": action})}
+    except (ValueError, OSError, RuntimeError) as exc:
+        raise FleetError(f"refused: {exc}") from exc
+
+
 def customer_route(manager_config: Path, action: str, value: Path | str | None) -> dict:
     """Customer Programming Routes of the Controller on this host (#2012)."""
     from .api import FleetError

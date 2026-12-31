@@ -316,6 +316,20 @@ def build_parser() -> argparse.ArgumentParser:
         elif name == "remove":
             command.add_argument("--route-id", dest="value", required=True, metavar="ID")
 
+    image = subs.add_parser("fpga-image", help="FPGA Images for the Projects of the Controller on this host")
+    isub = image.add_subparsers(dest="image_command", required=True, metavar="ACTION")
+    for name, text in (("list", "every added FPGA Image and why an invalid one is not usable"),
+                       ("add", "check and keep the FPGA Image of a Bundle file"),
+                       ("remove", "saved Projects keep their copy of the FPGA Image")):
+        command = isub.add_parser(name, help=text)
+        command.add_argument("--manager-config", type=Path, default=None,
+                             help=f"controller configuration (default: ${operations.MANAGER_CONFIG_ENV}); "
+                                  "run as the user the Manager runs as")
+        if name == "add":
+            command.add_argument("--file", dest="value", type=Path, required=True, metavar="ZIP")
+        elif name == "remove":
+            command.add_argument("--sha256", dest="value", required=True, metavar="SHA256")
+
     ppu = subs.add_parser("ppu", help="remote Update/Bundle directly to the PPU Bootstrap")
     actions = ppu.add_subparsers(dest="ppu_command", required=True, metavar="ACTION")
 
@@ -569,6 +583,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "route":
             _emit(operations.customer_route(operations.manager_config_path(args.manager_config),
                                             args.route_command, getattr(args, "value", None)))
+            return EXIT_PASS
+        if args.command == "fpga-image":
+            _emit(operations.fpga_image(operations.manager_config_path(args.manager_config),
+                                        args.image_command, getattr(args, "value", None)))
             return EXIT_PASS
         if args.command == "ppu":
             return _ppu(args)

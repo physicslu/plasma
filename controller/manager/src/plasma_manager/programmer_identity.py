@@ -39,8 +39,11 @@ def component_of(route: Any) -> str | None:
     return "native-programmer" if route.provider_id == NATIVE_PROVIDER else "openocd-engine"
 
 
-def check(route: Any, platform: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The proven identity, for the record of the Run; refuses any doubt."""
+def check(route: Any, platform: Mapping[str, Any],
+          expected: Mapping[str, Any] | None = None) -> dict[str, Any] | None:
+    """The proven identity, for the record of the Run; refuses any doubt.
+
+    ``expected``: the one Programmer of a Project; another released one is refused."""
     name = component_of(route)
     if name is None:
         return None
@@ -58,13 +61,16 @@ def check(route: Any, platform: Mapping[str, Any]) -> dict[str, Any] | None:
                                 f"the PPU software does not report the identity of {name}; "
                                 "update the PPU")
     seen = found[0]["programmer"]
+    pins = TRUSTED[name] if expected is None else (
+        {key: value for key, value in expected.items() if key != "component"},)
     differ = [sorted(key for key, value in pin.items() if seen.get(key) != value)
-              for pin in TRUSTED[name]]
+              for pin in pins]
     if [] not in differ:
         nearest = min(differ, key=len)
         raise ProgrammerRefused(
             "programmer_version_mismatch" if "version" in nearest else "programmer_identity_mismatch",
-            f"{name} on the PPU is not a released Programmer of this Controller "
+            f"{name} on the PPU is not "
+            f"{'a released Programmer of this Controller' if expected is None else 'the Programmer of this Project'} "
             f"(different: {', '.join(nearest)})")
     return {"component": name, **{key: seen.get(key) for key in (
         "version", "executable_sha256", "admission_sha256", "package_sha256", "driver_abi",

@@ -1109,6 +1109,12 @@ class ProgrammingBundle:
         }
 
 
+def with_fpga_package(route: ProgrammingRoute, package: Mapping[str, Any]) -> ProgrammingRoute:
+    """The same Route, bound to this FPGA Package. Nothing else may change."""
+    _need(route.site_interface == "openocd", "FPGA_PROVIDER_NOT_SUPPORTED")
+    return replace(route, capabilities={**route.capabilities, "fpga_package": package["id"]})
+
+
 def build_image_bundle(
     route: ProgrammingRoute,
     image: bytes,
@@ -1205,9 +1211,8 @@ def route_bundle_from_archive(route: ProgrammingRoute,
             fpga = next((p for p in resource["packages"] if p["kind"] == "fpga-image"), None)
             fpga_members = {}
             if fpga is not None:
-                _need(route.site_interface == "openocd", "FPGA_PROVIDER_NOT_SUPPORTED")
                 fpga_members = {f["path"]: members[f["path"]] for f in fpga["files"]}
-                route = replace(route, capabilities={**route.capabilities, "fpga_package": fpga["id"]})
+                route = with_fpga_package(route, fpga)
             expected = resource_set_descriptor(route, fpga=fpga)
             _need(resource["constraints"]["icpn"] == expected["constraints"]["icpn"],
                   "BUNDLE_IC_MISMATCH")
@@ -1233,12 +1238,15 @@ def route_bundle_from_archive(route: ProgrammingRoute,
 
 
 def build_user_image_bundle(route: ProgrammingRoute, image: bytes, *,
-                               filename: object = None) -> ProgrammingBundle:
+                               filename: object = None, fpga: dict[str, Any] | None = None,
+                               fpga_members: Mapping[str, bytes] | None = None,
+                               ) -> ProgrammingBundle:
     """Console path: deterministic identities derived from the image digest."""
     _need(type(image) is bytes and 0 < len(image) <= MAX_IMAGE_BYTES,
           "IMAGE_SIZE_INVALID")
     asset, name = user_image_identity(sha256_hex(image), route.profile_id)
     return build_image_bundle(
-        route, image, image_filename=safe_image_filename(filename),
-        asset_package_id=asset, bundle_name=name,
+        route if fpga is None else with_fpga_package(route, fpga),
+        image, image_filename=safe_image_filename(filename),
+        asset_package_id=asset, bundle_name=name, fpga=fpga, fpga_members=fpga_members,
         image_format=named_image_format(filename))
