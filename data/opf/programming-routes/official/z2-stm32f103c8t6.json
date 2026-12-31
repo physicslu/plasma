@@ -1,0 +1,24 @@
+{
+  "schema": "plasma.opf.official-config.v1",
+  "icpn": "STM32F103C8T6",
+  "route_id": "z2-site2-stm32f103c8t6-operations",
+  "route_sha256": "2818c2d70f267911e33d847b4bde0c82b27836130c0de4128aeff419dbe7e528",
+  "fpga_image": {
+    "file": "z2-swd-opp-v1-cd216fca3509.zip",
+    "fpga_package_sha256": "998e9359bb7ff921fe1df575d8fe50ddc3ac0c431166c945022cc6391c684265"
+  },
+  "job": {
+    "operations": [
+      "erase",
+      "program",
+      "verify"
+    ],
+    "target_finalization": "NO_RESET",
+    "retry_limit": 0
+  },
+  "evidence": {
+    "level": "L3",
+    "basis": "DIRECT_HIL",
+    "configuration_id": "st-stm32f103c8t6-z2-site2-direct-swd-unified-20261130-v2"
+  }
+}

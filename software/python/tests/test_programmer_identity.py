@@ -142,7 +142,7 @@ def test_the_status_that_the_platform_gate_read_is_not_read_again(
     batches.platform_gate = lambda _alias: None
     batches.platform_gate_evidence = lambda _alias, evidence, platform: evidence.update(
         platform={"read": "by the gate"})
-    monkeypatch.setattr(workflow, "programmer_block", lambda _alias, _route, seen: (
+    monkeypatch.setattr(workflow, "programmer_block", lambda _alias, _route, seen, _expected: (
         judged.append(seen), ("TARGET_NOT_READY", "STOP_HERE"))[1])
     body = _batch_body(workflow, None)
     del body["profile"]

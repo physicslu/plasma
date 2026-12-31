@@ -29,7 +29,7 @@ REGISTRY_LIFECYCLES = frozenset(
 )
 
 
-def write_state(path: Path, text: str, *, private: bool = False, replace: bool = True) -> None:
+def write_state(path: Path, text: str | bytes, *, private: bool = False, replace: bool = True) -> None:
     """Replace one Manager state file; return only once a power cut keeps it.
 
     Order: file content, rename, directory. Any ``OSError`` means "not
@@ -48,7 +48,8 @@ def write_state(path: Path, text: str, *, private: bool = False, replace: bool =
         fd, name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
         temporary = Path(name)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        with (os.fdopen(fd, "wb") if isinstance(text, bytes)
+              else os.fdopen(fd, "w", encoding="utf-8")) as stream:
             stream.write(text)
             stream.flush()
             os.fsync(stream.fileno())

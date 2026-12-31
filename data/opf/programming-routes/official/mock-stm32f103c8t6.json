@@ -1,0 +1,21 @@
+{
+  "schema": "plasma.opf.official-config.v1",
+  "icpn": "STM32F103C8T6",
+  "route_id": "mock-site-simulated",
+  "route_sha256": "9894ec3cd5bd53abc875031f0ab52754955c6b30a2706f98bc071643d71f0284",
+  "fpga_image": null,
+  "job": {
+    "operations": [
+      "erase",
+      "program",
+      "verify"
+    ],
+    "target_finalization": "NO_RESET",
+    "retry_limit": 0
+  },
+  "evidence": {
+    "level": "MOCK",
+    "basis": "SIMULATED",
+    "configuration_id": null
+  }
+}
