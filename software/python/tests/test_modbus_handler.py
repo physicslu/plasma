@@ -105,10 +105,10 @@ class Machine:
     def send(self, event, key, site):
         message = (event, key, site["cycle_id"], site["load_seq"] + 1)
         answer = self.transport.send(*message)
-        self.sent.append(message)
+        self.sent.append((message, answer))
         if self.noise is not None and self.noise.random() < .5:     # again, late, out of order
-            old = self.noise.choice(self.sent)
-            self.answers.append(self.transport.send(*old))
+            old, first = self.noise.choice(self.sent)
+            self.answers.append((first, self.transport.send(*old)))
         return answer
 
     def turn(self):
@@ -196,7 +196,33 @@ def test_repeated_late_and_disordered_messages(floor, transport, seed):
     shop.turn = line.turn
     shop.session()
     assert (shop.view()["state"], len(jobs(shop)), line.bin("PASS")) == ("COMPLETED", 6, 6)
-    assert line.answers and set(line.answers) <= {"DUPLICATE", "handler_event_stale"}
+    # The session may close after the machine looked and before it reports: this
+    # message was never taken, so the same one again is refused in the same way.
+    assert line.answers and set(line.answers) <= {
+        ("ACCEPTED", "DUPLICATE"), ("ACCEPTED", "handler_event_stale"),
+        ("handler_session_not_open", "handler_session_not_open")}
+
+
+def test_a_load_reported_after_the_session_closed_is_refused_each_time(floor, transport):
+    """The machine looked while the session was open and reports after it closed (#2086)."""
+    shop = floor()
+    shop.order(2)
+    link, answers = transport(shop), []
+
+    def turn():
+        if answers:
+            return
+        seen = link.read()
+        assert all((site["state"], site["open"]) == ("EMPTY", True) for site in seen.values())
+        shop.stop()
+        for key, site in seen.items():
+            answers.extend(link.send(READY, key, site["cycle_id"], 1) for _ in range(3))
+        assert {key: (site["state"], site["cycle_id"], site["load_seq"]) for key, site in link.read().items()} == {
+            key: ("EMPTY", site["cycle_id"], 0) for key, site in seen.items()}
+
+    shop.turn = turn
+    shop.session()
+    assert answers == ["handler_session_not_open"] * 6 and not jobs(shop)
 
 
 def test_a_fail_and_an_unknown(floor, transport):
