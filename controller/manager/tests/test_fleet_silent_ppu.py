@@ -96,6 +96,9 @@ def run():
     def start(count, silent, **more):
         fleet = Fleet(count, **more)
         fleet.source.fleet_snapshot()           # all of them were healthy once
+        # That round is not the poller's: on a slow host it reads a PPU twice,
+        # and the first round of the poller follows it at once.
+        fleet.reads = [[] for _ in range(count)]
         fleet.silent = set(silent)
         poller = FleetPoller(fleet.source, INTERVAL)
         poller.start(prime_cache=False)
@@ -117,7 +120,7 @@ def test_silent_ppus_do_not_delay_a_job_result_elsewhere(run, count, silent):
     assert max(waits) < TIMEOUT / 2, waits
     assert max(fleet.most) == 1                 # never two reads of one PPU at once
     starts = fleet.reads[0]
-    gaps = [after[0] - before[1] for before, after in zip(starts[1:], starts[2:])]
+    gaps = [after[0] - before[1] for before, after in zip(starts, starts[1:])]
     assert min(gaps) >= INTERVAL * 0.99, gaps   # and never sooner than in a normal round
 
 
