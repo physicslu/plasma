@@ -13,6 +13,7 @@
 .managementList{display:grid;gap:5px;max-height:280px;overflow:auto;margin:10px 0}.managementList>*{border-bottom:1px solid var(--border,#395059);padding:8px;text-align:left}
 .managementList button{display:flex;justify-content:space-between;gap:10px}.managementList em{color:#f0b76e;font-style:normal}
 .managementMessage{padding:12px;border-left:3px solid var(--cyan,#36d4e3);background:var(--panel,#17262e)}
+.managementError{border-left-color:var(--red)}
 .icManagement details{margin:12px 0}.icManagement summary{cursor:pointer}.icManagement code{overflow-wrap:anywhere}
 
 .icManagement .managementCollision{border:2px solid var(--cyan,#36d4e3);background:var(--panel);color:var(--text)}

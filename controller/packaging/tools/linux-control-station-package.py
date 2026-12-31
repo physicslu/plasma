@@ -38,16 +38,16 @@ def _sha256(path: Path) -> str:
 
 
 def stage_package(*, runtime_dir: Path, package_root: Path, release: dict, release_id: str,
-                  python_runtime_dir: Path, node_runtime_dir: Path) -> None:
+                  runtime_archives: Path) -> None:
     """Lay out install.sh and release/. The installer copies release/ as it is."""
     sources = REPO_ROOT / "controller/packaging/linux"
     root = package_root / "release"
     root.mkdir(parents=True)
     runtimes = _load(REPO_ROOT / "controller/packaging/tools/product-runtimes.py")
     try:
-        bundled = runtimes.stage_unix_runtimes(PLATFORM, python_runtime_dir, node_runtime_dir, root / "host-runtime")
-    except runtimes.RuntimeLockError as exc:
-        raise LinuxPackageError(str(exc)) from exc
+        bundled = runtimes.stage_unix_runtimes(PLATFORM, runtime_archives, root / "host-runtime")
+    except (runtimes.RuntimeLockError, OSError) as exc:
+        raise LinuxPackageError(f"locked runtimes are unavailable: {exc}") from exc
     shutil.copytree(runtime_dir, root / "runtime")
     for directory in ("systemd", "bin", "THIRD_PARTY_LICENSES"):
         (root / directory).mkdir()
@@ -78,7 +78,7 @@ def stage_package(*, runtime_dir: Path, package_root: Path, release: dict, relea
         script.chmod(0o755)
 
 
-def build_package(*, release_artifact: Path, output_dir: Path, python_runtime_dir: Path, node_runtime_dir: Path) -> Path:
+def build_package(*, release_artifact: Path, output_dir: Path, runtime_archives: Path) -> Path:
     releases = _load(REPO_ROOT / "scripts/product-release.py")
     runtime_tool = _load(REPO_ROOT / "controller/packaging/tools/control-station-runtime.py")
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -102,7 +102,7 @@ def build_package(*, release_artifact: Path, output_dir: Path, python_runtime_di
             raise LinuxPackageError(f"refusing to overwrite immutable package: {package}")
         root = Path(temporary) / name
         stage_package(runtime_dir=runtime_dir, package_root=root, release=release, release_id=release_id,
-                      python_runtime_dir=python_runtime_dir, node_runtime_dir=node_runtime_dir)
+                      runtime_archives=runtime_archives)
 
         def as_root(member: tarfile.TarInfo) -> tarfile.TarInfo:
             member.uid = member.gid = 0
@@ -117,7 +117,7 @@ def build_package(*, release_artifact: Path, output_dir: Path, python_runtime_di
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    for option in ("--release-artifact", "--output-dir", "--python-runtime-dir", "--node-runtime-dir"):
+    for option in ("--release-artifact", "--output-dir", "--runtime-archives"):
         parser.add_argument(option, required=True, type=Path)
     try:
         print(build_package(**vars(parser.parse_args())))

@@ -2,11 +2,14 @@
 tools/qualification/linux-control-station-package-acceptance.py."""
 from __future__ import annotations
 
+import hashlib
 import importlib.util
+import io
 import json
 import re
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -27,29 +30,40 @@ def _tool():
 tool = _tool()
 
 
-def _inputs(root: Path, platform: str = "linux-x86_64") -> dict[str, Path]:
+def _inputs(root: Path, monkeypatch: pytest.MonkeyPatch, platform: str = "linux-x86_64") -> dict[str, Path]:
+    """A runtime and small locked archives with stand-in programs."""
+    (root / "runtime/console").mkdir(parents=True)
+    (root / "runtime/console/server.js").write_text("server", encoding="utf-8")
     runtimes = tool._load(REPO_ROOT / "controller/packaging/tools/product-runtimes.py")
-    library = "python/lib/python3.12/"
-    for name in ("python/bin/python3.12", "python/lib/libpython3.12.so.1.0", library + "LICENSE.txt",
-                 library + "venv/__init__.py", library + "ensurepip/_bundled/pip-1-py3-none-any.whl",
-                 library + "lib-dynload/_dbm.cpython-312-x86_64-linux-gnu.so",
-                 library + "lib-dynload/_curses.cpython-312-x86_64-linux-gnu.so",
-                 library + "lib-dynload/_sqlite3.cpython-312-x86_64-linux-gnu.so",
-                 "node/bin/node", "node/LICENSE", "runtime/console/server.js"):
-        (root / name).parent.mkdir(parents=True, exist_ok=True)
-        (root / name).write_text(name, encoding="utf-8")
-    for name in ("python", "node"):
-        (root / name / runtimes.RECORD).write_text(
-            json.dumps(runtimes.record(runtimes.load_lock(), name, platform)), encoding="utf-8")
-    return {"runtime_dir": root / "runtime", "python_runtime_dir": root / "python", "node_runtime_dir": root / "node"}
+    lock, library = runtimes.load_lock(), "python/lib/python3.12/"
+    files = {"python": ("python/bin/python3.12", "python/lib/libpython3.12.so.1.0", library + "LICENSE.txt",
+                        library + "venv/__init__.py", library + "ensurepip/_bundled/pip-1-py3-none-any.whl",
+                        library + "lib-dynload/_dbm.cpython-312-x86_64-linux-gnu.so",
+                        library + "lib-dynload/_curses.cpython-312-x86_64-linux-gnu.so",
+                        library + "lib-dynload/_sqlite3.cpython-312-x86_64-linux-gnu.so"),
+             "node": ("node-v1/bin/node", "node-v1/LICENSE")}
+    for name, members in files.items():
+        lock[name]["archives"].pop("linux-x86_64")
+        path = root / f"{name}.tar.gz"
+        with tarfile.open(path, "w:gz") as archive:
+            for member in members:
+                info = tarfile.TarInfo(member)
+                info.size = len(member)
+                archive.addfile(info, io.BytesIO(member.encode()))
+        lock[name]["archives"][platform] = {"url": f"https://example.invalid/{path.name}",
+                                            "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+    monkeypatch.setattr(runtimes, "load_lock", lambda: lock)
+    load = tool._load
+    monkeypatch.setattr(tool, "_load", lambda path: runtimes if path.name == "product-runtimes.py" else load(path))
+    return {"runtime_dir": root / "runtime", "runtime_archives": root}
 
 
 RELEASE = {"product_version": "9.8.7", "git_sha": "a" * 40, "artifact_sha256": "b" * 64, "target": "linux-x86_64"}
 
 
-def test_package_has_only_what_plasma_runs_and_hashes_every_file(tmp_path: Path) -> None:
+def test_package_has_only_what_plasma_runs_and_hashes_every_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     package = tmp_path / "package"
-    tool.stage_package(package_root=package, release=RELEASE, release_id="9.8.7-aaaaaaaaaaaa", **_inputs(tmp_path / "in"))
+    tool.stage_package(package_root=package, release=RELEASE, release_id="9.8.7-aaaaaaaaaaaa", **_inputs(tmp_path / "in", monkeypatch))
     release = package / "release"
     shipped = {path.relative_to(release).as_posix() for path in release.rglob("*") if path.is_file()}
     listed = {line.split("  ", 1)[1] for line in (release / "SHA256SUMS").read_text(encoding="utf-8").splitlines()}
@@ -63,10 +77,16 @@ def test_package_has_only_what_plasma_runs_and_hashes_every_file(tmp_path: Path)
     assert 'release_id="9.8.7-aaaaaaaaaaaa"' in (package / "install.sh").read_text(encoding="utf-8")
 
 
-def test_package_refuses_a_runtime_of_another_platform(tmp_path: Path) -> None:
-    with pytest.raises(tool.LinuxPackageError, match="not the locked runtime"):
-        tool.stage_package(package_root=tmp_path / "package", release=RELEASE, release_id="x",
-                           **_inputs(tmp_path / "in", "macos-arm64"))
+@pytest.mark.parametrize("fault, message", [("platform", "no locked python"), ("changed", "SHA-256 mismatch"), ("missing", "No such file")])
+def test_package_refuses_other_archives(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str, message: str) -> None:
+    inputs = _inputs(tmp_path / "in", monkeypatch, "macos-arm64" if fault == "platform" else "linux-x86_64")
+    if fault == "changed":
+        with (tmp_path / "in/node.tar.gz").open("ab") as stream:
+            stream.write(b"x")
+    elif fault == "missing":
+        (tmp_path / "in/python.tar.gz").unlink()
+    with pytest.raises(tool.LinuxPackageError, match=message):
+        tool.stage_package(package_root=tmp_path / "package", release=RELEASE, release_id="x", **inputs)
 
 
 def test_scripts_and_services_use_only_the_product() -> None:

@@ -7,6 +7,7 @@ Flash. A PASS here is not Z2, FPGA or DUT evidence.
 """
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import os
@@ -708,12 +709,22 @@ def test_cancel_and_timeout_kill_the_program_and_prove_safe_off(tmp_path, chip, 
         return real(argv, **options)
 
     adapter._popen = popen
+    adapter.evidence_job[2] = "job-1"
     if how == "cancel":
         threading.Timer(0.5, cancel.set).start()
     with pytest.raises(worker.TransportFailed, match=reason):
         adapter.run(2, "programming", operations=tuple(EPV), image=bind(d(4096)), cancel=cancel,
                     deadline=time.monotonic() + (60 if how == "cancel" else 0.5))
     assert len(argvs) == 2 and not any("=0x08" in part for part in argvs[1])  # a probe only
+    # SAFE_OFF is proven, a result is not: the record stays, also with a PASS line.
+    acks = tmp_path / "acks"
+    acks.mkdir()
+    (acks / time.strftime("%Y-%m-%d.log", time.gmtime())).write_text(
+        f"PASS 2 job-1 {'a' * 64} {time.time_ns()}\n")
+    assert adapter.maintain_evidence(acks, lambda: True)["closed"] == 0
+    [first, *_] = sorted(adapter.evidence_dir.glob("site2-job-1-*.json"))
+    record = json.loads(first.read_text())
+    assert (record["result"], record["termination_reason"]) == ("UNKNOWN", reason)
     assert go(adapter, bind(d(4096)))["result"] == "PASS"  # the next Job is complete
 
 
@@ -940,6 +951,103 @@ def test_a_sealed_site_is_proven_and_opened_by_the_program_that_sealed_it(chip, 
                 assert ask("status")["result"]["sealed_sites"] == []
                 assert stack.sim.argvs == []
                 assert not any("=0x08" in part for part in stack.native_argvs[-1])
+    run(scenario())
+
+
+# ------------------------------------------------ evidence retention (#1870)
+
+def test_retention_never_runs_beside_a_native_job_and_keeps_what_is_not_proven(
+        chip, program_file, tmp_path, monkeypatch):
+    """The real Runtime gate and one Worker with OpenOCD and native evidence."""
+    from .test_ppu_log_retention import Store, day, give_space
+    give_space(monkeypatch)
+    (tmp_path / "openocd").mkdir()
+    store = Store(tmp_path / "openocd")  # an OpenOCD PASS that may leave
+    store.job("done")
+    store.ack("done")
+
+    def ack(*job_ids):
+        with (store.acks / f"{day(time.time())}.log").open("a") as stream:
+            for job_id in job_ids:
+                stream.write(f"PASS 2 {job_id} {'a' * 64} {time.time_ns()}\n")
+
+    async def scenario():
+        with native_stack(program_file, openocd=True) as (stack, resource, openocd):
+            async with stack:
+                await entered(stack, openocd)
+                await stack.control.start()
+                adapter = stack.core._adapters[1]
+                stack.core._adapters = (store.adapter, adapter)
+
+                def clean():
+                    stack.manager._retention_not_before = 0
+                    return stack.core.maintain_evidence(
+                        store.acks, lambda: worker.runtime_idle_gate(stack.root / "runtime.sock"))
+
+                def records():
+                    return {path.name: json.loads(path.read_text())
+                            for path in adapter.evidence_dir.glob("site2-*.json")}
+
+                async def job(*states):
+                    _, done = await submit(stack, ops_body(resource, EPV, FW_A))
+                    assert done["state"] in states, done
+                    return done["job_id"]
+
+                try:
+                    # While the program runs, nothing of either program moves.
+                    running, go_on, real = threading.Event(), threading.Event(), adapter._popen
+
+                    def popen(argv, **options):
+                        running.set()
+                        assert go_on.wait(20)
+                        return real(argv, **options)
+
+                    adapter._popen = popen
+                    first = asyncio.create_task(job("success"))
+                    try:
+                        assert await asyncio.to_thread(running.wait, 20)
+                        for _ in range(3):
+                            assert await asyncio.to_thread(clean) is False
+                        assert store.closed() == []
+                    finally:
+                        go_on.set()
+                    passed = await first
+                    adapter._popen = real
+                    silent = await job("success")  # its PASS is never acknowledged
+                    chip.fault("kib=128")
+                    failed = await job("failed", "error")
+                    ack(passed, failed)
+                    # Between two Jobs the Batch still holds the PPU.
+                    assert await asyncio.to_thread(clean) is False and store.closed() == []
+                    owner, _, token = stack._reservation
+                    status, answer = await stack.api("POST", "/api/resource-reservations", {
+                        "action": "release", "owner_id": owner, "token": token})
+                    assert status == 200, answer
+                    stack._reservation = None
+                    for _ in range(100):
+                        if await asyncio.to_thread(clean) is None:
+                            break
+                        await asyncio.sleep(0.02)
+                    assert len(store.closed()) == 1  # the OpenOCD record left as well
+                    assert [path.name for path in adapter.evidence_dir.glob("closed/*/*.json")] == [
+                        f"site2-{passed}-r1.json"]
+                    kept = records()
+                    assert {(r["job_id"], r["result"]) for r in kept.values()} == {
+                        (silent, "PASS"), (failed, "FAIL")}
+                    assert all(r["schema"] == "plasma.ppu.native-evidence.v2" for r in kept.values())
+
+                    # No proof of SAFE_OFF: never removed, not even with a PASS line.
+                    chip.fault("no-safe-off")
+                    unknown = await job("failed", "error")
+                    ack(unknown)
+                    with contextlib.nullcontext(lambda: True) as held:
+                        stack.core.maintain_evidence(
+                            store.acks, lambda: contextlib.nullcontext(held))
+                    kept = records()
+                    assert (unknown, "UNKNOWN") in {(r["job_id"], r["result"]) for r in kept.values()}
+                    assert len(kept) == 3 and stack.sim.argvs == []
+                finally:
+                    await stack.control.close()
     run(scenario())
 
 

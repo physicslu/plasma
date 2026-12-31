@@ -96,8 +96,8 @@ class Host:
         config = self.home / ".config/plasma/control-station"
         registry = (self.home / ".local/state/plasma/control-station/manager-registry.json").read_text()
         ppus = sorted(set(re.findall(r'"(?:alias|endpoint)": *"[^"]*"', registry)))
-        if len(ppus) < 16:
-            raise Failure(f"the registry does not have the 8 Mock PPUs: {ppus}")
+        if not any("acceptance-ppu" in ppu for ppu in ppus):
+            raise Failure(f"the registry lost the PPU of the operator: {registry[:500]}")
         return {"ppus": "\n".join(ppus), **{name: (config / name).read_text() for name in ("manager.yaml", "console.env")}}
 
     def cleanup(self) -> None:
@@ -287,7 +287,16 @@ def accept(host: Host, candidate_package: Path, earlier_package: Path, work: Pat
 
     assert_settings_are_ignored(host)
     passed("ignores the Python and Node.js settings of the operator")
-    run("systemctl", "restart", f"user@{host.uid}.service", timeout=120)
+    status, answer = checks._request_json(f"http://127.0.0.1:{checks.MANAGER_PORT}/api/registry", method="POST", timeout=10,
+                                          payload={"alias": "acceptance-ppu", "endpoint": "http://127.0.0.1:9"})
+    if status != 201:
+        raise Failure(f"the operator cannot register a PPU: {status} {answer}")
+    # As at a boot: the session is gone, with its directory, before it starts again.
+    run("systemctl", "stop", f"user@{host.uid}.service", timeout=120)
+    deadline = time.monotonic() + 30
+    while Path(f"/run/user/{host.uid}").exists() and time.monotonic() < deadline:
+        time.sleep(0.2)
+    run("systemctl", "start", f"user@{host.uid}.service", timeout=120)
     host.ready()
     if host.active(MOCK):
         raise Failure("the Mock starts by itself")
@@ -347,7 +356,8 @@ def main() -> int:
             accept(host, args.package.resolve(), args.earlier.resolve(), Path(work))
     except Failure as exc:
         print(f"linux-control-station-package-acceptance: {exc}", file=sys.stderr)
-        print(run("journalctl", f"_UID={host.uid}", "-n", "60", "--no-pager", check=False).stdout, file=sys.stderr)
+        for journal in (f"_UID={host.uid}", f"--unit=user@{host.uid}.service", f"--unit=user-runtime-dir@{host.uid}.service"):
+            print(run("journalctl", journal, "-n", "60", "--no-pager", check=False).stdout, file=sys.stderr)
         return 2
     finally:
         host.cleanup()

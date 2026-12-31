@@ -78,7 +78,7 @@ def evidence(directory, count=1):
         assert info["stdout_file"] == path.name
         assert info["stdout_bytes"] == len(path.read_bytes())
         assert info["stdout_sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
-        assert info["schema"] == "plasma.ppu.openocd-evidence.v1"
+        assert info["schema"] == "plasma.ppu.openocd-evidence.v2"
         assert info["site"] == 2
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
         assert stat.S_IMODE(meta.stat().st_mode) == 0o600

@@ -24,10 +24,11 @@ A source checkout is a development environment. `requires-python` in `pyproject.
 - **Use:** The Windows, macOS and Linux packages take both from this lock. `plasmactl local-control-station` builds from source on the computer and is not a delivered product. The PPU keeps its own locked Python (`scripts/build-z2-python-runtime.sh`).
 
 ```bash
-python controller/packaging/tools/product-runtimes.py fetch --platform windows-x86_64 --output DIR
 python controller/packaging/tools/product-runtimes.py archive --output COPY     # own copy of all archives
-python controller/packaging/tools/product-runtimes.py fetch --platform windows-x86_64 --output DIR --archives COPY
+python controller/packaging/tools/product-runtimes.py archive --platform windows-x86_64 --output COPY
 ```
+
+A package builder takes only this copy (`--runtime-archives COPY`). It checks the SHA-256 of each archive and unpacks it itself, into the package. It accepts no unpacked runtime, because files on a disk do not prove where they come from. The build needs no network. Limits: the hash proves the bytes of the lock, not the publisher; there is no SBOM and no signature of the package yet.
 
 To update: change version, address and SHA-256 (from the publisher's `SHA256SUMS` and `SHASUMS256.txt`), the license file, and the `node-version` of the packaging workflows. Then make a new own copy.
 

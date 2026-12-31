@@ -109,7 +109,7 @@ The patch fails closed on version/layout drift and runs at build time; the insta
 
 ## Self-contained runtime ownership
 
-The MSI contains its own Python and Node.js. `release/product-runtimes.json` fixes their version, address and SHA-256; `product-runtimes.py fetch` checks them, and the MSI build refuses any other runtime. `windows-installer.json` records what was used.
+The MSI contains its own Python and Node.js. `release/product-runtimes.json` fixes their version, address and SHA-256; the MSI build checks the archives and unpacks them itself. It accepts no unpacked runtime. `windows-installer.json` records what was used.
 
 The service launchers bind only to bundled runtime paths under the immutable release. They do not inspect user/machine PATH or alternate Python registrations, and they ignore `NODE_OPTIONS`, `NODE_PATH` and the `PYTHON*` variables of the computer. Python and Node.js of the computer are not changed.
 

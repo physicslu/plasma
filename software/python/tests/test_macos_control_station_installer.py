@@ -1,10 +1,13 @@
 from __future__ import annotations
 from product_catalog_fixture import product_catalog_inputs
 
+import hashlib
 import importlib.util
+import io
 import json
 import plistlib
 import sys
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -43,20 +46,38 @@ def _minimal_runtime(root: Path) -> Path:
     return runtime
 
 
-def _locked_runtimes(root: Path, platform: str = "macos-arm64") -> dict[str, Path]:
-    """Directories as product-runtimes.py leaves them, with small stand-in programs."""
-    tool = pkg._runtimes_tool()
+def _locked_archives(root: Path, monkeypatch: pytest.MonkeyPatch, extra: dict[str, str] | None = None) -> Path:
+    """A copy of small archives with stand-in programs, and a lock with their hashes."""
+    root.mkdir(parents=True)
     library = "python/lib/python3.12/"
-    for name in ("python/bin/python3.12", "python/lib/libpython3.12.dylib", library + "os.py", library + "LICENSE.txt",
-                 library + "venv/__init__.py", library + "ensurepip/_bundled/pip-1-py3-none-any.whl",
-                 library + "tkinter/__init__.py", library + "site-packages/pip/__init__.py",
-                 library + "lib-dynload/_tkinter.cpython-312-darwin.so",
-                 library + "lib-dynload/_sqlite3.cpython-312-darwin.so", "node/bin/node", "node/LICENSE"):
-        (root / name).parent.mkdir(parents=True, exist_ok=True)
-        (root / name).write_text(name, encoding="utf-8")
-    for name in ("python", "node"):
-        (root / name / tool.RECORD).write_text(json.dumps(tool.record(tool.load_lock(), name, platform)), encoding="utf-8")
-    return {"python_runtime_dir": root / "python", "node_runtime_dir": root / "node"}
+    files = {"python": ["python/bin/python3.12", "python/lib/libpython3.12.dylib", library + "os.py", library + "LICENSE.txt",
+                        library + "venv/__init__.py", library + "ensurepip/_bundled/pip-1-py3-none-any.whl",
+                        library + "tkinter/__init__.py", library + "site-packages/pip/__init__.py",
+                        library + "lib-dynload/_tkinter.cpython-312-darwin.so",
+                        library + "lib-dynload/_sqlite3.cpython-312-darwin.so"],
+             "node": ["node-v1/bin/node", "node-v1/LICENSE", "node-v1/bin/npm"]}
+    tool = pkg._runtimes_tool()
+    lock = tool.load_lock()
+    for name, members in files.items():
+        _archive(root / f"{name}.tar.gz", {member: member for member in members}, extra if name == "python" else None)
+        lock[name]["archives"]["macos-arm64"] = {
+            "url": f"https://example.invalid/{name}.tar.gz",
+            "sha256": hashlib.sha256((root / f"{name}.tar.gz").read_bytes()).hexdigest()}
+    monkeypatch.setattr(tool, "load_lock", lambda: lock)
+    monkeypatch.setattr(pkg, "_runtimes_tool", lambda: tool)
+    return root
+
+
+def _archive(path: Path, files: dict[str, str], links: dict[str, str] | None = None) -> None:
+    with tarfile.open(path, "w:gz") as archive:
+        for name, text in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(text)
+            archive.addfile(info, io.BytesIO(text.encode()))
+        for name, target in (links or {}).items():
+            info = tarfile.TarInfo(name)
+            info.type, info.linkname = tarfile.SYMTYPE, target
+            archive.addfile(info)
 
 
 def _standalone(root: Path) -> Path:
@@ -104,7 +125,7 @@ def test_versioned_pkg_receipts_preserve_legacy_release_for_rollback() -> None:
         pkg.package_identifier("not-a-sha")
 
 
-def test_stage_payload_separates_immutable_runtime_from_user_state(tmp_path: Path) -> None:
+def test_stage_payload_separates_immutable_runtime_from_user_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     runtime = _minimal_runtime(tmp_path)
     stage = tmp_path / "stage"
     source_release = {
@@ -122,7 +143,7 @@ def test_stage_payload_separates_immutable_runtime_from_user_state(tmp_path: Pat
         release_id=release_id,
         architecture="arm64",
         source_release=source_release,
-        **_locked_runtimes(tmp_path / "runtimes"),
+        runtime_archives=_locked_archives(tmp_path / "archives", monkeypatch),
     )
     assert release == (
         stage / "Library" / "Application Support" / "Plasma" / "releases" / release_id
@@ -213,13 +234,46 @@ def test_public_pkg_cli_requires_release_artifact_not_raw_runtime() -> None:
     assert 'release_id(version, source_git_sha)' in source
 
 
-@pytest.mark.parametrize("fault, message", [("record", "was not fetched"), ("platform", "not the locked runtime")])
-def test_package_refuses_a_runtime_that_is_not_the_locked_one(tmp_path: Path, fault: str, message: str) -> None:
-    directories = _locked_runtimes(tmp_path, "macos-x86_64" if fault == "platform" else "macos-arm64")
-    if fault == "record":
-        (directories["node_runtime_dir"] / "plasma-runtime.json").unlink()
+def test_package_takes_its_runtimes_only_from_the_locked_archives(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    archives = _locked_archives(tmp_path / "archives", monkeypatch, {"python/lib/python3.12/inside.py": "os.py"})
+    # What somebody unpacked or added next to the archives is not used.
+    for name in ("python/bin/python3.12", "python/lib/python3.12/foreign.py", "node/bin/node", "foreign.dylib"):
+        (archives / name).parent.mkdir(parents=True, exist_ok=True)
+        (archives / name).write_text("foreign", encoding="utf-8")
+    pkg._stage_bundled_runtimes(release_root=tmp_path / "release", architecture="arm64", runtime_archives=archives)
+    root = tmp_path / "release/host-runtime"
+    staged = {path.relative_to(root).as_posix(): path.read_text(encoding="utf-8") for path in root.rglob("*") if path.is_file()}
+    library = "python/lib/python3.12/"
+    names = ["python/bin/python3.12", *(library + name for name in (
+        "os.py", "LICENSE.txt", "venv/__init__.py", "ensurepip/_bundled/pip-1-py3-none-any.whl",
+        "lib-dynload/_sqlite3.cpython-312-darwin.so"))]
+    assert staged == {**{name: name for name in names}, library + "inside.py": library + "os.py",
+                      "node/bin/node": "node-v1/bin/node", "node/LICENSE": "node-v1/LICENSE"}
+    for option in ("--python-runtime-dir", "--node-runtime-dir"):
+        assert option not in SCRIPT.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("change", ["python/bin/python3.12", "python/lib/python3.12/os.py", "python/lib/libpython3.12.dylib",
+                                    "python/lib/python3.12/foreign.py", "node-v1/bin/node"])
+def test_package_refuses_changed_archives(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str) -> None:
+    archives = _locked_archives(tmp_path / "archives", monkeypatch)
+    archive = archives / ("node.tar.gz" if change.startswith("node") else "python.tar.gz")
+    with tarfile.open(archive) as bundle:
+        files = {member.name: bundle.extractfile(member).read().decode() for member in bundle}
+    _archive(archive, files | {change: "changed"})
+    with pytest.raises(pkg.MacOSInstallerError, match="SHA-256 mismatch"):
+        pkg._stage_bundled_runtimes(release_root=tmp_path / "release", architecture="arm64", runtime_archives=archives)
+    assert not (tmp_path / "release").exists()
+
+
+@pytest.mark.parametrize("target, message", [("../../../outside", "unsafe python archive"), ("/etc/passwd", "unsafe python archive"),
+                                             ("../libpython3.12.dylib", "link to a file outside")])
+def test_package_refuses_a_link_that_leaves_the_library(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str, message: str,
+) -> None:
+    archives = _locked_archives(tmp_path / "archives", monkeypatch, {"python/lib/python3.12/link": target})
     with pytest.raises(pkg.MacOSInstallerError, match=message):
-        pkg._stage_bundled_runtimes(release_root=tmp_path / "release", architecture="arm64", **directories)
+        pkg._stage_bundled_runtimes(release_root=tmp_path / "release", architecture="arm64", runtime_archives=archives)
     assert not (tmp_path / "release").exists()
 
 

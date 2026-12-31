@@ -20,7 +20,8 @@ from typing import Any, NamedTuple
 from plasma_core.config import PlasmaConfig, SiteConfig
 from plasma_core.enums import JobState, Operation, SiteState
 from plasma_core.errors import ErrorCode, PlasmaError
-from plasma_core.job_logging import OutputManager, ReceiptUse, ServerEventLogger, atomic_write_json
+from plasma_core.job_logging import (STORAGE_FLOOR_BYTES, STORAGE_WARNING_BYTES, OutputManager,
+                                     ReceiptUse, ServerEventLogger, atomic_write_json)
 from plasma_core.models import JobRequest, JobResult, iso_now, job_id_timestamp, validate_site_id
 from plasma_core.protocol import PROTOCOL_VERSION
 from plasma_opf.site_safety import site_safety_class
@@ -90,6 +91,12 @@ def _storage_error(exc: BaseException) -> str:
 
 RESERVATION_FILE = "ppu-resource-reservation.json"
 RESERVATION_TTL_S = 90
+# Retention (#1870): the next round at once, a look for an idle PPU, no round
+# after somebody needed the PPU, and the longest wait for a round to end.
+RETENTION_NEXT_S = 0.02
+RETENTION_RETRY_S = 1.0
+RETENTION_PAUSE_S = 5.0
+RETENTION_WAIT_S = 3.0
 #: A verification takes about 2 s. A longer one goes on in the Worker, and the
 #: next round reads its outcome from the Worker's status.
 SITE_VERIFY_TIMEOUT_S = 10.0
@@ -155,6 +162,8 @@ class SiteManager:
             on_diagnostics_error=lambda name, exc: self._storage_event(
                 "ppu_job_diagnostics_unreadable", exc, level="WARNING", directory=name))
         self.server_log = ServerEventLogger(config.server.log_root)
+        self._log_limits = {"max_days": config.server.server_log_max_days,
+                            "max_bytes": config.server.server_log_max_bytes}
         self.registry = JobRegistry()
         self._active_asset_set_reader = active_asset_set_reader
         # Wired by the trusted PPU PackageActionRuntime, never from a Job or ZIP.
@@ -191,6 +200,10 @@ class SiteManager:
         self._isolated_receipts: set[str] = set()
         self._delegated_package_jobs: set[str] = set()
         self._runtime_quiesce = RuntimeQuiesceGate()
+        self._retention_ended = threading.Condition(self._execution_lock)
+        self._retention_not_before = 0.0
+        self._storage_state = ""
+        self._log_task: asyncio.Task[None] | None = None
         # DPS-01: Bootstrap's published PPU Operation State (None: no Bootstrap
         # authority wired, e.g. an in-process host test Runtime).
         self.operation_state_path: Path | None = None
@@ -249,6 +262,7 @@ class SiteManager:
             worker.start()
         self._started = True
         self._retention_task = asyncio.create_task(self._maintain_receipts(), name="ppu-receipt-retention")
+        self._log_task = asyncio.create_task(self._keep_logs(), name="ppu-log-retention")
         self.server_log.event(
             "INFO",
             "site_manager_started",
@@ -276,6 +290,82 @@ class SiteManager:
                 with suppress(OSError, PlasmaError):
                     self.server_log.event("ERROR", "receipt_retention_failed", error=str(exc))
 
+    async def _keep_logs(self) -> None:
+        """Logs and free space, on their own: they never stop the Receipt task."""
+        while True:
+            interval = self.config.server.receipt_maintenance_interval_s
+            try:
+                cleaned = await asyncio.to_thread(self._maintain_logs)
+                await asyncio.to_thread(self._watch_storage)
+            except Exception as exc:  # noqa: BLE001 - the next round retries
+                cleaned = None
+                with suppress(OSError, PlasmaError):
+                    self.server_log.event("ERROR", "log_retention_failed", error=str(exc))
+            # Work waits for an idle PPU: look often, the pause may be short.
+            await asyncio.sleep(interval if cleaned is None else min(
+                interval, RETENTION_NEXT_S if cleaned else RETENTION_RETRY_S))
+
+    def _maintain_logs(self) -> bool | None:
+        """One round, only while every Site is idle. None: nothing to do;
+        False: the PPU is busy; True: files left, look again."""
+        now = self.output.retention_now()
+        paths = (self.server_log.expired(**self._log_limits, now=now)
+                 + self.output.expired_evidence_acks(now))
+        if not paths:
+            return None
+        stop = threading.Event()
+        try:
+            token = self.hold_for_retention(stop.set)["token"]
+        except PlasmaError:
+            return False
+        try:
+            for path in paths:
+                if stop.is_set():
+                    break
+                self.server_log.remove(path)
+        finally:
+            self.release_runtime_quiesce(token)
+        return True
+
+    def _watch_storage(self) -> None:
+        free = self.output.free_bytes()
+        state = ("" if free is None or free >= STORAGE_WARNING_BYTES
+                 else "low" if free >= STORAGE_FLOOR_BYTES else "full")
+        if state == self._storage_state:
+            return
+        self.server_log.event(
+            {"": "INFO", "low": "WARNING", "full": "ERROR"}[state],
+            "ppu_storage_" + (state or "recovered"), ppu_id=self.config.ppu.id,
+            free_bytes=free, warning_bytes=STORAGE_WARNING_BYTES, floor_bytes=STORAGE_FLOOR_BYTES,
+            new_jobs_refused=state == "full")
+        self._storage_state = state
+
+    def hold_for_retention(self, on_wait: Callable[[], None]) -> dict[str, Any]:
+        """The admission gate for ONE short round of retention (#1870).
+
+        Refused while anything runs, is reserved or was asked for a moment ago.
+        ``on_wait`` is called when somebody else needs the PPU: the holder ends
+        its current step and gives the gate back, and that caller goes on."""
+        with self._execution_lock:
+            if (self._execution_lease is not None or self._reservation_now() is not None
+                    or time.monotonic() < self._retention_not_before
+                    or self._operation_state() != "IDLE"):
+                raise PlasmaError(ErrorCode.PPU_BUSY, "PPU is not idle", recoverable=True)
+            return {**self._runtime_quiesce.acquire_held(on_wait), "ppu_id": self.config.ppu.id,
+                    "facility_id": self.config.ppu.facility_id, "active_job_count": 0}
+
+    def end_retention(self) -> None:
+        """Production first: called, never on the event loop, by all that needs
+        the gate. No new round begins for a while. If the holder does not
+        answer in time, the caller meets the gate as before and is refused."""
+        with self._execution_lock:
+            self._retention_not_before = time.monotonic() + RETENTION_PAUSE_S
+            if self._runtime_quiesce.on_wait is not None:
+                with suppress(RuntimeError):  # the event loop has ended
+                    self._runtime_quiesce.on_wait()
+                self._retention_ended.wait_for(
+                    lambda: self._runtime_quiesce.on_wait is None, RETENTION_WAIT_S)
+
     async def shutdown(self) -> None:
         if not self._started:
             return
@@ -283,6 +373,10 @@ class SiteManager:
             self._retention_task.cancel()
             await asyncio.gather(self._retention_task, return_exceptions=True)
             self._retention_task = None
+        if self._log_task is not None:
+            self._log_task.cancel()
+            await asyncio.gather(self._log_task, return_exceptions=True)
+            self._log_task = None
         # STATUS no longer settles: a proven one must not read as interrupted later.
         await asyncio.to_thread(self.settle_expired_reservation)
         for runtime in self.registry.all():
@@ -493,7 +587,11 @@ class SiteManager:
 
     def release_runtime_quiesce(self, token: str) -> None:
         with self._execution_lock:
+            retention = self._runtime_quiesce.on_wait is not None
             self._runtime_quiesce.release(token)
+            if retention:  # many short rounds: not one line each
+                self._retention_ended.notify_all()
+                return
             self.server_log.event(
                 "INFO",
                 "runtime_activation_quiesce_released",
@@ -685,7 +783,7 @@ class SiteManager:
             record = self._reservation_now()
             if (self._site_worker_status_reader is None or self._site_worker_verifier is None
                     or self._execution_lease is not None or self._reservation_claim is not None
-                    or self._runtime_quiesce.active()
+                    or self._runtime_quiesce.active() and self._runtime_quiesce.on_wait is None
                     or record is not None and record["state"] != "RECOVERY_REQUIRED"):
                 return
         faults: dict[int, str] = {}
@@ -694,6 +792,8 @@ class SiteManager:
                 self._site_worker_status_reader(SITE_PROOF_TIMEOUT_S)["sealed_sites"]))
         except Exception:  # noqa: BLE001 - unknown is not "none": keep the last answer
             return
+        if sealed:
+            self.end_retention()  # it holds the Site locks of the Worker
         for site in sealed:
             try:
                 self._site_worker_verifier(site, SITE_VERIFY_TIMEOUT_S)
@@ -859,6 +959,8 @@ class SiteManager:
         if type(action) is not str or action not in {"acquire", "check", "release"}:
             raise PlasmaError(ErrorCode.INVALID_ARGUMENT, "invalid reservation action")
         self.settle_expired_reservation()
+        if action == "acquire":
+            self.end_retention()
         with self._execution_lock:
             current = self._reservation_now()
             if action == "acquire":
@@ -930,6 +1032,7 @@ class SiteManager:
         claim = {"state": "ACQUIRING", "ppu_id": self.config.ppu.id, "owner_id": owner_id,
                  "epoch": self._runtime_epoch, "job_ids": set()}
         self._reservation = self._reservation_claim = claim
+        self._retention_not_before = 0.0  # from here the Reservation keeps retention out
         return claim
 
     def _complete_claim(self, claim: dict[str, Any], expected: dict[str, Any]) -> dict[str, Any]:
@@ -1040,6 +1143,7 @@ class SiteManager:
         def answer(status: str, warning: str) -> dict[str, Any]:
             return {"status": status, "warning_code": warning,
                     "adjustment_performed": False, "ppu_utc_ms": None}
+        self.end_retention()
         with self._execution_lock:
             reservation = self._reservation_now()
             busy = (self._runtime_quiesce.active() or self._execution_lease is not None
@@ -1164,6 +1268,7 @@ class SiteManager:
             raise PlasmaError(ErrorCode.INVALID_ARGUMENT, "package action job_id must be 32 lowercase hex")
         if not self._started:
             raise PlasmaError(ErrorCode.INTERNAL_ERROR, "site manager is not started")
+        self.end_retention()
         with self._execution_lock:
             if self._runtime_quiesce.active():
                 raise PlasmaError(
@@ -1634,7 +1739,7 @@ class SiteManager:
         async def settle() -> None:
             if await asyncio.to_thread(self.output.has_record, job_id):
                 raise self._duplicate_job(job_id)
-            if use.full(admission=True, required_bytes=reserve):
+            if use.full(admission=True, required_bytes=reserve) or use.disk_full(reserve):
                 # Never refused on an old look: look again and make room.
                 async with self._receipt_end:
                     await asyncio.to_thread(self.output.maintain_receipts, admission=True,

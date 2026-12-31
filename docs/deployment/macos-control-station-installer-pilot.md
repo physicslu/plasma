@@ -102,6 +102,8 @@ The package brings the locked Python and Node.js of `release/product-runtimes.js
 
 The target does not run `npm install`, Git, Vite, Vinext CLI, or Wrangler. The Manager packages come from the wheels in the package, without a network.
 
+CI proves this with the real PKG: the firewall of macOS refuses everything that leaves the Mac, for operator and root, and the Python and Node.js of the Mac are taken away. Install, start, Mock Batch, failed upgrade with rollback, upgrade, restart and uninstall then run. Not tested: an Intel Mac, macOS 11, a customer's Mac. The package is not signed and not notarized.
+
 ## 4. Service contract
 
 The pilot uses per-user LaunchAgents `com.plasma.manager` and `com.plasma.console`.
@@ -148,15 +150,14 @@ python3 controller/packaging/tools/control-station-release.py \
   --architecture "$ARCH" \
   --git-sha "$(git rev-parse HEAD)"
 
-python3.12 -I controller/packaging/tools/product-runtimes.py fetch \
-  --platform "macos-$ARCH" --output /tmp/plasma-product-runtimes
+python3.12 -I controller/packaging/tools/product-runtimes.py archive \
+  --platform "macos-$ARCH" --output /tmp/plasma-runtime-archives
 
 RELEASE="$(find /tmp/plasma-control-station-release -maxdepth 1 -name '*.tar.gz' -print -quit)"
 python3 controller/packaging/tools/macos-control-station-pkg.py \
   --release-artifact "$RELEASE" \
   --output-dir /tmp/plasma-macos-installer \
-  --python-runtime-dir /tmp/plasma-product-runtimes/python \
-  --node-runtime-dir /tmp/plasma-product-runtimes/node
+  --runtime-archives /tmp/plasma-runtime-archives
 ```
 
 For product version `0.1.1` and source SHA prefix `abcdef123456`, the installer filename is:

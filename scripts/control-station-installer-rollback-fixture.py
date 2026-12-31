@@ -55,8 +55,7 @@ def main() -> None:
     parser.add_argument("--release-artifact", required=True, type=Path)
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument("--winsw-exe", type=Path)
-    parser.add_argument("--python-runtime-dir", type=Path)
-    parser.add_argument("--node-runtime-dir", type=Path)
+    parser.add_argument("--runtime-archives", type=Path)
     args = parser.parse_args()
     if os.environ.get("GITHUB_ACTIONS") != "true" or not os.environ.get("RUNNER_TEMP"):
         parser.error("rollback fixture is restricted to disposable GitHub Actions runners")
@@ -65,8 +64,8 @@ def main() -> None:
         parser.error("rollback fixture must use its dedicated non-published output directory")
     if output.exists():
         parser.error("rollback fixture directory already exists")
-    if not all((args.python_runtime_dir, args.node_runtime_dir)):
-        parser.error("the fixture requires the locked Python and Node.js")
+    if not args.runtime_archives:
+        parser.error("the fixture requires the locked archives of Python and Node.js")
     if sys.platform == "darwin":
         builder = _load("macos-control-station-pkg.py")
         stage = builder._stage_scripts
@@ -78,8 +77,7 @@ def main() -> None:
 
         builder._stage_scripts = stage_failure
         artifact = builder.build_pkg(repo_root=ROOT, release_artifact=args.release_artifact, output_dir=output,
-                                    python_runtime_dir=args.python_runtime_dir,
-                                    node_runtime_dir=args.node_runtime_dir)
+                                    runtime_archives=args.runtime_archives)
     elif sys.platform == "win32":
         if not args.winsw_exe:
             parser.error("Windows fixture requires the pinned WinSW")
@@ -94,8 +92,7 @@ def main() -> None:
         builder.generate_wix_source = generate_failure
         artifact = builder.build_msi(repo_root=ROOT, release_artifact=args.release_artifact,
                                     output_dir=output, winsw_exe=args.winsw_exe,
-                                    python_runtime_dir=args.python_runtime_dir,
-                                    node_runtime_dir=args.node_runtime_dir)
+                                    runtime_archives=args.runtime_archives)
     else:
         parser.error("native rollback fixture requires macOS or Windows")
     print(f"NON-PUBLISHABLE failure fixture: {artifact}", flush=True)

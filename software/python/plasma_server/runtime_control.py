@@ -9,7 +9,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from plasma_core.errors import ErrorCode, PlasmaError
 
@@ -34,6 +34,8 @@ class RuntimeQuiesceGate:
     def __init__(self) -> None:
         self._token: str | None = None
         self._deadline_monotonic: float | None = None
+        #: Set only while retention (#1870) holds the gate: asks it to stop.
+        self.on_wait: Callable[[], None] | None = None
 
     def _expire_if_needed(self) -> None:
         if self._token is None or self._deadline_monotonic is None:
@@ -66,7 +68,7 @@ class RuntimeQuiesceGate:
         self._deadline_monotonic = time.monotonic() + ttl_s
         return {"token": token, "ttl_s": ttl_s}
 
-    def acquire_held(self) -> dict[str, Any]:
+    def acquire_held(self, on_wait: Callable[[], None] | None = None) -> dict[str, Any]:
         """Connection-lifetime exclusive lease: released only on socket EOF.
 
         Unlike a TTL lease, this cannot expire during a partially completed
@@ -82,6 +84,7 @@ class RuntimeQuiesceGate:
             )
         self._token = f"asset-set-{uuid.uuid4().hex}"
         self._deadline_monotonic = None
+        self.on_wait = on_wait
         return {"token": self._token, "lease_kind": "connection_held"}
 
     def release(self, token: str) -> None:
@@ -92,6 +95,7 @@ class RuntimeQuiesceGate:
             raise PlasmaError(ErrorCode.INVALID_ARGUMENT, "quiesce token does not match active lease")
         self._token = None
         self._deadline_monotonic = None
+        self.on_wait = None
 
     def snapshot(self) -> dict[str, Any]:
         self._expire_if_needed()
@@ -99,7 +103,8 @@ class RuntimeQuiesceGate:
         if self._deadline_monotonic is not None:
             remaining = max(0.0, self._deadline_monotonic - time.monotonic())
         return {
-            "active": self._token is not None,
+            # Retention gives way to whoever comes: for a reader the PPU is free.
+            "active": self._token is not None and self.on_wait is None,
             "ttl_remaining_s": remaining,
         }
 
@@ -221,6 +226,9 @@ class RuntimeControlServer:
                 if not isinstance(request, dict):
                     raise RuntimeControlError("runtime control request must be a JSON object")
                 operation = request.get("operation")
+                if (operation in ("quiesce", "package_action")
+                        or operation == "hold_asset_activation" and "purpose" not in request):
+                    await asyncio.to_thread(self.manager.end_retention)
                 if operation == "quiesce":
                     if set(request) != {"operation", "ttl_s"}:
                         raise RuntimeControlError("quiesce request fields are invalid")
@@ -228,9 +236,15 @@ class RuntimeControlServer:
                 elif operation == "hold_asset_activation":
                     # This private Unix socket is owned by the Runtime and
                     # mode 0600. Never expose this operation over public HTTP.
-                    if set(request) != {"operation"}:
+                    if request == {"operation": operation, "purpose": "retention"}:
+                        loop = asyncio.get_running_loop()
+                        # One line asks the holder to stop; it then closes.
+                        result = self.manager.hold_for_retention(
+                            lambda: loop.call_soon_threadsafe(writer.write, b"\n"))
+                    elif set(request) != {"operation"}:
                         raise RuntimeControlError("asset lease request fields are invalid")
-                    result = self.manager.acquire_asset_set_quiesce()
+                    else:
+                        result = self.manager.acquire_asset_set_quiesce()
                     held_token = result["token"]
                 elif operation == "status":
                     if set(request) != {"operation"}:

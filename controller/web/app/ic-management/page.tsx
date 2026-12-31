@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useI18n } from "../i18n";
 import ThemeSwitch from "../theme-switch";
 import { useWorkspaceSession } from "../workspace-session";
 import "./style.css";
@@ -33,7 +34,11 @@ async function api<T>(action = "", body?: object, query = ""): Promise<T> {
     headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: body ? JSON.stringify(body) : undefined,
   });
-  const result = await response.json() as T & { error?: { message?: string } };
+  // An error answer without JSON (a proxy page) is told by its HTTP status.
+  const result = await response.json().catch(error => {
+    if (response.ok) throw error;
+    return {};
+  }) as T & { error?: { message?: string } };
   if (!response.ok) throw new Error(result.error?.message ?? `Catalog HTTP ${response.status}`);
   return result;
 }
@@ -86,15 +91,28 @@ function ManagementContent() {
   const [diff, setDiff] = useState<DiffEntry[]>([]);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const reload = useCallback(async () => {
-    const result = await api<{ local: LocalEntry[]; linked_profiles?: LinkedProfileEntry[]; history: History; evidence?: Evidence[]; engineering_publication_available?: boolean }>();
-    setLocal(result.local); setLinkedProfiles(result.linked_profiles ?? []); setHistory(result.history); setEvidence(result.evidence ?? []); setEngineeringAvailable(result.engineering_publication_available === true);
+  const { locale } = useI18n();
+  const zh = locale === "zh-TW";
+  const [catalogState, setCatalogState] = useState<"loading" | "ready" | { error: string }>("loading");
+  const loadNumber = useRef(0);
+  // Reads only. An older answer never replaces a newer one, and a failed read
+  // after a write is told on its own, so that nobody repeats the write.
+  const reload = useCallback(() => {
+    const number = ++loadNumber.current;
+    return api<{ local: LocalEntry[]; linked_profiles?: LinkedProfileEntry[]; history: History; evidence?: Evidence[]; engineering_publication_available?: boolean }>()
+      .then(result => {
+        if (number !== loadNumber.current) return;
+        setLocal(result.local); setLinkedProfiles(result.linked_profiles ?? []); setHistory(result.history); setEvidence(result.evidence ?? []); setEngineeringAvailable(result.engineering_publication_available === true);
+        setCatalogState("ready");
+      })
+      .catch(error => {
+        if (number === loadNumber.current) setCatalogState({ error: error instanceof Error ? error.message : String(error) });
+      });
   }, []);
   useEffect(() => {
-    void api<{ local: LocalEntry[]; linked_profiles?: LinkedProfileEntry[]; history: History; evidence?: Evidence[]; engineering_publication_available?: boolean }>()
-      .then(result => { setLocal(result.local); setLinkedProfiles(result.linked_profiles ?? []); setHistory(result.history); setEvidence(result.evidence ?? []); setEngineeringAvailable(result.engineering_publication_available === true); })
-      .catch(error => setMessage(String(error)));
-  }, []);
+    void reload();
+    return () => { loadNumber.current += 1; };
+  }, [reload]);
   async function run(task: () => Promise<void>) {
     setBusy(true); setMessage("");
     try { await task(); }
@@ -134,6 +152,11 @@ function ManagementContent() {
   return <main className="icManagement">
     <ThemeSwitch />
     <header><div><p>ICPN CATALOG · CONTROL STATION</p><h1>IC Management</h1><span>Official revisions and Controller-local records are stored separately. The same Manufacturer and Exact ICPN may exist in both, with independent Profiles and qualification.</span></div><Link href="/devices">Open IC Selector →</Link></header>
+    {catalogState === "loading" && <p role="status" className="managementMessage">{zh ? "正在載入 IC 資料…" : "Loading the IC records…"}</p>}
+    {typeof catalogState === "object" && <p role="alert" className="managementMessage managementError">
+      {zh ? "無法載入 IC 資料：" : "Could not load the IC records: "}{catalogState.error}{" "}
+      <button type="button" onClick={() => { setCatalogState("loading"); void reload(); }}>{zh ? "重試" : "Retry"}</button>
+    </p>}
     {message && <p role="status" className="managementMessage">{message}</p>}
     <section><h2>Controller-local ICs <small>LOCAL / UNVERIFIED</small></h2>
       <input aria-label="Search local ICs" placeholder="Search vendor or ICPN" value={search} onChange={event => setSearch(event.target.value)} />

@@ -215,15 +215,15 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           set -euo pipefail
-          root="$RUNNER_TEMP/controller-wheel-candidate" runtimes="$RUNNER_TEMP/plasma-product-runtimes"
-          python -I controller/packaging/tools/product-runtimes.py fetch --platform linux-x86_64 --output "$runtimes"
+          root="$RUNNER_TEMP/controller-wheel-candidate" archives="$RUNNER_TEMP/plasma-runtime-archives"
+          python -I controller/packaging/tools/product-runtimes.py archive --platform linux-x86_64 --output "$archives"
           # Same content under the identity of the parent commit. Never a product.
           python controller/packaging/tools/control-station-release.py --runtime-dir "$root/runtime" \
             --output-dir "$RUNNER_TEMP/earlier-release" --platform linux --architecture x86_64 --git-sha "$(git rev-parse HEAD^)"
           for pair in "$root/releases:plasma-linux-package" "$RUNNER_TEMP/earlier-release:plasma-linux-earlier"; do
             release="$(find "${pair%:*}" -maxdepth 1 -name '*.tar.gz' -print -quit)"
             python controller/packaging/tools/linux-control-station-package.py --release-artifact "$release" \
-              --output-dir "$RUNNER_TEMP/${pair#*:}" --python-runtime-dir "$runtimes/python" --node-runtime-dir "$runtimes/node"
+              --output-dir "$RUNNER_TEMP/${pair#*:}" --runtime-archives "$archives"
           done
       - name: Upload the unsigned Linux package
         if: runner.os == 'Linux'

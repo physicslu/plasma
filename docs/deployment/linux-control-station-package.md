@@ -51,9 +51,9 @@ journalctl --user -u plasma-cs-manager
 The input is a verified Linux Common Release Format artifact ([runtime packaging](control-station-runtime-packaging.md)).
 
 ```bash
-python3.12 -I controller/packaging/tools/product-runtimes.py fetch --platform linux-x86_64 --output RUNTIMES
+python3.12 -I controller/packaging/tools/product-runtimes.py archive --platform linux-x86_64 --output COPY
 python3.12 controller/packaging/tools/linux-control-station-package.py --release-artifact RELEASE.tar.gz \
-  --output-dir OUTPUT --python-runtime-dir RUNTIMES/python --node-runtime-dir RUNTIMES/node
+  --output-dir OUTPUT --runtime-archives COPY
 ```
 
 Left out of the Python: Tcl/Tk, `libpython`, ncurses, and `_dbm` with Berkeley DB, whose license asks for source code.
