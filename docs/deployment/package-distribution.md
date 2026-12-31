@@ -4,7 +4,7 @@ The repository is public. Every CI artifact can be downloaded by anybody with a 
 
 | Package | Where to get it |
 |---|---|
-| Z2 kit of main | SWPC, `/storage/projects/plasma/deploy/releases/<version>-<commit>`; the archive job stores it and checks its SHA-256 |
+| Z2 kit of main | the release archive on SWPC, set `<version>-<commit>`; the archive job stores it and checks its SHA-256 |
 | Z2 kit of a PR; Controller for Linux, Windows and macOS | CI artifact `<name>-sealed`, encrypted; opened on SWPC |
 | Controller wheels on SWPC | built on SWPC |
 
