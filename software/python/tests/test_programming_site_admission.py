@@ -374,9 +374,13 @@ def test_t5_another_execution_owner_is_ppu_busy_and_nothing_is_submitted(tmp_pat
 def test_t5_owner_change_between_cycles_pauses_not_waits(tmp_path):
     r = Rig(tmp_path, (1,), job_s=0.02)
     r.batches.release_wait_s = 30.0
+    r.ppu.hold.add(1)
     r.start((1,), **debug())
-    r.until(lambda: r.posted(1) == 1 and not r.ppu._running(1), "Cycle 1")
-    r.ppu.foreign = "another-owner"          # e.g. an Engineering session took the lease
+    r.until(lambda: r.posted(1) == 1, "Cycle 1")
+    with r.ppu.lock:                         # in one step, or Cycle 2 may already be admitted
+        r.ppu.foreign = "another-owner"      # e.g. an Engineering session took the lease
+        r.ppu.hold.discard(1)
+        r.ppu.finish(1)
     began = time.monotonic()
     r.until(lambda: r.view()["units"][0]["cycle"]["state"] == "AWAITING_CONTINUE", "pause")
     assert time.monotonic() - began < 5.0
