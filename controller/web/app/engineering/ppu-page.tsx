@@ -14,7 +14,7 @@ import {
 } from "./ppu-registry-api";
 import PpuRuntimeDeployment from "./ppu-runtime-deployment";
 import PpuSiteDesiredConfiguration from "./ppu-site-desired-configuration";
-import { connectivityState, healthState, lifecycleState, type PpuStateTone } from "./ppu-ui-state";
+import { connectivityState, healthState, lifecycleState, storageWarning, type PpuStateTone } from "./ppu-ui-state";
 import "./ppu-site-configuration.css";
 
 const ACTIVE_SITE_STATES = new Set(["queued", "submitting", "running", "stopping", "erase", "program", "verify", "read"]);
@@ -157,6 +157,7 @@ export default function PpuPage() {
               {entries.map(item => {
                 const itemView = viewOf(item.alias);
                 const states = [lifecycleState(item), connectivityState(itemView), healthState(itemView)];
+                const storage = storageWarning(itemView);
                 return (
                   <tr key={item.alias} className={item.alias === alias ? "selected" : ""}>
                     <td>
@@ -164,7 +165,8 @@ export default function PpuPage() {
                       {itemView?.ppu_class === "mock" && <span className="ppuDimensionPill" data-tone="info" data-ppu-class="mock">MOCK PPU</span>}
                     </td>
                     <td>{itemView?.identity.ppu_id ?? t("Awaiting probe")}</td>
-                    {states.map((state, index) => <td key={index}><span className="ppuDimensionPill" data-tone={state.tone}>{t(state.label)}</span></td>)}
+                    {states.map((state, index) => <td key={index}><span className="ppuDimensionPill" data-tone={state.tone}>{t(state.label)}</span>
+                      {storage && index === states.length - 1 && <span className="ppuDimensionPill" data-tone={storage.tone} data-storage-state={itemView?.storage_state}>{t(storage.label)}</span>}</td>)}
                     <td>{item.endpoint}</td>
                   </tr>
                 );

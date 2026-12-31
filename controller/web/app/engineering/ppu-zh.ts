@@ -78,6 +78,12 @@ export const ppuZh: Record<string, string> = {
   "The Fleet observation reports one or more degraded PPU conditions.": "PPU 回報一項以上的降級狀況。",
   "The PPU requires an explicit Force Deployment under Update; it admits no Programming.": "此 PPU 需要在「更新」執行強制部署，目前不接受燒錄。",
   "The PPU is in {state}; it admits no Programming until this is finished.": "PPU 目前為 {state}，完成前不接受燒錄。",
+  "Storage Full": "儲存空間已滿",
+  "Storage Low": "儲存空間不足",
+  "Storage Unknown": "儲存空間未知",
+  "The PPU storage is almost full (less than 1 GiB free). The PPU refuses new Jobs until space is free.": "PPU 儲存空間即將用盡（剩餘不到 1 GiB）。釋出空間前，PPU 拒絕新的 Job。",
+  "The PPU storage is low (less than 5 GiB free). Below 1 GiB the PPU refuses new Jobs.": "PPU 儲存空間不足（剩餘不到 5 GiB）。低於 1 GiB 時，PPU 會拒絕新的 Job。",
+  "The PPU cannot tell how much storage is free.": "PPU 無法得知剩餘的儲存空間。",
   "No degraded health condition is reported.": "沒有回報異常。",
 
   // Register

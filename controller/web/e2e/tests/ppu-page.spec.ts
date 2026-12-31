@@ -208,3 +208,34 @@ test("the PPU page is Chinese by default", async ({ page }, testInfo) => {
   for (const name of ["元件清單", "進階工程診斷"]) await page.getByText(name, { exact: true }).click();
   await testInfo.attach("ppu-page-zh-open", { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
 });
+
+test("a low, full or unknown storage is told for its PPU only, beside the health", async ({ page }, testInfo) => {
+  const ppus: MockPpu[] = [
+    { ...Z2, operationState: "IDLE", storageState: "FULL" },
+    { ...Z2, alias: "z3", ppuId: "z3-hil", operationState: "IDLE", storageState: "LOW" },
+    { ...Z2, alias: "z4", ppuId: "z4-hil", operationState: "IDLE", storageState: "UNKNOWN" },
+    { ...Z2, alias: "z5", ppuId: "z5-hil", operationState: "IDLE", storageState: "OK" },
+    { ...Z2, alias: "z6", ppuId: "z6-hil", operationState: "IDLE" },
+  ];
+  await open(page, ppus);
+  const selected = page.getByLabel("Selected PPU", { exact: true });
+  await expect(selected.getByRole("alert")).toContainText("The PPU refuses new Jobs until space is free.");
+  for (const [alias, state] of [["z2", "Storage Full"], ["z3", "Storage Low"], ["z4", "Storage Unknown"], ["z5", ""], ["z6", ""]]) {
+    const row = page.getByRole("row", { name: new RegExp(alias) });
+    await expect(row).toContainText("Healthy");
+    await expect(row.locator("[data-storage-state]")).toHaveText(state ? [state] : []);
+  }
+  await testInfo.attach("storage-en", { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
+  await page.getByRole("button", { name: "z5", exact: true }).click();
+  await expect(selected.getByRole("alert")).toHaveCount(0);
+  await page.getByRole("button", { name: "z3", exact: true }).click();
+  await expect(selected.getByText("Below 1 GiB the PPU refuses new Jobs.")).toBeVisible();
+});
+
+test("the storage warning is Chinese by default", async ({ page }, testInfo) => {
+  await page.addInitScript(() => localStorage.setItem("plasma-locale", "zh-TW"));
+  await open(page, [{ ...Z2, operationState: "IDLE", storageState: "FULL" }]);
+  await expect(page.getByRole("row", { name: /z2/ })).toContainText("儲存空間已滿");
+  await expect(page.getByLabel("Selected PPU", { exact: true }).getByRole("alert")).toContainText("PPU 拒絕新的 Job");
+  await testInfo.attach("storage-zh", { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
+});

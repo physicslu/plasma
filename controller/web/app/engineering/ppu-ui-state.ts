@@ -114,6 +114,28 @@ export function healthState(fleetView: FleetPPUView | null, t: Translate = engli
   };
 }
 
+/** Beside the health, so that neither hides the other; null: nothing to tell. */
+export function storageWarning(fleetView: FleetPPUView | null): PpuDimensionState | null {
+  switch (fleetView?.storage_state) {
+    case "FULL": return {
+      label: "Storage Full",
+      reason: "The PPU storage is almost full (less than 1 GiB free). The PPU refuses new Jobs until space is free.",
+      tone: "danger",
+    };
+    case "LOW": return {
+      label: "Storage Low",
+      reason: "The PPU storage is low (less than 5 GiB free). Below 1 GiB the PPU refuses new Jobs.",
+      tone: "warning",
+    };
+    case "UNKNOWN": return {
+      label: "Storage Unknown",
+      reason: "The PPU cannot tell how much storage is free.",
+      tone: "muted",
+    };
+    default: return null;
+  }
+}
+
 function observationDetail(fleetView: FleetPPUView | null, t: Translate): string {
   if (!fleetView) return "No Fleet observation is available.";
   if (fleetView.observation.state === "current") return "Observation data is current.";

@@ -1033,6 +1033,95 @@ async def test_low_space_is_told_once_for_each_change(tmp_path, monkeypatch):
                                               "ppu_storage_recovered")] == [2, 1, 1]
 
 
+@pytest.mark.asyncio
+async def test_every_storage_state_is_published_and_changes_the_revision(tmp_path, monkeypatch):
+    def broken(_path):
+        raise OSError(5, "Input/output error")
+
+    async with ppu(tmp_path) as unit:
+        manager, revisions = unit.manager, []
+        for amount, state in ((10, "OK"), (5, "OK"), (4, "LOW"), (1, "LOW"), (0, "FULL"), (None, "UNKNOWN"),
+                              (10, "OK")):
+            if amount is None:
+                monkeypatch.setattr(job_logging.shutil, "disk_usage", broken)
+            else:
+                free(monkeypatch, amount * 1024 ** 3)
+            manager._watch_storage()
+            snapshot = manager.ppu_snapshot()
+            assert snapshot["storage_state"] == state
+            revisions.append(snapshot["revision"])
+        same = [first == second for first, second in zip(revisions, revisions[1:])]
+        assert same == [True, False, True, False, False, False]
+        assert "free" not in json.dumps(snapshot) and str(tmp_path) not in json.dumps(snapshot)
+        manager.server_log.flush()
+        assert manager.server_log.path.read_text().count("ppu_storage_unknown") == 1
+
+
+@pytest.mark.asyncio
+async def test_an_overdue_look_is_unknown_and_the_next_one_is_not(tmp_path, monkeypatch):
+    async with ppu(tmp_path) as unit:
+        free(monkeypatch, 10 * 1024 ** 3)
+        unit.manager._watch_storage()
+        before = unit.manager.ppu_snapshot()
+        assert before["storage_state"] == "OK"
+        limit = 2 * unit.manager.config.server.receipt_maintenance_interval_s + site_manager.STORAGE_LOOK_S
+        unit.manager._storage_seen -= limit
+        overdue = unit.manager.ppu_snapshot()
+        assert overdue["storage_state"] == "UNKNOWN" and overdue["revision"] != before["revision"]
+        unit.manager._watch_storage()
+        assert unit.manager.ppu_snapshot()["storage_state"] == "OK"
+
+
+@pytest.mark.asyncio
+async def test_the_storage_state_never_decides_an_admission(tmp_path, monkeypatch):
+    async with ppu(tmp_path) as unit:
+        free(monkeypatch, 0)
+        unit.manager._watch_storage()
+        free(monkeypatch, 10 * 1024 ** 3)       # space again, the display is older
+        assert unit.manager.ppu_snapshot()["storage_state"] == "FULL"
+        assert (await unit.manager.enqueue(unit.batch.job(1))).state.value == "success"
+        unit.manager._watch_storage()
+        free(monkeypatch, 0)                    # full now, the display still says OK
+        assert unit.manager.ppu_snapshot()["storage_state"] == "OK"
+        with pytest.raises(PlasmaError) as refused:
+            await unit.manager.enqueue(unit.batch.job(2))
+        assert refused.value.code is ErrorCode.PPU_BUSY
+
+
+@pytest.mark.asyncio
+async def test_a_failing_log_pass_does_not_hide_a_full_disk(tmp_path, monkeypatch):
+    async with ppu(tmp_path) as unit:
+        manager = unit.manager
+        free(monkeypatch, 0)
+        manager._log_task.cancel()
+
+        def expired(**_limits):
+            raise ValueError("unexpected")
+
+        monkeypatch.setattr(manager.server_log, "expired", expired)
+        monkeypatch.setattr(manager.config.server, "receipt_maintenance_interval_s", 0.01)
+        task = asyncio.create_task(manager._keep_logs())
+        try:
+            for _ in range(200):
+                if manager.ppu_snapshot()["storage_state"] == "FULL":
+                    break
+                await asyncio.sleep(0.01)
+            else:
+                raise AssertionError("the full disk is not told")
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_a_ppu_without_a_site_worker_reports_no_storage_state(tmp_path):
+    async with started(tmp_path) as batch:
+        batch.manager._watch_storage()
+        snapshot = batch.manager.ppu_snapshot()
+        assert "storage_state" not in snapshot
+        assert snapshot["revision"] == f"{batch.manager._runtime_epoch}:{batch.manager.registry.changes}"
+
+
 def test_the_worker_tells_what_no_limit_may_remove(tmp_path, monkeypatch, capsys):
     store = Store(tmp_path)
     store.job("bad", "FAIL")

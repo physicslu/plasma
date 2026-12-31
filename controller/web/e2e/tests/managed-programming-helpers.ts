@@ -28,6 +28,8 @@ export type MockPpu = {
   authentication?: "PROVEN" | "REJECTED" | "UNAVAILABLE";
   runtimeState?: string;
   deploymentState?: string | null;
+  /** Absent: a PPU that reports none. */
+  storageState?: "OK" | "LOW" | "FULL" | "UNKNOWN";
   /** PPU operation state in Fleet and Bootstrap; absent: a PPU that reports none. */
   operationState?: "IDLE" | "BUSY" | "RECOVERY" | "DEPLOYMENT" | "BOOTING";
   /** Site interface the PPU reports: "openocd" (hardware path) or "mock". */
@@ -107,6 +109,7 @@ function fleetView(ppu: MockPpu) {
     alias: ppu.alias,
     ppu_class: ppu.ppuClass ?? "physical",
     operation_state: ppu.operationState ?? null,
+    storage_state: ppu.storageState ?? null,
     identity: { ppu_id: ppu.ppuId, facility_id: ppu.facilityId ?? "lab", model: "PYNQ-Z2", display_name: ppu.ppuId ?? ppu.alias },
     transport_state: ppu.transport ?? "reachable",
     execution_state: reachable ? ppu.execution ?? "ready" : "unknown",

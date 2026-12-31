@@ -16,6 +16,7 @@ from urllib.error import URLError
 
 import pytest
 
+from plasma_core import job_logging
 from plasma_core.enums import SiteState
 from plasma_core.job_logging import OutputManager
 from plasma_manager.client import PPUTransportError
@@ -171,6 +172,34 @@ def test_job_start_and_end_and_a_short_job_of_another_client_are_seen():
         item, seen = await s.round()
         assert seen == CHANGED and item["operation_state"] == "IDLE"
         assert item["sites"][0]["latest_job"]["job_id"] == job
+    scenario(body)
+
+
+def test_a_changed_storage_state_of_an_idle_ppu_is_seen_in_the_next_round(monkeypatch):
+    async def body(s):
+        manager = s.stack.manager
+        amounts = {"OK": 10, "LOW": 4, "FULL": 0}
+
+        def look(state):
+            def usage(_path):
+                if state == "UNKNOWN":
+                    raise OSError(5, "Input/output error")
+                return SimpleNamespace(free=amounts[state] * 1024 ** 3)
+            with monkeypatch.context() as patch:
+                patch.setattr(job_logging.shutil, "disk_usage", usage)
+                manager._watch_storage()
+
+        item, _seen = await s.round()                     # like an older PPU: no field
+        assert "storage_state" not in item["ppu"] and (await s.round())[1] == READY
+        monkeypatch.setattr(manager.output, "evidence_acks", Path(manager.output.root) / "acks")
+        for state in ("OK", "LOW", "FULL", "UNKNOWN", "OK"):
+            look(state)
+            item, seen = await s.round()
+            assert seen == CHANGED and item["ppu"]["storage_state"] == state
+            assert item["operation_state"] == "IDLE" and item["execution_ready"] and item["errors"] == []
+            look(state)
+            item, seen = await s.round()                  # the same state: one small request
+            assert seen == READY and item["ppu"]["storage_state"] == state
     scenario(body)
 
 
