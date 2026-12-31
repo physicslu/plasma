@@ -67,6 +67,36 @@ def _raise_if_refused(message: str, status: int, response: Any) -> None:
         raise BootstrapRequestRefused(message, code[:160])
 
 
+def is_submission(deployment: Any, body: Mapping[str, Any]) -> bool:
+    """Whether this PPU record is the transaction that the B3 or FPGA switch
+    request ``body`` started, in any state.
+
+    The PPU accepts such a request only while its record is exactly the named
+    admission or plan, and the new record replaces that one: the named ID
+    starts at most one transaction.
+    """
+    if not isinstance(deployment, dict):
+        return False
+    owner = deployment.get("owner_authorization")
+    if body["kind"] == "fpga-resolve":
+        action, digest = ACTIVATE_FPGA_LOAD, body["asset_set_sha256"]
+        same = (deployment.get("kind") == "fpga-resolve"
+                and deployment.get("plan_transaction_id") == body["plan_transaction_id"])
+    else:
+        action, digest = _bundle_action(body), body["archive_sha256"]
+        same = (deployment.get("upload_id") == body["upload_id"]
+                and deployment.get("admission_transaction_id") == body["admission_transaction_id"]
+                and deployment.get("mode") == body["mode"]
+                and deployment.get("fpga_load") is body["fpga_load"])
+    return (same and isinstance(owner, dict) and owner.get("status") == "OWNER_AUTHORIZED"
+            and owner.get("action") == action and owner.get("subject_sha256") == digest)
+
+
+def _bundle_action(body: Mapping[str, Any]) -> str:
+    return (ACTIVATE_FPGA_LOAD if body["fpga_load"] else
+            ACTIVATE if body["mode"] == "activate" else INSTALL)
+
+
 def _require_enrolled(answer: tuple[int, dict[str, Any]]) -> tuple[int, dict[str, Any]]:
     if answer[0] == 401:
         raise BootstrapCredentialError(
@@ -886,18 +916,9 @@ class ManagerBootstrapCoordinator:
             _raise_if_refused("FPGA resolve submission response is not a queued transaction",
                               status, response)
             deployment = response.get("deployment") if isinstance(response, dict) else None
-            owner = deployment.get("owner_authorization") if isinstance(deployment, dict) else None
-            if (
-                status not in (200, 202) or response.get("ok") is not True
-                or not isinstance(deployment, dict)
-                or deployment.get("kind") != "fpga-resolve"
-                or deployment.get("state") not in {"queued", "running"}
-                or deployment.get("plan_transaction_id") != plan_tx
-                or not isinstance(owner, dict)
-                or owner.get("status") != "OWNER_AUTHORIZED"
-                or owner.get("action") != ACTIVATE_FPGA_LOAD
-                or owner.get("subject_sha256") != digest
-            ):
+            if (status not in (200, 202) or response.get("ok") is not True
+                    or not is_submission(deployment, body)
+                    or deployment.get("state") not in {"queued", "running"}):
                 raise BootstrapManagerError("FPGA resolve submission response is not a queued transaction")
             return status, response
         if body.get("kind") == "fpga-resolve":
@@ -929,10 +950,8 @@ class ManagerBootstrapCoordinator:
                 raise BootstrapManagerError("Bundle B3 mode is invalid")
             if mode == "stage_only" and body["fpga_load"]:
                 raise BootstrapManagerError("Bundle B3 stage_only cannot load FPGA")
-            action = (ACTIVATE_FPGA_LOAD if body["fpga_load"] else
-                      ACTIVATE if mode == "activate" else INSTALL)
             authorization = _issue(
-                token, action,
+                token, _bundle_action(body),
                 device_id, digest, admission,
             )
             status, response = client.start_deployment(token, device_id, {
@@ -943,20 +962,9 @@ class ManagerBootstrapCoordinator:
             _raise_if_refused("Bundle B3 submission response is not a queued transaction",
                               status, response)
             deployment = response.get("deployment") if isinstance(response, dict) else None
-            owner = deployment.get("owner_authorization") if isinstance(deployment, dict) else None
-            if (
-                status not in (200, 202) or response.get("ok") is not True
-                or not isinstance(deployment, dict)
-                or deployment.get("upload_id") != upload_id
-                or deployment.get("state") not in {"queued", "running"}
-                or deployment.get("admission_transaction_id") != admission
-                or deployment.get("mode") != mode
-                or deployment.get("fpga_load") is not body["fpga_load"]
-                or not isinstance(owner, dict)
-                or owner.get("status") != "OWNER_AUTHORIZED"
-                or owner.get("action") != authorization["action"]
-                or owner.get("subject_sha256") != digest
-            ):
+            if (status not in (200, 202) or response.get("ok") is not True
+                    or not is_submission(deployment, body)
+                    or deployment.get("state") not in {"queued", "running"}):
                 raise BootstrapManagerError("Bundle B3 submission response is not a queued transaction")
             return status, response
         if body.get("kind") == "bundle":
