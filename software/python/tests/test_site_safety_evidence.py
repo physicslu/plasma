@@ -304,6 +304,90 @@ def test_the_end_after_a_refused_job_never_says_nothing_was_submitted(
     assert len(ended) == 1 and ended[0].endswith("ATTEMPTS 1")
 
 
+#: Refused by the PPU after a real POST, before any IC was touched (#1918).
+NOT_STARTED = {
+    "PPU_STORAGE_NOT_ANSWERING": {"receipt_storage_timeout": True},
+    "PPU_BUSY_NOT_STARTED": {"operation_state": "DEPLOYMENT"},
+    "PPU_RECEIPT_BACKPRESSURE": {"receipt_backpressure": True}}
+
+
+def _refuse(session, reason):
+    session.gateway.reject_error = {
+        "error_code": "E4010", "error_type": "PPU_BUSY", "message": "busy",
+        "recoverable": True, "context": NOT_STARTED[reason]}
+    session.gateway.reject_sites = {1}
+
+
+def _intents(tmp_path):
+    return sum(line["event"] == "RUN.INTENT" for line in lines(tmp_path / "runs.json"))
+
+
+@pytest.mark.parametrize("reason", NOT_STARTED)
+@pytest.mark.parametrize("first", ["success", "failed"])
+@pytest.mark.parametrize("continued", [False, True])
+def test_a_later_cycle_the_ppu_did_not_start_is_told_at_the_end(
+        tmp_path, reason, first, continued):
+    """The second Job was sent: Stop may not say that nothing was submitted."""
+    session = Session(tmp_path, {1: [first]}, repeat=3)
+    session.awaiting(1, seq=1)
+    _refuse(session, reason)
+    session.cont(seq=1)
+    unit = session.awaiting(1, seq=2)
+    assert unit["cycle"]["wait_reason"] == f"NEXT_CYCLE_{reason}"
+    if continued:
+        # Stop comes after Continue, at the admission of the next Job.
+        original = session.batches._run_cycle
+
+        def run_cycle(*args, **kwargs):
+            session.batches.request_stop_batch(session.batch_id, {"stop": "STOP_QUEUING"})
+            return original(*args, **kwargs)
+        session.batches._run_cycle = run_cycle
+        session.cont(seq=2)
+    else:
+        session.batches.request_stop_batch(session.batch_id, {"stop": "STOP_QUEUING"})
+    batch = session.done()
+    unit = batch["units"][0]
+    assert unit["reason"] == batch["reason"] == f"STOP_REQUESTED_AFTER_{reason}"
+    cycle = unit["cycle"]
+    # The untouched IC is in no count; the earlier result stands.
+    assert (cycle["settled"], cycle["pass"], cycle["fail"]) == (
+        1, int(first == "success"), int(first == "failed"))
+    assert _intents(tmp_path) == 2 and len(session.gateway.posts) == 1  # one refused, none resent
+    assert [r["reason"] for r in session.ledger("blocked_dispatch")] == [reason]
+
+
+@pytest.mark.parametrize("reason", NOT_STARTED)
+def test_continue_after_a_job_that_was_not_started_sends_a_new_one(tmp_path, reason):
+    session = Session(tmp_path, repeat=3)
+    session.awaiting(1, seq=1)
+    _refuse(session, reason)
+    session.cont(seq=1)
+    session.awaiting(1, seq=2)
+    session.gateway.reject_sites = set()
+    session.cont(seq=2)
+    session.awaiting(1, seq=3)
+    session.batches.request_stop_batch(session.batch_id, {"stop": "STOP_QUEUING"})
+    batch = session.done()
+    # The last Job ended with a PASS: the ordinary reason, as in #2030.
+    assert batch["reason"] == "STOP_REQUESTED_NOTHING_SUBMITTED"
+    assert batch["units"][0]["cycle"]["pass"] == 2 and batch["counts"]["fail"] == 0
+    jobs = {line["data"]["set"]["job"]["job_id"] for line in lines(tmp_path / "runs.json")
+            if line["event"] == "RUN.INTENT"}
+    assert len(jobs) == 3
+
+
+def test_a_next_cycle_that_was_never_sent_still_says_nothing_submitted(tmp_path):
+    session = Session(tmp_path, repeat=2)
+    session.awaiting(1, seq=1)
+    session.batches._admission_block = lambda *_a, **_k: ("TARGET_NOT_READY", "SITE_SEALED")
+    session.batches._platform_block = session.batches._admission_block
+    session.cont(seq=1)
+    session.awaiting(1, seq=2)
+    session.batches.request_stop_batch(session.batch_id, {"stop": "STOP_QUEUING"})
+    batch = session.done()
+    assert batch["reason"] == "STOP_REQUESTED_NOTHING_SUBMITTED" and _intents(tmp_path) == 1
+
+
 def test_a_pass_after_the_refused_job_keeps_the_ordinary_stop_reason(tmp_path):
     session = Session(tmp_path, {1: ["denied", "success"]}, repeat=2)
     _blocked(session)

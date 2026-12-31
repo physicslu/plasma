@@ -431,6 +431,11 @@ replaces them. `PLASMA_M0_TIMING=1` on the Runtime keeps a PASS the same way.
 If unacknowledged Receipts alone fill the capacity, new Jobs are rejected before
 enqueue with `receipt_backpressure:true`; the Manager reports BLOCKED.
 
+Every other `PPU_BUSY` refusal with `not_enqueued: true` is BLOCKED too, not FAIL:
+no IC was touched (#1918). The reason is `PPU_STORAGE_NOT_ANSWERING` with
+`receipt_storage_timeout:true` in the context, else `PPU_BUSY_NOT_STARTED`. A
+refusal that does not prove this stays OUTCOME_UNKNOWN.
+
 **ACK reply.** `evidence_ack` is `ACKNOWLEDGED` (this ACK ended the Receipt) or
 `EXPIRED`: the PPU holds no Receipt for this ID, because an earlier ACK ended it
 or it was never here. EXPIRED proves neither. The Manager ends its lost-ACK retry

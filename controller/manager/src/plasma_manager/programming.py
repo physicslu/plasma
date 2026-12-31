@@ -2930,6 +2930,13 @@ class BundleProgrammingWorkflow:
                           and type(error["context"].get("job_id_admission")) is str):
                         # Controller/PPU clock disagreement: nothing ran (PERF-04-03).
                         results[run.run_id] = _StepFailure("PPU_JOB_ID_ADMISSION_WINDOW", outcome="BLOCKED")
+                    elif error.get("error_code") == ErrorCode.PPU_BUSY.value:
+                        # Never enqueued: this IC was not touched, so no FAIL (#1918).
+                        stalled = (isinstance(error.get("context"), dict)
+                                   and error["context"].get("receipt_storage_timeout") is True)
+                        results[run.run_id] = _StepFailure(
+                            "PPU_STORAGE_NOT_ANSWERING" if stalled else "PPU_BUSY_NOT_STARTED",
+                            outcome="BLOCKED")
                     else:
                         results[run.run_id] = _StepFailure("JOB_SUBMISSION_REJECTED_BY_PPU")
                 else:
