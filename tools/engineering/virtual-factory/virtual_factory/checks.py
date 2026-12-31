@@ -158,11 +158,32 @@ def manager_log(logs: Path) -> list[tuple[str, dict[str, Any]]]:
     return [log[number] for number in sorted(log)] if whole else []
 
 
-def voided(order: str, book: list[dict[str, Any]], record: list[dict[str, Any]], logs: Path) -> set[tuple[str, int, str]]:
+def first_state(log: list[tuple[str, dict[str, Any]]], order: str) -> dict[str, Any] | None:
+    """The order as the first line of the log has it, if that line shows that only older files of the log are
+    missing: the Manager opened this file after one that it had proved complete. Else None."""
+    name, data = log[0] if log else ("", {})
+    before = data.get("previous_complete")
+    if name != "LOG.OPEN" or not before or before[0] != data.get("previous_file"):
+        return None
+    return (data.get("open") or {}).get("work_order", {}).get(order)
+
+
+def voided(order: str, book: list[dict[str, Any]], record: list[dict[str, Any]], logs: Path
+           ) -> tuple[set[tuple[str, int, str]], set[tuple[str, int, str]]]:
     """(PPU, Site, cycle_id) of each load that the whole log of the Manager shows EMPTY until the durable group of
-    a session start gave its Site another number, that no RUN.INTENT has, and whose IC only came back."""
-    now, given, void, begun, seen = {}, {}, set(), set(), set()
-    for name, data in manager_log(logs):
+    a session start gave its Site another number, that no RUN.INTENT has, and whose IC only came back.
+    Second: the loads for which only the deleted first part of the log can show this. The rest of the log is
+    whole, says nothing against it, and has the RUN.INTENT of each Job that began in it. That proves nothing."""
+    log = manager_log(logs)
+    state = first_state(log, order)
+    first = {key: site for key, site in (state or {}).items() if key.startswith("site:")}
+    now, given, void, begun, seen = dict(first), {}, set(), set(), set()
+    # What the rest of the log itself must show: the loads that were still open where it begins, and all later ones.
+    sent = [json.dumps(run) for run in log[0][1]["open"].get("run", {}).values() if run.get("job_submission_count")] if state else []
+    here = {site["cycle_id"] for site in first.values() if site["state"] == "EMPTY"
+            or site["state"] == "LOADED" and not any(site["cycle_id"] in run for run in sent)}
+    named = {site.get(name) for site in first.values() for name in ("cycle_id", "previous")}
+    for name, data in log:
         new, group = data.get("new") or {}, data.get("group")
         if name == "SITE.ACCEPTED" and group:
             given[f"site:{new['ppu_alias']}#{new['site_id']}"] = (new["cycle"]["cycle_id"], group)
@@ -171,13 +192,20 @@ def voided(order: str, book: list[dict[str, Any]], record: list[dict[str, Any]],
         elif data.get("key") == order:
             seen.add("end" if data.get("close") else name)
             for key, site in (new or data.get("set") or {}).items():
+                if key.startswith("site:"):
+                    named |= {site["cycle_id"], site.get("previous")}
+                    here |= {site["cycle_id"]} - {now.get(key, {}).get("cycle_id")}
                 if key in given and given[key] == (site["cycle_id"], group) and now.get(key, {}).get("state") == "EMPTY":
                     void.add((key, now[key]["cycle_id"]))
                 now[key] = site
-    whole = {"WORK_ORDER.ACCEPTED", "end"} <= seen and {r["cycle_id"] for r in record} <= begun
-    return {(b["ppu"], b["site"], b["cycle_id"]) for b in book if whole and b.get("cycle_id") not in begun
-            and (f"site:{b['ppu']}#{b['site']}", b.get("cycle_id")) in void
-            and [line["to"] for line in book if line["ic"] == b["ic"]] == ["SOCKET", "RETURNED"]}
+    silent = {r["cycle_id"] for r in record} - begun
+    whole = {"WORK_ORDER.ACCEPTED", "end"} <= seen and not silent
+    cut = not whole and state is not None and "end" in seen and not silent & here
+    loads = {(b["ppu"], b["site"], b["cycle_id"]) for b in book if b.get("cycle_id") and b["cycle_id"] not in begun
+             and [line["to"] for line in book if line["ic"] == b["ic"]] == ["SOCKET", "RETURNED"]}
+    shown = {load for load in loads if (f"site:{load[0]}#{load[1]}", load[2]) in void}
+    before = {load for load in loads if f"site:{load[0]}#{load[1]}" in first and load[2] not in named}
+    return shown if whole else set(), shown | before if cut else set()
 
 
 def percentiles(values: list[float]) -> dict[str, float] | None:
@@ -190,6 +218,7 @@ def report(folder: Path, ppu_logs: Path | None = None) -> dict[str, Any]:
     head = json.loads((folder / "run.json").read_text())
     events, orders, broken, open_ends = read_lines(folder / "events.jsonl"), [], [], []
     void: set[tuple[str, int, str]] = set()
+    unproved: set[tuple[str, int, str]] = set()
     answers = Counter(e["answer"] for e in events if e["kind"] == "message")
     ready = {e["cycle_id"]: e["t"] for e in events if (e.get("event"), e.get("answer")) == (READY, "ACCEPTED")}
     sessions = {e["batch"] for e in events if e["kind"] == "session" and e.get("batch")}
@@ -211,14 +240,20 @@ def report(folder: Path, ppu_logs: Path | None = None) -> dict[str, Any]:
             facts["good_units_per_hour"] = round((len(good) - 1) / (good[-1] - good[0]) * 3600)
         orders.append({"id": line["id"], "ppus": aliases, **facts, "rules": rules})
         if all(rules.values()):                             # with the logs of the PPUs, and all accounts agree
-            void |= voided(line["id"], book, record, ppu_logs)
+            for known, more in zip((void, unproved), voided(line["id"], book, record, ppu_logs)):
+                known |= more
         broken += [f"{line['id']}: {name}" for name, ok in rules.items() if ok is False and not name.startswith("K7")]
         if rules["K7 the order ended and no IC is left inside"] is False:
             open_ends.append(f"{line['id']}: {order['status']}")
+    stale = Counter((e["ppu"], e["site"], e["cycle_id"]) for e in events if e["kind"] == "message"
+                    and (e["answer"], e["event"]) == ("handler_event_stale", READY))
     unexpected = Counter(
         e["answer"] for e in events if e["kind"] == "message" and e["answer"] not in EXPECTED
         and not (e["answer"] == "handler_event_stale" and e["event"] == READY
-                 and (e["ppu"], e["site"], e["cycle_id"]) in void))
+                 and (e["ppu"], e["site"], e["cycle_id"]) in void | unproved))
+    open_proofs = [f"K8 handler_event_stale at {ppu} Site {site}, load {cycle} x {n}: only the first part of the log of "
+                   "the Manager can show why, and it was deleted" for (ppu, site, cycle), n in stale.items()
+                   if (ppu, site, cycle) in unproved - void]
     broken += [f"K8 refusal nobody expects: {answer} x {n}" for answer, n in unexpected.items()]
     faults: dict[str, Any] = {fault["kind"]: Counter() for fault in json.loads(
         (folder / "scenario.json").read_text()).get("faults", ())}
@@ -232,8 +267,8 @@ def report(folder: Path, ppu_logs: Path | None = None) -> dict[str, Any]:
     broken += [f"K5 {e['why']}" for e in stops if e["rule_broken"]]
     missing = len(head["orders"]) - len(orders)
     verdict = ("FAIL" if broken else "INCOMPLETE" if open_ends or missing or not orders else
-               "NOT VERIFIED" if ppu_logs is None or absent else "PASS")
-    result = {"verdict": verdict, "note": NOTE, "broken": broken, "not_ended": open_ends,
+               "NOT VERIFIED" if ppu_logs is None or absent or open_proofs else "PASS")
+    result = {"verdict": verdict, "note": NOTE, "broken": broken, "not_proved": open_proofs, "not_ended": open_ends,
               "faults": faults, "faults_that_never_came": absent,
               "orders_not_started": missing, "stops": stops, "orders": orders, "answers": dict(answers),
               "message_ms": percentiles([e["ms"] for e in events if e["kind"] == "message"]),
