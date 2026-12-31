@@ -70,6 +70,7 @@ from . import production_log
 from .shared_control import SharedControlError, shared_boundary, shared_control_reason
 from .bootstrap import (
     PPU_CLASS_MOCK, PPU_CLASS_PHYSICAL, PPU_CLASS_UNKNOWN, BootstrapCredentialError, BootstrapManagerError, BootstrapRequestRefused,
+    is_submission,
 )
 from .client import PPUHTTPError, PPUTransportError
 from .customer_routes import CustomerRouteError, CustomerRoutes, parse_frozen
@@ -2547,27 +2548,60 @@ class BundleProgrammingWorkflow:
             except Exception as exc:  # B1/B2 never activate anything: definitive failure.
                 raise _StepFailure(f"B1_B2_FAILED_{type(exc).__name__}") from exc
             # From here only the PPU's own refusal is definitive: B3 may have started.
-            try:
-                status, queued = self.coordinator.start_deployment(alias, {
-                    "kind": "bundle", "upload_id": upload_id, "archive_sha256": digest,
-                    "admission_transaction_id": admission_tx, "mode": "activate",
-                    "fpga_load": False})
-            except BootstrapRequestRefused as exc:
-                step("B3_SUBMIT", "BLOCKED", code=exc.code)
-                raise _StepFailure("B3_SUBMISSION_REFUSED", outcome="BLOCKED") from exc
-            except Exception as exc:
-                raise _OutcomeUnknown("B3_SUBMISSION_OUTCOME_UNKNOWN_DO_NOT_RESUBMIT") from exc
-            b3 = queued.get("deployment") if isinstance(queued, dict) else None
-            if status not in (200, 202) or not isinstance(b3, dict) or type(b3.get("transaction_id")) is not str:
-                raise _OutcomeUnknown("B3_SUBMISSION_OUTCOME_UNKNOWN_DO_NOT_RESUBMIT")
-            b3_tx = b3["transaction_id"]
+            b3_tx = self._submit_deployment(alias, {
+                "kind": "bundle", "upload_id": upload_id, "archive_sha256": digest,
+                "admission_transaction_id": admission_tx, "mode": "activate",
+                "fpga_load": False}, admission_tx, "B3", step)
             on_queued({"upload_id": upload_id, "admission_transaction_id": admission_tx,
                     "b3_transaction_id": b3_tx, "mode": "activate", "fpga_load": False})
-            step("B3_SUBMIT", "QUEUED", transaction_id=b3_tx)
         finally:
             self.gate.end_platform_launch(alias)
         self._await_deployment(alias, b3_tx, "B3")
         step("B3_ACTIVATE", "PASS", transaction_id=b3_tx)
+
+    def _submit_deployment(self, alias: str, body: Mapping[str, Any], replaces: str,
+                           prefix: str, step: Callable[..., None]) -> str:
+        """Send one B3 or FPGA switch and return its transaction ID. Never sends twice.
+
+        ``replaces``: the admission or plan transaction that the request names.
+        Without a usable answer the PPU's own record is read (#1918): only a
+        record that ``is_submission`` proves is this request. While it is still
+        ``replaces``, the PPU may yet accept the request, so it is read again
+        within the age limit of ``_await_deployment``. Anything else is UNKNOWN.
+        """
+        try:
+            status, answer = self.coordinator.start_deployment(alias, body)
+            sent = answer.get("deployment") if isinstance(answer, dict) else None
+            if (status not in (200, 202) or not isinstance(sent, dict)
+                    or type(sent.get("transaction_id")) is not str):
+                raise ValueError("the answer names no transaction")
+            step(f"{prefix}_SUBMIT", "QUEUED", transaction_id=sent["transaction_id"])
+            return sent["transaction_id"]
+        except BootstrapRequestRefused as exc:
+            step(f"{prefix}_SUBMIT", "BLOCKED", code=exc.code)
+            raise _StepFailure(f"{prefix}_SUBMISSION_REFUSED", outcome="BLOCKED") from exc
+        except Exception as exc:  # noqa: BLE001 - the PPU may have accepted it
+            lost = exc
+        step(f"{prefix}_SUBMIT", "UNANSWERED", error=type(lost).__name__)
+        unknown = _OutcomeUnknown(f"{prefix}_SUBMISSION_OUTCOME_UNKNOWN_DO_NOT_RESUBMIT")
+        deadline = self.monotonic() + self.poll_interval_s + 4 * self.request_timeout_s
+        while True:
+            try:
+                record = self._timed_bootstrap_read(
+                    alias, self.coordinator.deployment_record, "deployment")
+            except Exception as exc:  # noqa: BLE001 - judged here
+                if not isinstance(exc, BootstrapManagerError) or isinstance(exc, BootstrapCredentialError):
+                    raise unknown from exc
+            else:
+                found = record.get("transaction_id") if isinstance(record, dict) else None
+                if type(found) is str and found != replaces and is_submission(record, body):
+                    step(f"{prefix}_SUBMIT", "FOUND", transaction_id=found)
+                    return found
+                if found != replaces:
+                    raise unknown from lost
+            if self.monotonic() >= deadline:
+                raise unknown from lost
+            self.sleep(self.poll_interval_s)
 
     def _await_deployment(self, alias: str, transaction_id: str, prefix: str) -> dict[str, Any]:
         """Poll one submitted Bootstrap transaction to a proven terminal state.
@@ -2666,22 +2700,9 @@ class BundleProgrammingWorkflow:
         try:
             try:
                 # From here only the PPU's own refusal is definitive: the switch may run.
-                try:
-                    status, queued = self.coordinator.start_deployment(alias, {
-                        "kind": "fpga-resolve", "plan_transaction_id": plan_tx,
-                        "asset_set_sha256": digest})
-                except BootstrapRequestRefused as exc:
-                    step("FPGA_SWITCH_SUBMIT", "BLOCKED", code=exc.code)
-                    raise _StepFailure("FPGA_SWITCH_SUBMISSION_REFUSED", outcome="BLOCKED") from exc
-                except Exception as exc:
-                    raise _OutcomeUnknown(
-                        "FPGA_SWITCH_SUBMISSION_OUTCOME_UNKNOWN_DO_NOT_RESUBMIT") from exc
-                switch = queued.get("deployment") if isinstance(queued, dict) else None
-                if status not in (200, 202) or not isinstance(switch, dict) \
-                        or type(switch.get("transaction_id")) is not str:
-                    raise _OutcomeUnknown("FPGA_SWITCH_SUBMISSION_OUTCOME_UNKNOWN_DO_NOT_RESUBMIT")
-                switch_tx = switch["transaction_id"]
-                step("FPGA_SWITCH_SUBMIT", "QUEUED", transaction_id=switch_tx)
+                switch_tx = self._submit_deployment(alias, {
+                    "kind": "fpga-resolve", "plan_transaction_id": plan_tx,
+                    "asset_set_sha256": digest}, plan_tx, "FPGA_SWITCH", step)
             finally:
                 self.gate.end_platform_launch(alias)
             self._await_deployment(alias, switch_tx, "FPGA_SWITCH")
