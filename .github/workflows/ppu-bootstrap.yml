@@ -41,6 +41,7 @@ on:
       - "scripts/z2/plasma_iic_site_admission.py"
       - "scripts/z2/plasma_spi_site_admission.py"
       - "scripts/z2/plasma_swd_site_admission.py"
+      - "ps/runtime/ppu_site_evidence.py"
       - "ps/runtime/ppu_site_recovery.py"
       - "ps/runtime/ppu_asset_execution.py"
       - "ps/root/ppu_privileged_source.py"
@@ -150,6 +151,7 @@ on:
       - "scripts/z2/plasma_iic_site_admission.py"
       - "scripts/z2/plasma_spi_site_admission.py"
       - "scripts/z2/plasma_swd_site_admission.py"
+      - "ps/runtime/ppu_site_evidence.py"
       - "ps/runtime/ppu_site_recovery.py"
       - "ps/runtime/ppu_asset_execution.py"
       - "ps/root/ppu_privileged_source.py"
@@ -275,6 +277,7 @@ jobs:
           ps/runtime/ppu_site_adapter_spi.py
           scripts/z2/plasma_iic_site_admission.py
           scripts/z2/plasma_spi_site_admission.py
+          ps/runtime/ppu_site_evidence.py
           ps/runtime/ppu_site_recovery.py
           pl/hil/fpga_image_root.py
           pl/hil/fpga_image_guard.py
@@ -370,6 +373,7 @@ jobs:
             ps/runtime/ppu_site_adapter_iic.py \
             ps/runtime/ppu_site_adapter_native.py \
             ps/runtime/ppu_site_adapter_spi.py \
+            ps/runtime/ppu_site_evidence.py \
             ps/runtime/ppu_site_recovery.py \
             ps/bootstrap/ppu_fpga_qualification.py \
             "$root/scripts/"

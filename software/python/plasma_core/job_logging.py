@@ -470,22 +470,27 @@ class OutputManager:
             return "EXPIRED"
         self._require_ack(job_id, ack)
         self._controller_time = job_id_timestamp(job_id) or self._controller_time
-        if verified_outcome == "PASS":
-            self._tell_evidence_ack(site_id, job_id, debug_evidence_sha256)
+        if verified_outcome in ("PASS", "FAIL"):
+            self._tell_evidence_ack(verified_outcome, site_id, job_id, debug_evidence_sha256)
         self._end_receipt(job_id, verified_outcome != "PASS"
                           or os.environ.get("PLASMA_M0_TIMING") == "1", sync=True)
         return "ACKNOWLEDGED"
 
-    def _tell_evidence_ack(self, site_id: int, job_id: str, digest: str) -> None:
-        """One line per verified PASS ACK. The Site Worker may give up its own
-        evidence of this Job only because of this line, never because a Receipt
-        is absent. A lost line only keeps that evidence, so no fsync is needed."""
+    def _tell_evidence_ack(self, outcome: str, site_id: int, job_id: str, digest: str) -> None:
+        """One line per verified ACK. The Site Worker may give up its own
+        evidence of a PASS only because of this line, never because a Receipt
+        is absent. A lost line only keeps that evidence, so no fsync is needed.
+
+        A FAIL has its own file, which the Worker never reads and which has no
+        age limit: an operator may remove such evidence much later
+        (``ppu_site_evidence.py``)."""
         if self.evidence_acks is None:
             return
         with suppress(OSError):
             self.evidence_acks.mkdir(exist_ok=True)
-            with (self.evidence_acks / f"{_utc_day()}.log").open("a", encoding="ascii") as stream:
-                stream.write(f"PASS {site_id} {job_id} {digest} {time.time_ns()}\n")
+            name = f"{_utc_day()}.log" if outcome == "PASS" else "fail.acks"
+            with (self.evidence_acks / name).open("a", encoding="ascii") as stream:
+                stream.write(f"{outcome} {site_id} {job_id} {digest} {time.time_ns()}\n")
 
     def expired_evidence_acks(self, now: float | None) -> list[Path]:
         if self.evidence_acks is None or now is None or not self.evidence_acks.is_dir():
