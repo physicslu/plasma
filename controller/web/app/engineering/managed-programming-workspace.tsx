@@ -1227,7 +1227,7 @@ export default function ManagedProgrammingWorkspace() {
                 rows: [
                   [t("programming.targets"), `${ppu?.alias ?? "—"} · ${siteIds.length} Sites: ${siteIds.join(", ")}`],
                   [t("pmode.targetIc"), icpn ?? "—"],
-                  [t("programming.file"), project ? project.view.firmware.filename : needsImage ? file?.name ?? "—" : t("programming.noFile")],
+                  [t("programming.file"), project ? project.view.programming_image.filename : needsImage ? file?.name ?? "—" : t("programming.noFile")],
                   [t("pmode.operations"), operations?.join(" → ").toUpperCase() ?? "—"],
                   [t("pmode.repeat"), String(repeatValue ?? 1)], [t("pmode.retry"), String(runRetryLimit)],
                   [t("pmode.stopPolicy"), stopPolicy.kind === "never" ? t("pmode.never") : String(stopPolicy.threshold)],

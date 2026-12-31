@@ -463,7 +463,7 @@ export async function mockManager(page: Page, options: {
         : { kind: "official", route_id: saved.base_route_id },
       qualification: config.profile_id ? "CUSTOMER / NOT QUALIFIED" : "OFFICIAL",
       route: { route_id: saved.base_route_id, route_sha256: sha("d") }, fpga_image: IMAGE_A, programmer: null };
-    const view = { ...base, firmware };
+    const view = { ...base, programming_image: firmware };
     view.project_id = createHash("sha256").update(JSON.stringify(view)).digest("hex");
     return r.fulfill(json({ ok: true, project: view, project_base64: Buffer.from(JSON.stringify(view)).toString("base64") }));
   });
@@ -929,7 +929,7 @@ export async function mockManager(page: Page, options: {
     const project = sent.project_base64 ? JSON.parse(Buffer.from(String(sent.project_base64), "base64").toString()) : null;
     const chosen = project?.job ?? (sent.quick ? (builtinOf(profileRoutes[0]) as Record<string, unknown>).job : null);
     const body: Record<string, unknown> = chosen ? { ...sent, icpn: project?.icpn ?? sent.icpn, operations: chosen.operations, retry_limit: chosen.retry_limit,
-      image_base64: sent.image_base64 ?? FIRMWARE.toString("base64"), image_filename: project?.firmware.filename ?? sent.image_filename,
+      image_base64: sent.image_base64 ?? FIRMWARE.toString("base64"), image_filename: project?.programming_image.filename ?? sent.image_filename,
       ...(project?.route.route_id.startsWith("customer.") ? project.route : {}),
       recorded: project ? { project: { project_id: options.answeredProject ?? project.project_id, filename: sent.project_filename, qualification: project.qualification } }
         : { quick_programming: { qualification: "OFFICIAL" } } } : sent;

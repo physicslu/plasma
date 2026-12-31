@@ -356,7 +356,7 @@ export type ManagedRunRequest = {
   siteId: number;
   icpn: string;
   source: ProgrammingSource;
-  /** Source "project": the open file. It holds the firmware and every setting. */
+  /** Source "project": the open file. It holds the Programming Image and every setting. */
   project?: ProjectFile;
 } & (
   // One programming Job with an ordered E / P / V list and its Image or Bundle.

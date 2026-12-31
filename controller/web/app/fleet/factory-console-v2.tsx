@@ -1603,7 +1603,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
                 rows: [
                   [t("programming.targets"), `${batchCounts.ppus} PPU / ${batchCounts.sites} Sites · ${batchTargets.map(item => `${item.target.ppu_id}: ${item.siteIds.join(", ")}`).join("; ")}`],
                   [text.targetIc, icpn ?? "—"],
-                  [t("programming.file"), project ? project.view.firmware.filename : !managedNeedsFile ? t("programming.noFile") : managedFile?.name ?? `${t("programming.generatedFile")} (${mockImageBytes / 1024} KiB)`],
+                  [t("programming.file"), project ? project.view.programming_image.filename : !managedNeedsFile ? t("programming.noFile") : managedFile?.name ?? `${t("programming.generatedFile")} (${mockImageBytes / 1024} KiB)`],
                   [text.operations, managedChosen?.join(" → ").toUpperCase() ?? "—"],
                   [text.repeat, String(repeatValue ?? 1)], [text.retry, String(retryValue ?? 0)], [text.stopPolicy, thresholdValue == null ? text.never : String(thresholdValue)],
                   [t("programming.replaceIc"), replaceIc ? "YES" : "NO"],

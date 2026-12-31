@@ -27,7 +27,7 @@ import "./programming-profile-editor.css";
 // deletes Controller-local Profiles; PMode only selects and views one. The
 // Manager validates and stores every Profile (SQLite Catalog database). A
 // Batch runs only a SAVED revision: unsaved editor values never reach a Job.
-// #2052: to the user this is a Config, everything a Job needs but the firmware.
+// #2052: to the user this is a Config, everything a Job needs but the Programming Image.
 // Choosing one chooses its Route too; there is no second menu for Routes.
 
 /** The Profile a Batch will run: a built-in Route Profile or a saved revision. */

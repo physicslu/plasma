@@ -60,10 +60,10 @@ export function runSetup({ source, project, file, views, selection, state }: {
     && (!opened || item.route_sha256 === opened.route.route_sha256) ? [item] : [])[0] ?? null;
   const block = (() => {
     if (source === "project" && !opened) {
-      return { label: "PROJECT REQUIRED", reason: "Open a Project file, or make one from a Config and a firmware file and save it." };
+      return { label: "PROJECT REQUIRED", reason: "Open a Project file, or make one from a Config and a Programming Image file and save it." };
     }
     if (opened && file) {
-      return { label: "PROJECT NOT SAVED", reason: "The new firmware is not in the Project yet. Save the Project first." };
+      return { label: "PROJECT NOT SAVED", reason: "The new Programming Image is not in the Project yet. Save the Project first." };
     }
     if (source === "quick" && !official) {
       return { label: "NO OFFICIAL CONFIG", reason: "PLASMA has no Official Config for this IC on this PPU. Use a Project." };
@@ -75,7 +75,7 @@ export function runSetup({ source, project, file, views, selection, state }: {
       return { label: "CUSTOMER ROUTE UNAVAILABLE", reason: `${named} is not on this Controller as it was chosen. Nothing is used in its place.` };
     }
     if (direct && job?.fpga_package_sha256) {
-      return { label: "PROJECT REQUIRED", reason: "This Config names its FPGA Image. Choose Project as the source and save it with your firmware; only then is that Image checked." };
+      return { label: "PROJECT REQUIRED", reason: "This Config names its FPGA Image. Choose Project as the source and save it with your Programming Image; only then is that Image checked." };
     }
     return null;
   })();
@@ -92,8 +92,8 @@ export function runSetup({ source, project, file, views, selection, state }: {
 export function setupRows(setup: RunSetup, project: OpenProject | null, operations: readonly string[] | null,
   locale: string): [string, string][] {
   return [
-    ...(project ? [["Project", project.filename], [locale === "zh-TW" ? "韌體" : "Firmware",
-      `${project.view.firmware.filename} · ${project.view.firmware.size} B · SHA256 ${project.view.firmware.sha256.slice(0, 12)}`],
+    ...(project ? [["Project", project.filename], [locale === "zh-TW" ? "燒錄映像" : "Programming Image",
+      `${project.view.programming_image.filename} · ${project.view.programming_image.size} B · SHA256 ${project.view.programming_image.sha256.slice(0, 12)}`],
     ["FPGA Image", project.view.fpga_image?.image_id ?? "—"]] as [string, string][] : []),
     ["Config", setup.name ?? "Default"],
     ...(setup.qualification ? [[locale === "zh-TW" ? "資格" : "Qualification", setup.qualification]] as [string, string][] : []),
@@ -126,7 +126,7 @@ export function ProjectFiles({ alias, disabled, project, onProject, file, icpn, 
   alias: string | null;
   disabled: boolean;
   project: OpenProject | null;
-  /** Also clears the chosen firmware: it is in the file now, or belongs to another one. */
+  /** Also clears the chosen Programming Image: it is in the file now, or belongs to another one. */
   onProject: (project: OpenProject | null) => void;
   file: File | null;
   icpn: string | null;
@@ -137,7 +137,7 @@ export function ProjectFiles({ alias, disabled, project, onProject, file, icpn, 
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
-  const missing = !file && !project ? L("請選擇韌體檔。", "Choose a firmware file.")
+  const missing = !file && !project ? L("請選擇燒錄映像檔。", "Choose a Programming Image file.")
     : !project && !config?.value ? config?.reason ?? "" : null;
 
   async function act(work: (ppu: string) => Promise<string | null>) {

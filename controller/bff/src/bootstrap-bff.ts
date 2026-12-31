@@ -44,7 +44,7 @@ const BOOTSTRAP_GET_ACTIONS = [
 // cookie (Path=/api/manager) is still presented with them.
 const PROGRAMMING_POST_RESOURCES = [
   /^profiles$/,
-  // A Config and firmware become the file the user keeps; or what a file is (#2052).
+  // A Config and Programming Image become the file the user keeps; or what a file is (#2052).
   /^projects(?:\/open)?$/,
   /^batches$/,
   new RegExp(`^batches/${RUN_ID}/stop$`),

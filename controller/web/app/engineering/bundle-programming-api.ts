@@ -64,7 +64,7 @@ export function operationsTakeImage(operations: readonly string[]): boolean {
 // wraps in the canonical Bundle, or the user's own canonical Bundle v3.
 export type BundleSource = "image" | "bundle";
 // What the operator starts from. A Project file and Quick Programming (Official
-// Config + firmware) decide every programming setting themselves (#2052).
+// Config + Programming Image) decide every programming setting themselves (#2052).
 export type ProgrammingSource = BundleSource | "project" | "quick";
 
 export type ProgrammingPlan = {
@@ -471,7 +471,7 @@ export type ProgrammingBatch = {
   customer_route?: { route_id: string; route_sha256: string; qualification: string };
   /** The Project this Batch runs; its resources are frozen in the Manager. */
   project?: { project_id: string; filename: string | null; qualification: string };
-  /** Present for Quick Programming (Official Config + firmware). */
+  /** Present for Quick Programming (Official Config + Programming Image). */
   quick_programming?: { qualification: string };
   /** The plan the operator approved for a truncated HEX file; absent: none. */
   truncation_approval?: string;
@@ -805,7 +805,7 @@ export type ProfileElectrical = {
   measurement: string;
 };
 
-/** The Job settings of a Config: with the Profile, everything but the firmware. */
+/** The Job settings of a Config: with the Profile, everything but the Programming Image. */
 export type ConfigJob = {
   /** The FPGA Image a Job must find on the PPU; null: a Mock PPU has none. */
   fpga_package_sha256: string | null;
@@ -900,7 +900,7 @@ export type ProgrammingProjectView = {
   effective_programming?: EffectiveProgramming | null;
   fpga_image: FpgaImageView | null;
   programmer: { component: string; version?: string } & Record<string, unknown> | null;
-  firmware: { filename: string; sha256: string; size: number };
+  programming_image: { filename: string; sha256: string; size: number };
 };
 /** The user keeps the file; the Controller keeps none. */
 export type ProjectFile = { view: ProgrammingProjectView; base64: string; filename: string };
@@ -913,10 +913,10 @@ async function projectRequest(alias: string, path: string, body: object) {
     `${PROGRAMMING}/${path}?ppu_alias=${encodeURIComponent(alias)}`, { method: "POST", body: JSON.stringify(body) });
 }
 
-/** A Config and one firmware as one file. */
-export async function makeProject(alias: string, icpn: string, config: ProjectConfig, firmware: File): Promise<Omit<ProjectFile, "filename">> {
+/** A Config and one Programming Image as one file. */
+export async function makeProject(alias: string, icpn: string, config: ProjectConfig, image: File): Promise<Omit<ProjectFile, "filename">> {
   const answer = await projectRequest(alias, "projects", { icpn, config,
-    image_base64: bytesToBase64(new Uint8Array(await firmware.arrayBuffer())), image_filename: firmware.name });
+    image_base64: bytesToBase64(new Uint8Array(await image.arrayBuffer())), image_filename: image.name });
   return { view: answer.project, base64: answer.project_base64! };
 }
 
