@@ -467,8 +467,11 @@ export async function mockManager(page: Page, options: {
     view.project_id = createHash("sha256").update(JSON.stringify(view)).digest("hex");
     return r.fulfill(json({ ok: true, project: view, project_base64: Buffer.from(JSON.stringify(view)).toString("base64") }));
   });
-  await page.route(/\/api\/manager\/programming\/history\?/, r => r.fulfill(json({ ok: true, offset: 0,
-    next_offset: options.history?.length ?? 0, total: options.history?.length ?? 0, records: options.history ?? [] })));
+  await page.route(/\/api\/manager\/programming\/history\?/, r => {
+    const query = new URL(r.request().url()).searchParams, all = options.history ?? [];
+    const offset = Number(query.get("offset") ?? 0), records = all.slice(offset, offset + Number(query.get("limit") ?? 100));
+    return r.fulfill(json({ ok: true, offset, next_offset: offset + records.length, total: all.length, records }));
+  });
   await page.route(/\/bootstrap\/programming\/routes$/, r => r.fulfill(options.routesStatus
     ? json({ ok: false, error: { code: "programming_routes_unavailable", message: "Programming Routes are unavailable: ROUTE_ROOT_UNAVAILABLE" } }, options.routesStatus)
     : json({ ok: true, routes: options.routes ?? [operationsRoute()],
