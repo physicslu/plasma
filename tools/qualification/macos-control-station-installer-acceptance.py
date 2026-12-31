@@ -690,10 +690,11 @@ def _no_host_runtimes() -> Iterator[None]:
     if not _usable_host_runtimes():
         raise InstallerAcceptanceError("this Mac has no runtimes: taking them away would prove nothing")
     developer = _run(["/usr/bin/xcode-select", "-p"]).stdout.strip()
-    tools = Path("/Library/Developer/CommandLineTools")  # /usr/bin/python3 starts the Python of these tools
+    # /usr/bin/python3 starts the Python of these tools, or else the one of an Xcode.
+    tools = Path("/Library/Developer/CommandLineTools")
     home, cache = Path.home(), Path(os.environ["RUNNER_TOOL_CACHE"])
     places = [*(cache / name for name in ("Python", "PyPy", "node")), home / ".nvm", home / ".pyenv", tools,
-              Path("/opt/homebrew"), Path("/Library/Frameworks/Python.framework"),
+              *sorted(Path("/Applications").glob("Xcode*.app")), Path("/opt/homebrew"), Path("/Library/Frameworks/Python.framework"),
               *(path for name in ("python*", "node*") for path in Path("/usr/local/bin").glob(name))]
     hidden = []
     try:
