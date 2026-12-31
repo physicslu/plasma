@@ -84,6 +84,8 @@ _PROGRAMMING_ROUTES = (
     ("/api/programming/fpga-images", "GET", "List FPGA Images for Projects"),
     ("/api/programming/projects", "POST", "Make a Project file"),
     ("/api/programming/projects/open", "POST", "Check a Project file"),
+    ("/api/programming/projects/export", "POST", "Pack a Project file with its Programmer"),
+    ("/api/programming/projects/import", "POST", "Check and unpack an exported Project"),
     ("/api/programming/production-log/events", "GET", "Production log Console events"),
     ("/api/programming/production-log/operator-events", "POST", "Record a browser-reported Console event"),
     ("/api/programming/production-log/files", "GET", "List production log files"),

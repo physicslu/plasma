@@ -217,11 +217,9 @@ jobs:
           if (-not $previous -or -not $candidate -or -not $failure) { throw 'upgrade artifacts missing' }
           python tools/qualification/windows-control-station-installer-acceptance.py --msi $candidate.FullName `
             --previous-msi $previous.FullName --failure-msi $failure.FullName --candidate-sha "${{ github.sha }}"
-      - name: Upload unsigned Windows installer pilot
-        uses: ./.github/actions/sealed-upload
-        with:
-          name: plasma-control-station-windows-installer-${{ steps.identity.outputs.value }}
-          path: ${{ runner.temp }}/plasma-windows-installer
+      - name: Record the SHA-256 of the unsigned Windows installer (no public upload, #2098)
+        shell: bash
+        run: cd "$RUNNER_TEMP/plasma-windows-installer" && sha256sum * | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Remove disposable Controller outbound rules
         if: always()
         shell: pwsh

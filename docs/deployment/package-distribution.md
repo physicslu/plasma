@@ -1,19 +1,12 @@
 # Where install packages come from
 
-The repository is public. Every CI artifact can be downloaded by anybody with a GitHub account, so CI uploads no plain install package (#2098).
+The repository is public. Every CI artifact can be downloaded by anybody with a GitHub account, so **CI uploads no install package and no Programmer Package without the approval of the Owner** (#2098). CI builds and tests them and writes their SHA-256 to the run summary.
 
 | Package | Where to get it |
 |---|---|
 | Z2 kit of main | the release archive on SWPC, set `<version>-<commit>`; the archive job stores it and checks its SHA-256 |
-| Z2 kit of a PR; Controller for Linux, Windows and macOS | CI artifact `<name>-sealed`, encrypted; opened on SWPC |
-| Controller wheels on SWPC | built on SWPC |
+| Controller on SWPC | built on SWPC |
+| Z2 kit of a PR; Controller for Linux, Windows and macOS | no download; build it on a PLASMA machine of that system |
 
-Open a sealed artifact on SWPC. Every SHA-256 is checked:
-
-```bash
-tools/ci/seal-packages.sh open DOWNLOADED_DIR NEW_DIR PRIVATE_KEY
-```
-
-- CI encrypts for the certificate `release/package-recipient.pem`. The private key is only on SWPC and in its backup, never in GitHub. **Without the certificate CI uploads no package at all;** it only writes the SHA-256 to the summary.
 - Files for a later job of the same run go through the CI cache (`.github/actions/run-files-*`).
-- `plasma-component-v1-*` and the PR candidates of components are still plain artifacts. See #2098.
+- Components that a later run takes over (`plasma-component-v1-*` and the PR candidates) are still artifacts. See #2098.

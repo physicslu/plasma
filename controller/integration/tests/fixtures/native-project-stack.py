@@ -41,6 +41,7 @@ sys.path[:0] = [str(ROOT / part) for part in (
 from plasma_manager import asgi, bootstrap_server, programmer_identity  # noqa: E402
 from plasma_manager.config import load_manager_config  # noqa: E402
 from plasma_manager.customer_routes import CustomerRoutes  # noqa: E402
+from plasma_manager.programmer_packages import ProgrammerPackages  # noqa: E402
 from plasma_manager.verified_bootstrap import VerifiedManagerBootstrapCoordinator  # noqa: E402
 from plasma_opf import bundle_v3  # noqa: E402
 from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository  # noqa: E402
@@ -195,8 +196,13 @@ def main() -> None:
     patch.setitem(programmer_identity.TRUSTED, "native-programmer", (
         {"executable_sha256": ppu.digest, "driver_abi": "plasma_swd:5"},))
 
+    package = b"stand-in for the package of this simulated program"
+    patch.setitem(programmer_identity.PACKAGES, "native-programmer", {
+        "sha256": hashlib.sha256(package).hexdigest(), "size": len(package)})
+
     state = root / "manager"
     state.mkdir()
+    ProgrammerPackages(state / "registry.json").keep(package)
     route = json.loads(native.ROUTE.read_text())
     (root / "route.json").write_text(json.dumps({**route, "route_id": ROUTE_ID}))
     CustomerRoutes(state / "bundle-programming-runs.json").add(root / "route.json")
@@ -234,6 +240,8 @@ def main() -> None:
                 ppu.reported = "0" * 64 if value == "other" else ppu.digest
             elif word == "image":
                 ppu._journal(**({"firmware_sha256": "0" * 64} if value == "other" else {}))
+            elif word == "forget-package":
+                ProgrammerPackages(state / "registry.json").remove("native-programmer")
             elif word == "fault":
                 chip.fault(value)
             print(json.dumps({

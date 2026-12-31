@@ -13,7 +13,6 @@ on:
     paths:
       - ".github/workflows/z2-ps-release.yml"
       - ".github/actions/**"
-      - "tools/ci/seal-packages.sh"
       - "scripts/plasmactl"
       - "utilities/plasmactl/src/**"
       - "utilities/plasmactl/backends/plasmactl-z2-ps"
@@ -41,6 +40,8 @@ on:
       - "controller/manager/src/plasma_manager/programmer_identity.py"
       - "data/ic-support/target/plasma_stm32f103xl.cfg"
       - "scripts/ppu-runtime.py"
+      - "scripts/programmer-package.py"
+      - "release/licenses/**"
       - "tools/ci/component-artifact-cache.py"
       - "tools/ci/merged-validation-evidence.py"
       - ".github/cbo-impact-shadow.py"
@@ -190,7 +191,6 @@ on:
     paths:
       - ".github/workflows/z2-ps-release.yml"
       - ".github/actions/**"
-      - "tools/ci/seal-packages.sh"
       - "scripts/plasmactl"
       - "utilities/plasmactl/src/**"
       - "utilities/plasmactl/backends/plasmactl-z2-ps"
@@ -218,6 +218,8 @@ on:
       - "controller/manager/src/plasma_manager/programmer_identity.py"
       - "data/ic-support/target/plasma_stm32f103xl.cfg"
       - "scripts/ppu-runtime.py"
+      - "scripts/programmer-package.py"
+      - "release/licenses/**"
       - "tools/ci/component-artifact-cache.py"
       - "tools/ci/merged-validation-evidence.py"
       - ".github/cbo-impact-shadow.py"
@@ -666,12 +668,10 @@ jobs:
           name: plasma-z2-python-${{ env.Z2_PYTHON_VERSION }}-linux-armv7l-${{ github.sha }}
           path: ${{ runner.temp }}/z2-python-artifact
 
-      - name: Upload an unpinned candidate for its review, encrypted for PLASMA
+      - name: Record the SHA-256 of an unpinned candidate
         if: steps.pin.outputs.pin_matches != 'true'
-        uses: ./.github/actions/sealed-upload
-        with:
-          name: plasma-z2-python-candidate-${{ github.sha }}
-          path: ${{ runner.temp }}/z2-python-artifact
+        shell: bash
+        run: cd "$RUNNER_TEMP/z2-python-artifact" && sha256sum * | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Enforce the pinned build identity
         run: python -m pytest -q software/python/tests/test_z2_ps_release_cache_contract.py::test_formal_artifact_is_pinned_by_bytes_and_build_identity
 
@@ -895,16 +895,38 @@ jobs:
             --volume "$PWD/software/python/tests/z2_kit_clean_install.py:/test/z2_kit_clean_install.py:ro" \
             plasma-z2-os-baseline python3 /test/z2_kit_clean_install.py "/input/$(basename "$KIT")"
 
-      - name: Collect the complete Z2 PS release candidate kit
-        run: mkdir "$RUNNER_TEMP/kit-files" && cp "${{ steps.kit.outputs.kit }}" "${{ steps.kit.outputs.kit }}.sha256" "$RUNNER_TEMP/kit-files/"
+      # #2052 P5: the same released Programmers with licence texts and source, for
+      # exported Projects. The result must be the file that the Controller pins.
+      # Never uploaded: this repository is public, and a Package goes to nobody
+      # before the licence questions of #2052 are answered.
+      - name: Build the Programmer Packages of exactly these Programmers
+        shell: bash
+        env:
+          PPU_ARCHIVE: ${{ steps.release.outputs.archive }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/programmer-packages"; mkdir "$out"
+          tar -xzf "$PPU_ARCHIVE" -C "$RUNNER_TEMP" plasma-release/runtime/ppu/native/plasma-stm32f1
+          python scripts/programmer-package.py native-programmer --check-pin \
+            --payload "$RUNNER_TEMP/plasma-release/runtime/ppu/native/plasma-stm32f1" \
+            --output "$out/plasma-programmer-native-stm32f1.zip"
+          upstream="$RUNNER_TEMP/openocd-source"; commit="$(jq -r .upstream.commit release/plasma-openocd-engine.json)"
+          git init -q "$upstream"
+          git -C "$upstream" fetch -q --depth 1 "$(jq -r .upstream.repository release/plasma-openocd-engine.json)" "$commit"
+          git -C "$upstream" checkout -q "$commit"
+          git -C "$upstream" submodule --quiet update --init --depth 1 jimtcl
+          python scripts/programmer-package.py openocd-engine --check-pin --upstream "$upstream" \
+            --payload "$RUNNER_TEMP"/openocd-artifact/plasma-openocd-*-linux-armv7l.tar.gz \
+            --output "$out/plasma-programmer-openocd.zip"
+      - name: Collect the complete Z2 PS release candidate kit and record its SHA-256
+        run: |
+          mkdir "$RUNNER_TEMP/kit-files"
+          cp "${{ steps.kit.outputs.kit }}" "${{ steps.kit.outputs.kit }}.sha256" "$RUNNER_TEMP/kit-files/"
+          cat "${{ steps.kit.outputs.kit }}.sha256" >> "$GITHUB_STEP_SUMMARY"
+      # No public upload (#2098): on main the SWPC archive takes the kit.
       - name: Keep the kit for the SWPC archive (main only)
         if: github.ref == 'refs/heads/main'
         uses: ./.github/actions/run-files-save
-        with:
-          name: plasma-z2-ps-kit-${{ steps.release.outputs.identity }}
-          path: ${{ runner.temp }}/kit-files
-      - name: Upload the kit, encrypted for PLASMA
-        uses: ./.github/actions/sealed-upload
         with:
           name: plasma-z2-ps-kit-${{ steps.release.outputs.identity }}
           path: ${{ runner.temp }}/kit-files

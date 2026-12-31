@@ -8,7 +8,6 @@ on:
     paths:
       - ".github/workflows/control-station-runtime.yml"
       - ".github/actions/**"
-      - "tools/ci/seal-packages.sh"
       - "tools/ci/component-artifact-cache.py"
       - "tools/qualification/control-station-runtime-acceptance.py"
       - "tools/qualification/control-station-runtime-smoke.py"
@@ -233,12 +232,10 @@ jobs:
         with:
           name: plasma-control-station-linux-package
           path: ${{ runner.temp }}/plasma-linux-package
-      - name: Upload the unsigned Linux package, encrypted for PLASMA
+      - name: Record the SHA-256 of the unsigned Linux package (no public upload, #2098)
         if: runner.os == 'Linux'
-        uses: ./.github/actions/sealed-upload
-        with:
-          name: plasma-control-station-linux-package-${{ github.sha }}
-          path: ${{ runner.temp }}/plasma-linux-package
+        shell: bash
+        run: cd "$RUNNER_TEMP/plasma-linux-package" && sha256sum * | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Keep the earlier Linux package (test input only)
         if: runner.os == 'Linux'
         uses: ./.github/actions/run-files-save

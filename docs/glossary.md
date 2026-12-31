@@ -40,6 +40,9 @@ The programming **Recipe/Package** concept (how an IC is programmed) is still ev
 
 ## PPU deployment
 
+### Programmer Package
+One released Programmer (OpenOCD or a native one), unchanged, with its licence texts and source, pinned by SHA-256 on the Controller. It is not a Bundle v3 Package. See [Plasma Manager](development/plasma-manager.md).
+
 ### Bundle / Package / Files (Bundle v3)
 Canonical deployment hierarchy **Bundle → Packages → Files**: `plasma.ppu.bundle.v3`, manifest `packages[]` (1–32), each Package with `id`, `kind` (e.g. `python`, `native-c`, `fpga-image`), `version`, `requires`, `files`. See [Bundle v3 contract](architecture/ppu-canonical-bundle-packages.md).
 
