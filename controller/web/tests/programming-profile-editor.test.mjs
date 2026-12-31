@@ -98,6 +98,28 @@ test("Profile mutations need the same-origin maintenance capability of the decla
   assert.deepEqual(JSON.parse(forwarded[1].body), body);
 });
 
+test("a Project file is made or opened for a declared PPU with its capability; no other Project route exists", async () => {
+  forwarded.length = 0;
+  const body = { project_base64: "eA==" };
+  for (const path of ["projects", "projects/open"]) {
+    assert.equal((await call("POST", `${path}?ppu_alias=${ALIAS}`, { body })).status, 403);
+    assert.equal((await call("POST", path, { body, cookie: cookie() })).status, 400);
+    assert.equal((await call("POST", `${path}?ppu_alias=${ALIAS}`, { body, cookie: cookie(), origin: "https://evil.example" })).status, 403);
+  }
+  for (const [method, path] of [["GET", "projects"], ["DELETE", "projects/open"], ["PUT", "projects"],
+    ["POST", "projects/save"], ["POST", "fpga-images"]]) {
+    assert.equal((await call(method, `${path}?ppu_alias=${ALIAS}`, { cookie: cookie(),
+      body: ["GET", "DELETE"].includes(method) ? undefined : body })).status, 404, `${method} ${path}`);
+  }
+  assert.equal(forwarded.length, 0);
+  assert.equal((await call("POST", `projects?ppu_alias=${ALIAS}`, { body, cookie: cookie() })).status, 200);
+  assert.equal((await call("POST", `projects/open?ppu_alias=${ALIAS}`, { body, cookie: cookie() })).status, 200);
+  assert.equal((await call("GET", "fpga-images?x=1")).status, 200);
+  assert.deepEqual(forwarded.map(item => item.url), ["projects", "projects/open", "fpga-images"]
+    .map(path => `http://127.0.0.1:18081/api/programming/${path}`));
+  assert.deepEqual(JSON.parse(forwarded[0].body), body);
+});
+
 test("only the Profile resources accept PUT / DELETE", async () => {
   forwarded.length = 0;
   for (const [method, path] of [["PUT", "profiles"], ["DELETE", "profiles"], ["PUT", "batches/" + PROFILE],
@@ -120,7 +142,7 @@ test("EMode edits Profiles; PMode only selects and views them", async () => {
   assert.match(editor, /const editable = mode === "engineering";/);
   assert.match(editor, /\{editable && draft && \(/);
   assert.match(editor, /\{editable && \(\s*<div className="programmingProfileActions">/);
-  for (const section of ["general", "operations", "memory", "provider", "completion", "electrical"]) {
+  for (const section of ["general", "operations", "memory", "provider", "completion", "job", "electrical"]) {
     assert.match(editor, new RegExp(`"${section}"`));
   }
   // Between the selected IC and the rest of the Job, inside field 2-1.
@@ -136,7 +158,7 @@ test("a Batch names only a SAVED Profile revision and an explicit Completion Pol
   assert.match(api, /export type ProgrammingProfileReference = \{ profile_id: string; revision: number; snapshot_sha256: string \};/);
   // The reference comes from the saved view, never from the editor draft.
   assert.match(editor, /reference: view\.kind === "user" && view\.profile_id && view\.revision != null/);
-  assert.match(emode, /const profileFields = \{ profile: selectedProfile\?\.reference \?\? null, targetFinalization: finalization \};/);
+  assert.match(emode, /const profileFields = \{ profile: selectedProfile\?\.reference \?\? null, targetFinalization: runFinalization, route: setup\.route \};/);
   assert.match(editor, /Unsaved changes are never used by a Job/);
   // NO_RESET is fixed; READ never resets (Manager-enforced, shown here).
   assert.match(editor, /disabled=\{disabled \|\| policy === "NO_RESET" \|\| !routeAllows\}/);

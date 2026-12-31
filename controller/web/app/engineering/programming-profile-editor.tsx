@@ -6,10 +6,16 @@ import {
   COMPLETION_POLICIES,
   createProgrammingProfile,
   deleteProgrammingProfile,
+  listFpgaImages,
   listProgrammingProfiles,
+  MAX_RETRY_LIMIT,
+  SEQUENCE_OPERATIONS,
   saveProgrammingProfile,
   type CompletionPolicy,
+  type ConfigJob,
+  type CustomerRoute,
   type EffectiveProgramming,
+  type FpgaImageView,
   type ProfileDocument,
   type ProgrammingProfileReference,
   type ProgrammingProfileView,
@@ -21,6 +27,8 @@ import "./programming-profile-editor.css";
 // deletes Controller-local Profiles; PMode only selects and views one. The
 // Manager validates and stores every Profile (SQLite Catalog database). A
 // Batch runs only a SAVED revision: unsaved editor values never reach a Job.
+// #2052: to the user this is a Config, everything a Job needs but the firmware.
+// Choosing one chooses its Route too; there is no second menu for Routes.
 
 /** The Profile a Batch will run: a built-in Route Profile or a saved revision. */
 export type ProfileSelection = { kind: "builtin"; routeId: string } | { kind: "user"; profileId: string };
@@ -33,7 +41,7 @@ export type SelectedProfile = {
   region: { address: number; size: number };
 };
 
-const SECTIONS = ["general", "operations", "memory", "provider", "completion", "electrical"] as const;
+const SECTIONS = ["general", "operations", "memory", "provider", "completion", "job", "electrical"] as const;
 type Section = typeof SECTIONS[number];
 const SECTION_LABELS: Record<Section, [string, string]> = {
   general: ["一般 / IC 身分", "General / IC Identity"],
@@ -41,13 +49,14 @@ const SECTION_LABELS: Record<Section, [string, string]> = {
   memory: ["Memory Regions", "Memory Regions"],
   provider: ["Provider 設定", "Provider Settings"],
   completion: ["完成策略", "Completion Policy"],
+  job: ["Job 設定", "Job Settings"],
   electrical: ["電氣 / 硬體能力", "Electrical / Hardware"],
 };
 const OPERATION_ORDER = ["erase", "program", "verify", "read"];
 const NO_VIEWS: ProgrammingProfileView[] = [];
 
 type Draft = { profileId: string | null; revision: number | null; displayName: string;
-  baseRouteId: string; document: ProfileDocument };
+  baseRouteId: string; document: ProfileDocument; job: ConfigJob };
 
 function hex(value: number): string {
   return `0x${value.toString(16).toUpperCase().padStart(8, "0")}`;
@@ -70,7 +79,7 @@ function withWorkflows(document: ProfileDocument): ProfileDocument {
   return { ...document, workflows };
 }
 
-function errorText(reason: unknown): string {
+export function errorText(reason: unknown): string {
   if (reason instanceof BootstrapApiError) return `${reason.code ?? reason.status}: ${reason.message}`;
   return reason instanceof Error ? reason.message : String(reason);
 }
@@ -112,9 +121,8 @@ function programmingText(effective: EffectiveProgramming): string {
 }
 
 /** The saved programming settings and their risks, for the START confirmation. */
-export function programmingRows(view: ProgrammingProfileView | null,
+export function programmingRows({ effective }: { effective: EffectiveProgramming | null },
   operations: readonly string[] | null, locale: string): [string, string][] {
-  const effective = view?.effective_programming;
   if (!effective || !operations?.includes("program")) return [];
   const unproven = !effective.busy_check && !operations.includes("verify");
   const zh = locale === "zh-TW";
@@ -131,17 +139,18 @@ function draftProgramming(settings: ProfileDocument["provider"]["settings"], lon
 }
 
 export function ProgrammingProfileSelector({
-  mode, alias, icpn, routeId = null, disabled, selection, onSelect, finalization, onFinalization, onProfiles,
+  mode, alias, icpn, customerRoutes, disabled, selection, onSelect, finalization, onFinalization, onProfiles,
 }: {
   mode: "engineering" | "production";
   alias: string | null;
   icpn: string | null;
-  /** The named customer Route: only its Profiles. Absent: only those of official Routes. */
-  routeId?: string | null;
+  /** Only to name the damaged ones; a valid one has its own built-in Config. */
+  customerRoutes: CustomerRoute[];
   disabled: boolean;
   selection: ProfileSelection | null;
   onSelect: (selection: ProfileSelection | null) => void;
-  finalization: CompletionPolicy;
+  /** This Job's Completion Policy; null: the Config decides it. */
+  finalization: CompletionPolicy | null;
   onFinalization: (policy: CompletionPolicy) => void;
   /** Every Profile view of this IC, so the workspace can resolve the selection. */
   onProfiles: (views: ProgrammingProfileView[]) => void;
@@ -161,12 +170,11 @@ export function ProgrammingProfileSelector({
     if (!icpn) return { views: NO_VIEWS, error: null };
     try {
       const listed = await listProgrammingProfiles(alias, icpn);
-      return { views: [...listed.builtin, ...listed.profiles].filter(({ base_route_id: base }) =>
-        routeId ? base === routeId : !base.startsWith("customer.")), error: null };
+      return { views: [...listed.builtin, ...listed.profiles], error: null };
     } catch (reason) {
       return { views: NO_VIEWS, error: errorText(reason) };
     }
-  }, [alias, icpn, routeId]);
+  }, [alias, icpn]);
   const apply = useCallback((result: { views: ProgrammingProfileView[]; error: string | null }) => {
     setViews(result.views);
     onProfiles(result.views);
@@ -180,24 +188,20 @@ export function ProgrammingProfileSelector({
     void loadViews().then(result => {
       if (cancelled) return;
       const next = apply(result);
-      // Default to the one built-in Profile of this IC when nothing is chosen.
-      const stillThere = selection && selectedProfileOf(next, selection);
-      if (!stillThere) {
-        const builtin = next.filter(item => item.kind === "builtin");
-        onSelect(builtin.length === 1 ? { kind: "builtin", routeId: builtin[0].base_route_id } : null);
-      }
+      // Only when nothing is chosen. A choice that is gone stays, and blocks the START.
+      if (!selection) onSelect(defaultSelection(next));
     });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [alias, icpn, routeId]);
+  }, [alias, icpn, selection === null]);
 
-  // A Profile list belongs to its IC: nothing is shown before one is chosen.
+  // A Config list belongs to its IC: nothing is shown before one is chosen.
   const shown = icpn ? views : NO_VIEWS;
   const selected = selectedProfileOf(shown, selection);
   const permittedKey = (selected?.view.profile.completion.permitted ?? ["NO_RESET"]).join(",");
   const permitted = permittedKey.split(",") as CompletionPolicy[];
   useEffect(() => {
-    if (!permittedKey.split(",").includes(finalization)) onFinalization("NO_RESET");
+    if (finalization && !permittedKey.split(",").includes(finalization)) onFinalization("NO_RESET");
   }, [permittedKey, finalization, onFinalization]);
 
   const value = selection ? (selection.kind === "builtin" ? `builtin:${selection.routeId}` : `user:${selection.profileId}`) : "";
@@ -220,6 +224,8 @@ export function ProgrammingProfileSelector({
         : `${source.exact_icpn} profile`,
       baseRouteId: source.base_route_id,
       document: JSON.parse(JSON.stringify(source.profile)) as ProfileDocument,
+      job: source.job ?? { fpga_package_sha256: null, target_finalization: "NO_RESET", retry_limit: 0,
+        operations: SEQUENCE_OPERATIONS.filter(item => source.profile.memory.regions[0].operations.includes(item)) },
     });
     setDirty(kind !== "edit");
     setNotice(null);
@@ -233,9 +239,9 @@ export function ProgrammingProfileSelector({
       const document = withWorkflows(draft.document);
       const saved = draft.profileId && draft.revision != null
         ? await saveProgrammingProfile(alias, draft.profileId, {
-          revision: draft.revision, display_name: draft.displayName, base_route_id: draft.baseRouteId, profile: document })
+          revision: draft.revision, display_name: draft.displayName, base_route_id: draft.baseRouteId, profile: document, job: draft.job })
         : await createProgrammingProfile(alias, {
-          display_name: draft.displayName, base_route_id: draft.baseRouteId, profile: document });
+          display_name: draft.displayName, base_route_id: draft.baseRouteId, profile: document, job: draft.job });
       await reload();
       onSelect({ kind: "user", profileId: saved.profile_id! });
       setDraft({ ...draft, profileId: saved.profile_id, revision: saved.revision, document: saved.profile });
@@ -245,8 +251,8 @@ export function ProgrammingProfileSelector({
     } catch (reason) {
       const conflict = reason instanceof BootstrapApiError && reason.code === "profile_revision_conflict";
       setNotice(conflict
-        ? L("Revision 衝突：此 Profile 已被其他 Client 修改；未覆蓋任何內容，請重新載入。",
-          "Revision conflict: another client changed this Profile; nothing was overwritten. Reload it.")
+        ? L("Revision 衝突：此 Config 已被其他 Client 修改；未覆蓋任何內容，請重新載入。",
+          "Revision conflict: another client changed this Config; nothing was overwritten. Reload it.")
         : L(`Manager 拒絕儲存：${errorText(reason)}`, `The Manager refused to save: ${errorText(reason)}`));
     } finally {
       setSaving(false);
@@ -260,9 +266,7 @@ export function ProgrammingProfileSelector({
       await deleteProgrammingProfile(alias, view.profile_id!, view.revision);
       setDraft(null);
       setDirty(false);
-      const next = await reload();
-      const builtin = next.filter(item => item.kind === "builtin");
-      onSelect(builtin.length === 1 ? { kind: "builtin", routeId: builtin[0].base_route_id } : null);
+      onSelect(defaultSelection(await reload()));
       setNotice(L("已刪除；歷史 revision 仍保留供 Receipt / Recovery 追溯。",
         "Deleted; its revisions stay readable for Receipts and Recovery."));
     } catch (reason) {
@@ -277,13 +281,16 @@ export function ProgrammingProfileSelector({
     <div className="programmingProfileSelector" data-programming-profile={mode}>
       <div className="programmingProfileRow">
         <label>
-          <span>{L("Programming Profile", "Programming Profile")}</span>
-          <select aria-label={`${mode === "engineering" ? "Engineering" : "Production"} Programming Profile`}
+          <span>Config</span>
+          <select aria-label={`${mode === "engineering" ? "Engineering" : "Production"} Config`}
             value={value} disabled={disabled || !shown.length} onChange={event => choose(event.target.value)}>
-            {!shown.length && <option value="">{L("無可用 Profile", "No Profile")}</option>}
+            {!selection && <option value="">{shown.length ? L("請選擇 Config", "Select a Config") : L("無可用 Config", "No Config")}</option>}
+            {selection && !shown.some(item => value === viewValue(item)) && <option value={value} disabled>{L("已不存在", "Not available")} · {value.slice(value.indexOf(":") + 1)}</option>}
             {shown.filter(item => item.kind === "builtin").map(item => (
-              <option key={`b-${item.base_route_id}`} value={`builtin:${item.base_route_id}`}>{L("內建", "Built-in")} · {item.base_route_id}</option>
+              <option key={`b-${item.base_route_id}`} value={viewValue(item)}>{builtinLabel(item, L)}</option>
             ))}
+            {customerRoutes.flatMap(item => item.status === "INVALID"
+              ? [<option key={item.route_id} value={`invalid:${item.route_id}`} disabled>{item.route_id} · INVALID ({item.reason})</option>] : [])}
             {shown.filter(item => item.kind === "user").map(item => (
               <option key={item.profile_id} value={`user:${item.profile_id}`} disabled={item.status !== "VALID"}>
                 {item.display_name} · r{item.revision}{item.status !== "VALID" ? ` · INVALID (${item.errors.join(", ")})` : ""}
@@ -291,7 +298,7 @@ export function ProgrammingProfileSelector({
             ))}
           </select>
         </label>
-        <label>
+        {finalization && <label>
           <span>{L("完成策略（本次 Job）", "Completion (this Job)")}</span>
           <select aria-label="Job Completion Policy" value={finalization} disabled={disabled || !selected}
             onChange={event => onFinalization(event.target.value as CompletionPolicy)}>
@@ -299,7 +306,9 @@ export function ProgrammingProfileSelector({
               <option key={policy} value={policy} disabled={!permitted.includes(policy)}>{policy}</option>
             ))}
           </select>
-        </label>
+        </label>}
+        {selected?.view.base_route_id.startsWith("customer.") && <small className="programmingProfileDirty" data-customer-route>
+          CUSTOMER / NOT QUALIFIED</small>}
         {editable && (
           <div className="programmingProfileActions">
             <button type="button" disabled={disabled || !shown.length} onClick={() => openEditor("new")}>{L("新增", "New")}</button>
@@ -310,6 +319,9 @@ export function ProgrammingProfileSelector({
         )}
         {summary && <small className="programmingProfileSummary" data-programming-profile-summary title={summary}>{summary}</small>}
       </div>
+      {editable && selected && !selected.view.job && <small className="programmingProfileNotice" data-config-incomplete>{L(
+        "此 Config 沒有 Job 設定，只能用於單次燒錄；要建立 Project，請先編輯並儲存 Job 設定。",
+        "This Config has no Job settings, so it is only for single Batches. Edit and save its Job Settings to use it in a Project.")}</small>}
       {shownRisks(selected?.view.effective_programming?.risks ?? []).map(risk => (
         <small key={risk} className="programmingProfileDirty" role="note" data-programming-risk={risk}>{L(...(RISK_TEXT[risk] ?? [risk, risk]))}</small>
       ))}
@@ -332,11 +344,27 @@ export function ProgrammingProfileSelector({
   );
 }
 
+function viewValue(view: ProgrammingProfileView): string {
+  return view.kind === "builtin" ? `builtin:${view.base_route_id}` : `user:${view.profile_id}`;
+}
+
+/** The one official choice of this IC. A customer Route is never chosen for the user. */
+function defaultSelection(views: ProgrammingProfileView[]): ProfileSelection | null {
+  const official = views.filter(item => item.kind === "builtin" && !item.base_route_id.startsWith("customer."));
+  return official.length === 1 ? { kind: "builtin", routeId: official[0].base_route_id } : null;
+}
+
+function builtinLabel(view: ProgrammingProfileView, L: (zh: string, en: string) => string): string {
+  return view.official ? `Official Config · ${view.exact_icpn}` : `${view.base_route_id.startsWith("customer.")
+    ? L("客戶 Route", "Customer Route") : L("內建", "Built-in")} · ${view.base_route_id}`;
+}
+
 function profileSummary(view: ProgrammingProfileView, L: (zh: string, en: string) => string): string {
   const region = view.profile.memory.regions[0];
   const clock = view.profile.provider.settings.swd_clock_hz;
   return [
-    view.kind === "builtin" ? L("內建（Route 衍生）", "Built-in (Route-derived)") : `${view.display_name} · r${view.revision}`,
+    view.official ? L("Official Config（唯讀；修改請複製）", "Official Config (read-only; duplicate it to change it)")
+      : view.kind === "builtin" ? L("內建（Route 衍生）", "Built-in (Route-derived)") : `${view.display_name} · r${view.revision}`,
     `Route ${view.base_route_id}`,
     `Region ${hex(region.address)} + ${region.size} B`,
     `SWD ${clock ? `${clock / 1000} kHz` : L("Engine 預設", "Engine default")}`,
@@ -376,6 +404,19 @@ function ProfileEditor({ draft, view, dirty, saving, disabled, onChange, onSave,
   const [pacingText, setPacingText] = useState(chosenPacing == null ? "" : String(chosenPacing));
   const effective = draftProgramming(document.provider.settings, reference?.program_time_us.max ?? null);
 
+  const [images, setImages] = useState<{ list: FpgaImageView[]; error: string | null }>({ list: [], error: null });
+  useEffect(() => {
+    let stopped = false;
+    listFpgaImages().then(list => { if (!stopped) setImages({ list, error: null }); },
+      reason => { if (!stopped) setImages({ list: [], error: errorText(reason) }); });
+    return () => { stopped = true; };
+  }, []);
+  const base = constraints?.base_route;
+  const mock = base?.platform === "mock";
+  const fits = (image: FpgaImageView) => image.status !== "INVALID" && image.target.platform === base?.platform
+    && String(image.abi_major) === base?.driver_abi.split(":").at(-1);
+  const setJob = (patch: Partial<ConfigJob>) => onChange({ ...draft, job: { ...draft.job, ...patch } });
+
   const jobTimeout = constraints?.parameters?.find(item => item.name === "job_timeout");
   // What the pacing alone needs when the whole chosen area is written.
   const pacingSeconds = effective.pacing_us * Math.ceil(region.size / (pacingRule?.write_bytes ?? 2)) / 1e6;
@@ -398,6 +439,9 @@ function ProfileEditor({ draft, view, dirty, saving, disabled, onChange, onSave,
         out.push(L(`Region 必須對齊 Erase Unit ${flashWindow.erase_unit} B`, `Region must align to the ${flashWindow.erase_unit} B erase unit`));
       }
     }
+    if (!draft.job.operations.some(op => op !== "erase")) out.push(L("Job 設定至少需要 Program 或 Verify", "The Job Settings need Program or Verify"));
+    if (draft.job.operations.some(op => !region.operations.includes(op))) out.push(L("Job 設定的操作未被此 Config 允許", "The Job Settings use an operation that this Config does not permit"));
+    if (!document.completion.permitted.includes(draft.job.target_finalization)) out.push(L("Job 設定的完成策略未被此 Config 允許", "The Job Settings use a Completion Policy that this Config does not permit"));
     if (!region.operations.some(op => op !== "read")) out.push(L("至少需要一個 E/P/V 操作", "At least one E/P/V operation is required"));
     const clock = document.provider.settings.swd_clock_hz;
     if (clock != null && clockRule && (clock < clockRule.minimum || clock > clockRule.maximum || clock % clockRule.multiple_of)) {
@@ -441,12 +485,12 @@ function ProfileEditor({ draft, view, dirty, saving, disabled, onChange, onSave,
 
   const manufacturer = view?.electrical.manufacturer;
   return (
-    <section className="programmingProfileEditor" aria-label="Programming Profile Editor" data-profile-dirty={dirty ? "true" : "false"}>
+    <section className="programmingProfileEditor" aria-label="Config Editor" data-profile-dirty={dirty ? "true" : "false"}>
       <header>
-        <b>{draft.profileId ? L(`編輯 Profile · revision ${draft.revision}`, `Edit Profile · revision ${draft.revision}`) : L("新 Profile", "New Profile")}</b>
+        <b>{draft.profileId ? L(`編輯 Config · revision ${draft.revision}`, `Edit Config · revision ${draft.revision}`) : L("新 Config", "New Config")}</b>
         {dirty && <span className="programmingProfileDirty" data-profile-dirty-note>{L("未儲存變更不會用於任何 Job", "Unsaved changes are never used by a Job")}</span>}
       </header>
-      <div className="programmingProfileTabs" role="tablist" aria-label="Profile Editor sections">
+      <div className="programmingProfileTabs" role="tablist" aria-label="Config Editor sections">
         {SECTIONS.map(item => (
           <button key={item} type="button" role="tab" aria-selected={section === item} data-profile-section={item}
             onClick={() => setSection(item)}>{L(...SECTION_LABELS[item])}</button>
@@ -461,7 +505,6 @@ function ProfileEditor({ draft, view, dirty, saving, disabled, onChange, onSave,
             <dt>Exact ICPN</dt><dd>{document.identity.manufacturer_icpn} <small>{L("（唯讀，Catalog 權威）", "(read-only, Catalog authority)")}</small></dd>
             <dt>Base Route</dt><dd>{draft.baseRouteId} · {constraints?.base_route.platform} · {constraints?.base_route.site_interface}</dd>
             <dt>Provider</dt><dd>{document.provider.id} · {constraints?.base_route.driver_abi}</dd>
-            <dt>Profile Package</dt><dd>{document.identity.profile_id}</dd>
           </dl>
         )}
         {section === "operations" && (
@@ -569,6 +612,50 @@ function ProfileEditor({ draft, view, dirty, saving, disabled, onChange, onSave,
               );
             })}
             <small>{L("勾選只代表「允許」；每個 Job 仍須明確選擇。READ 永遠 NO_RESET。", "A check only permits a policy; every Job still chooses explicitly. READ is always NO_RESET.")}</small>
+          </div>
+        )}
+        {section === "job" && (
+          <div className="programmingProfileMemory">
+            <label>FPGA Image
+              <select aria-label="Config FPGA Image" value={draft.job.fpga_package_sha256 ?? ""} disabled={disabled || mock}
+                onChange={event => setJob({ fpga_package_sha256: event.target.value || null })}>
+                <option value="">{mock ? L("Mock PPU 沒有 FPGA", "A Mock PPU has no FPGA") : L("未選擇（不能建立 Project）", "Not chosen (no Project can be made)")}</option>
+                {draft.job.fpga_package_sha256 && !images.list.some(item => item.fpga_package_sha256 === draft.job.fpga_package_sha256)
+                  && <option value={draft.job.fpga_package_sha256}>{draft.job.fpga_package_sha256.slice(0, 12)}</option>}
+                {images.list.map(item => (
+                  <option key={item.fpga_package_sha256} value={item.fpga_package_sha256} disabled={!fits(item)}>
+                    {item.status === "INVALID" ? `${item.fpga_package_sha256.slice(0, 12)} · INVALID (${item.reason})`
+                      : `${item.image_id} · ${item.version} · ${item.origin.toUpperCase()}${fits(item) ? "" : L(" · 不相容", " · not compatible")}`}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {images.error && <small className="programmingProfileError" role="alert">{images.error}</small>}
+            <div className="programmingProfileChecks" role="group" aria-label="Config operations">
+              {SEQUENCE_OPERATIONS.map(operation => (
+                <label key={operation}>
+                  <input type="checkbox" aria-label={`Config runs ${operation}`} checked={draft.job.operations.includes(operation)}
+                    disabled={disabled || (!region.operations.includes(operation) && !draft.job.operations.includes(operation))}
+                    onChange={() => setJob({ operations: SEQUENCE_OPERATIONS.filter(item => (item === operation) !== draft.job.operations.includes(item)) })} />
+                  {operation.toUpperCase()}
+                </label>
+              ))}
+            </div>
+            {!effective.busy_check && draft.job.operations.includes("program") && !draft.job.operations.includes("verify")
+              && <p className="programmingProfileDirty" role="note" data-programming-risk="BUSY_CHECK_OFF_NO_VERIFY">{L(...RISK_TEXT.BUSY_CHECK_OFF_NO_VERIFY)}</p>}
+            <label>{L("完成策略", "Completion Policy")}
+              <select aria-label="Config Completion Policy" value={draft.job.target_finalization} disabled={disabled}
+                onChange={event => setJob({ target_finalization: event.target.value as CompletionPolicy })}>
+                {COMPLETION_POLICIES.map(policy => <option key={policy} value={policy} disabled={!document.completion.permitted.includes(policy)}>{policy}</option>)}
+              </select>
+            </label>
+            <label>Job Retry
+              <select aria-label="Config Job Retry" value={draft.job.retry_limit} disabled={disabled}
+                onChange={event => setJob({ retry_limit: Number(event.target.value) })}>
+                {Array.from({ length: MAX_RETRY_LIMIT + 1 }, (_, count) => <option key={count} value={count}>{count}</option>)}
+              </select>
+            </label>
+            <small>{L("Job Retry 是明確 FAIL 後的新 Job；與 Job 內部的 SWD WAIT Retry 無關。", "Job Retry is a new Job after a definite FAIL. It is not the SWD WAIT retry inside a Job.")}</small>
           </div>
         )}
         {section === "electrical" && (

@@ -134,8 +134,8 @@ test("Engineering Target IC is required and crosses into the Manager Batch and R
   assert.match(sharedJob, /ICPickerField/);
   assert.match(workspace, /targetDevice=\{targetDevice\}/);
   assert.match(workspace, /onTargetChange=\{selectTargetDevice\}/);
-  assert.match(workspace, /const icpn = targetDevice\?\.icpn \?\? targetDevice\?\.identifier \?\? null;/);
-  assert.match(workspace, /if \(!icpn\) return notReady\("NO TARGET", "Select a Target IC\."\);/);
+  assert.match(workspace, /const icpn = project\?\.view\.icpn \?\? targetDevice\?\.icpn \?\? targetDevice\?\.identifier \?\? customerIc \?\? null;/);
+  assert.match(workspace, /if \(!icpn\) return [^;]*notReady\("NO TARGET", "Select a Target IC\."\);/);
   // Programming Profile v2 Phase 3: the saved Profile revision and the
   // explicit Completion Policy travel beside the Batch Policy.
   assert.match(workspace, /\{ alias: ppu\.alias, siteIds: started, icpn, operations, source, file, \.\.\.policy, \.\.\.profileFields \}/);

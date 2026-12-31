@@ -19,6 +19,7 @@ export type ProductionSet = SelectionMap;
 export type BatchSelection = SelectionMap;
 export type EngineeringSection =
   | "programming"
+  | "history"
   | "ppu-sites"
   | "diagnostics";
 

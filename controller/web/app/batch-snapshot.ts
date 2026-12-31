@@ -104,6 +104,8 @@ export type ServerBatchSnapshot = {
   target_device: BatchTargetDeviceSnapshot | null;
   /** Mark of a Batch that ran a customer Route; absent: official. */
   customer_route?: string;
+  /** The Project file of this Batch, or Quick Programming; absent: neither. */
+  project?: string;
   /** The bytes of a HEX file that were not (or would not be) written. */
   truncation?: BatchTruncation;
   /** What a PASS of a HEX file does not prove; shown after it. */

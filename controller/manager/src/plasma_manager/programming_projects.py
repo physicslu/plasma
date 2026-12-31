@@ -454,6 +454,9 @@ class ProjectService:
                            "profile_id", "revision", "display_name")}}),
             "qualification": QUALIFICATION if official is None else "OFFICIAL",
             "route": dict(named), "profile": profile, "job": job,
+            "effective_programming": profile_v2.effective_programming(
+                profile_v2.builtin_profile(route).data if profile is None
+                else profile["snapshot"]),
             "fpga_image": fpga and fpga.summary(), "programmer": programmer,
             "firmware": {"filename": built.image_filename, "sha256": built.image_sha256,
                          "size": built.image_size},

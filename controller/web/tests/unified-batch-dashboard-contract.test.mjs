@@ -96,7 +96,7 @@ test("Production LED board remains the primary high-density runtime surface", ()
 });
 
 test("Engineering submits Batch policy once and the Manager owns repeat, retry, and stop behavior", () => {
-  assert.match(emode, /const policy = \{ retryLimit, stopPolicy, repeat: repeatValue, replaceIc \};/);
+  assert.match(emode, /const policy = \{ retryLimit: runRetryLimit, stopPolicy, repeat: repeatValue, replaceIc \};/);
   assert.equal((emode.match(/runManagedBatch\(request, \{/g) ?? []).length, 1);
   assert.doesNotMatch(emode, /for \(let round|for \(let attempt|startJob\(|startEngineeringServerBatch/);
 });

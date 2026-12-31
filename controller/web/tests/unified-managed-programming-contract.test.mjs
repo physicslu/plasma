@@ -97,7 +97,7 @@ test("one Start: lock -> plan -> exactly one start -> observe; no retry of any w
 
 test("Start is double-click safe and the manual Prepare step is gone from EMode", () => {
   assert.match(emode, /if \(startLock\.current \|\| !readiness\.ready/);
-  assert.match(emode, /startLock\.current = true;\s*const policy = \{ retryLimit, stopPolicy, repeat: repeatValue, replaceIc \};\s*const started = \[\.\.\.siteIds\];\s*const request: ManagedBatchRequest =/);
+  assert.match(emode, /startLock\.current = true;\s*const policy = \{ retryLimit: runRetryLimit, stopPolicy, repeat: repeatValue, replaceIc \};\s*const started = \[\.\.\.siteIds\];\s*const request: ManagedBatchRequest =/);
   // Manual Repeat: START pressed while Sites wait is their Continue, nothing else.
   assert.match(emode, /if \(awaitingUnits\(batch\)\.length\) \{\s*await continueSites\(\);\s*return;\s*\}/);
   assert.doesNotMatch(emode, /Prepare Programming|Confirm programming|confirmedPlanId/);
@@ -117,7 +117,7 @@ test("EMode Operations are E / P / V checkboxes sent as one operations list; Rea
   assert.match(emode, /aria-label=\{`Read SITE \$\{site\.site_id\} Flash`\}/);
   // The whole Flash of the Programming Route; the destination is chosen before any Job.
   assert.match(emode, /const address = route\.flash_base;\s*const length = route\.flash_size;/);
-  assert.match(emode, /showSaveFilePicker/);
+  assert.match(emode, /const picker = saveFilePicker\(\);/);
   // A lost Start answer (READ or Programming) holds the PPU until the operator
   // reconciles it; it is never a FAIL, never resent and never auto-acknowledged.
   assert.match(emode, /if \(unknown\) holdStart\(alias, \[id\], "READ", reason\.message, reason\.identity\);/);
@@ -196,7 +196,7 @@ test("EMode sections are numbered 1 / 2 (2-1 … 2-4) / 3 / 4 and no current fea
   assert.doesNotMatch(jobControlsCss, /data-programming-job-fields="engineering"\] \.programmingJobField\s*\{[^}]*(padding|row-gap)/);
   // The numbering never costs a feature: per-Site READ + Save File Picker,
   // Retry / Stop Policy and Start Outcome Reconciliation stay.
-  assert.match(emode, /showSaveFilePicker/);
+  assert.match(emode, /const picker = saveFilePicker\(\);/);
   assert.match(emode, /async function reconcileStartHold/);
   assert.match(emode, /async function stopQueuing/);
   assert.match(emode, /const ALL_OPERATIONS: Record<SequenceOperation, boolean> = \{ erase: true, program: true, verify: true \}/);
@@ -286,11 +286,12 @@ test("PMode discovers Manager Registry/Fleet and requires live Site interface ad
   assert.match(factoryBackend, /siteCapability\(site, routes, icpn\)/);
   assert.match(factory, /const blocker = managedBatchBlocker\(managedTopology, usableRoutes, icpn,/);
   // #2012: a named customer Route never falls back to the official ones.
-  assert.match(factory, /const usableRoutes = chosenRouteId \? customerRoute \? \[customerRoute\] : \[\] : managedRoutes\?\.routes \?\? null;/);
-  assert.match(factory, /const chosenRouteId = customerRouteId;/);
+  assert.match(factory, /const usableRoutes = setup\.routes;/);
+  // The Route comes with the Config or Project; a second menu would be a second authority.
+  assert.doesNotMatch(factory, /customerRouteId|Programming Resources/);
   // Each Console keeps its own choice; a Mock choice never reaches the physical one.
   assert.match(factory, /`\$\{jobMode\}\.customerIc`/);
-  assert.match(factory, /`\$\{jobMode\}\.customerRoute`/);
+  assert.match(factory, /`\$\{jobMode\}\.project`/);
   assert.doesNotMatch(factoryBackend, /site_count[^\n]*programmable|siteCount[^\n]*programmable/);
 });
 
@@ -317,7 +318,7 @@ test("PR-D Manager controls Retry/Stop and the Browser restores durable Batch by
   assert.match(factory, /const chosen = continuingSites;/);
   assert.match(emode, /continueAwaitingSites\(batch, replacedMarks\)/);
   assert.doesNotMatch(factory, /for \(const site of waiting\)/);
-  assert.match(factory, /retryValue: siteRetryLimit/);
+  assert.match(factory, /retryValue: setup\.job \? String\(setup\.job\.retry_limit\) : siteRetryLimit/);
   assert.match(factory, /await stopProgrammingBatch\(activeBatchId\)/);
   assert.match(factory, /let managedId = readManagedBatch\(\);/);
   assert.match(factory, /getStartReconciliation\(pendingStart\)/);

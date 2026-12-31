@@ -32,6 +32,7 @@ import {
   type ProgrammingRoute,
   type ProgrammingRun,
   type ProgrammingSource,
+  type ProjectFile,
   type SequenceOperation,
   type StartReconciliation,
 } from "../engineering/bundle-programming-api";
@@ -355,9 +356,12 @@ export type ManagedRunRequest = {
   siteId: number;
   icpn: string;
   source: ProgrammingSource;
+  /** Source "project": the open file. It holds the firmware and every setting. */
+  project?: ProjectFile;
 } & (
   // One programming Job with an ordered E / P / V list and its Image or Bundle.
   | { operations: readonly SequenceOperation[]; operation?: undefined; file: File }
+  | { operations: readonly SequenceOperation[]; operation?: undefined; file: null; project: ProjectFile }
   // An erase-only list: no Image, an explicit erase range.
   | { operations: readonly ["erase"]; operation?: undefined; file: null; range: { address: number; length: number } }
 );
@@ -690,11 +694,15 @@ export async function runManagedBatch(
     ...(request.targetFinalization ? { targetFinalization: request.targetFinalization } : {}),
     ...(request.truncationApproval ? { truncationApproval: request.truncationApproval } : {}),
   };
-  const input: BatchInput = request.file === null
+  const input: BatchInput = request.project
+    ? { ...common, operations: request.operations, project: request.project.base64, filename: request.project.filename }
+    : request.source === "quick" && request.file
+    ? { ...common, operations: request.operations, quick: bytes!, filename: request.file.name }
+    : request.file === null && "range" in request
     ? { ...common, operations: ["erase"], ...request.range }
     : request.source === "bundle"
       ? { ...common, operations: request.operations, bundle: bytes! }
-      : { ...common, operations: request.operations, image: bytes!, filename: request.file.name };
+      : { ...common, operations: request.operations, image: bytes!, filename: request.file!.name };
   // The Manager issues the start ID first, so a lost Batch answer can be
   // reconciled. Issuing it submits nothing: a failure here is a refusal.
   let startId: string;
@@ -732,6 +740,8 @@ export async function runManagedBatch(
       || batch.customer_route?.route_id !== request.route?.route_id
       || batch.customer_route?.route_sha256 !== request.route?.route_sha256
       || batch.truncation_approval !== request.truncationApproval
+      || batch.project?.project_id !== request.project?.view.project_id
+      || Boolean(batch.quick_programming) !== (request.source === "quick")
       || batch.icpn !== request.icpn || JSON.stringify(batch.operations) !== JSON.stringify(request.operations)) {
     throw new ManagedStartOutcomeUnknown(startId,
       "The Manager Batch reply does not match the locked Start/Target Set/IC/Route/Operations; do not resubmit.",

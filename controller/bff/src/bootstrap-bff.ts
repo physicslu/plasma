@@ -44,6 +44,8 @@ const BOOTSTRAP_GET_ACTIONS = [
 // cookie (Path=/api/manager) is still presented with them.
 const PROGRAMMING_POST_RESOURCES = [
   /^profiles$/,
+  // A Config and firmware become the file the user keeps; or what a file is (#2052).
+  /^projects(?:\/open)?$/,
   /^batches$/,
   new RegExp(`^batches/${RUN_ID}/stop$`),
   // Manual Repeat: the operator's Continue of one paused Site (WP-02).
@@ -58,6 +60,7 @@ const PROFILE_RESOURCE = new RegExp(`^profiles/${RUN_ID}$`);
 const PROGRAMMING_GET_RESOURCES = [
   /^history$/,
   /^profiles$/,
+  /^fpga-images$/,
   PROFILE_RESOURCE,
   new RegExp(`^batches/${RUN_ID}$`),
   // Cycle History of one Batch: read-only, cursor-paged (Batch Statistics v1).
@@ -335,6 +338,8 @@ async function authorizedAliases(
   // the PPU selected in EMode, whose maintenance capability it must hold:
   // the same declared-PPU boundary as issuing a start.
   if (resource === "profiles" || PROFILE_RESOURCE.test(resource)) return declared ? [declared] : null;
+  // Making or opening a Project file belongs to the Controller as well: same boundary.
+  if (resource === "projects" || resource === "projects/open") return declared ? [declared] : null;
   // The production log belongs to this Controller too: same boundary.
   if (resource === "production-log/operator-events") {
     // Bind the recorded PPU to the same PPU whose capability is checked.
@@ -407,9 +412,9 @@ export async function relayManagerProgrammingRequest(
     } catch {
       return maintenanceCapabilityMisconfigured();
     }
-    // Only a Batch carries a Bundle: it alone has the Manager's own body limit.
+    // Only a Batch and a Project carry a Bundle: they have the Manager's own body limit.
     body = request.method === "DELETE" ? undefined : await readManagedBody(
-      request, normalizedResource === "batches" ? undefined : MAX_BOOTSTRAP_BROWSER_REQUEST_BYTES);
+      request, /^(?:batches|projects(?:\/open)?)$/.test(normalizedResource) ? undefined : MAX_BOOTSTRAP_BROWSER_REQUEST_BYTES);
     if (request.method !== "DELETE" && !body) {
       return json(413, {
         ok: false,

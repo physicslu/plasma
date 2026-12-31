@@ -6,6 +6,7 @@ import { useWorkspaceSession } from "../workspace-session";
 import PpuPage from "./ppu-page";
 import DiagnosticsPage from "./diagnostics-page";
 import ManagedProgrammingWorkspace from "./managed-programming-workspace";
+import ProgrammingHistoryPage from "./programming-history-page";
 import "./engineering.css";
 import "./engineering-density.css";
 import "./engineering-workspace-refresh.css";
@@ -16,6 +17,7 @@ import "./ppu-site-registry-live.css";
 
 const sections = [
   ["programming", "engineering.programming", "▶"],
+  ["history", "engineering.history", "≡"],
   ["ppu-sites", "engineering.ppuSites", "▤"],
   ["diagnostics", "engineering.diagnostics", "∿"],
 ] as const;
@@ -88,9 +90,11 @@ export default function EngineeringPage() {
             </button>
           </aside>
 
-          <section className={`engineeringCanvas ${active === "programming" ? "programmingActive" : diagnosticsSurfaceActive ? "diagnosticsActive" : ppuSurfaceActive ? "ppuSitesActive" : ""}`}>
+          <section className={`engineeringCanvas ${active === "programming" ? "programmingActive" : diagnosticsSurfaceActive ? "diagnosticsActive" : ppuSurfaceActive || active === "history" ? "ppuSitesActive" : ""}`}>
             {active === "programming" ? (
               <ManagedProgrammingWorkspace />
+            ) : active === "history" ? (
+              <ProgrammingHistoryPage />
             ) : active === "ppu-sites" ? (
               <PpuPage />
             ) : (

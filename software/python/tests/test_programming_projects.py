@@ -574,6 +574,9 @@ def test_a_project_with_a_customer_route_names_its_exact_content(bench, monkeypa
         "programming_pacing_us": 80, "busy_check_enable": False})
     project = save(bench, named(config))
     assert project["programmer"]["component"] == "native-programmer"
+    # What a page shows is what runs, taken from the frozen Profile.
+    shown = project["effective_programming"]
+    assert shown["pacing_us"] == 80 and shown["busy_check"] is False
     batch = start(bench, monkeypatch, project_base64=project["file"])
     assert batch["outcome"] == "PASS", batch
     assert batch["customer_route"]["route_sha256"] == project["route"]["route_sha256"]
@@ -622,6 +625,9 @@ def test_quick_programming_uses_the_official_config_and_saves_no_project(bench, 
     assert record["qualification"] == "OFFICIAL" and batch["operations"] == FULL
     assert record["config"]["evidence"]["configuration_id"].startswith("st-stm32f103c8t6")
     assert batch["policy"]["retry_limit"] == 0 and "project" not in batch
+    [entry] = [r for r in bench.batches._read_history(lambda r, _at: True)
+               if r.get("quick_programming")]
+    assert entry["quick_programming"] == {"qualification": "OFFICIAL"}
     [submitted] = bench.gateway.posts
     assert submitted is not None
 

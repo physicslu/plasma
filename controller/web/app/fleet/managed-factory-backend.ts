@@ -211,6 +211,8 @@ export function managedProductionSnapshot(
     ...(batch.customer_route ? {
       customer_route: `${batch.customer_route.qualification} · ${batch.customer_route.route_id}`,
     } : {}),
+    ...(batch.project ? { project: `Project ${batch.project.filename ?? batch.project.project_id.slice(0, 12)} · ${batch.project.qualification}` }
+      : batch.quick_programming ? { project: `Quick Programming · ${batch.quick_programming.qualification}` } : {}),
     ...(batch.truncation ? { truncation: batch.truncation } : {}),
     ...(batch.result_note ? { result_note: batch.result_note } : {}),
     target_device: null, asset: null, read: { scope: "main_flash" },

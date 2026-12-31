@@ -41,3 +41,19 @@
 .programmingProfileSection th, .programmingProfileSection td { border-top: 1px solid var(--line); padding: 3px 6px; text-align: left; overflow-wrap: anywhere; }
 .programmingProfileSection td[data-capability-state="UNSUPPORTED"] { color: var(--amber); }
 .programmingProfileEditor footer { display: flex; gap: 8px; }
+/* Project file commands and the settings a Project or Official Config fixes (#2052). */
+.programmingProjectFiles { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; font-size: 12px; min-width: 0; }
+.programmingProjectFiles button {
+  min-height: 26px; height: auto; width: auto; margin: 0; padding: 2px 8px; font-size: 12px; cursor: pointer;
+  border: 1px solid var(--line-strong); background: var(--panel-2); color: var(--text); border-radius: 4px;
+}
+.programmingProjectFiles button:disabled { color: var(--disabled); cursor: not-allowed; }
+.programmingProjectFiles b { overflow-wrap: anywhere; }
+.programmingProjectFiles small { flex-basis: 100%; }
+.programmingProjectSummary { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0; font-size: 12px; }
+.programmingProjectSummary > div { display: flex; gap: 4px; min-width: 0; }
+.programmingProjectSummary dt { color: var(--muted); font-weight: 700; }
+.programmingProjectSummary dd { margin: 0; overflow-wrap: anywhere; }
+.programmingHistoryPage { padding: 16px; overflow: auto; }
+.programmingHistoryPage table { width: 100%; margin-top: 12px; border-collapse: collapse; font-size: 13px; }
+.programmingHistoryPage th, .programmingHistoryPage td { border-bottom: 1px solid var(--line); padding: 5px 8px; text-align: left; overflow-wrap: anywhere; }

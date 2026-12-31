@@ -9,6 +9,9 @@ import type { Page, Route } from "@playwright/test";
 export const FIRMWARE = Buffer.from(Array.from({ length: 4096 }, (_, i) => i % 251));
 export const BUNDLE = Buffer.from(Array.from({ length: 6000 }, (_, i) => (i * 7) % 253));
 export const sha = (digit: string) => digit.repeat(64);
+/** The FPGA Image the mock Official Config names. */
+export const IMAGE_A = { fpga_package_sha256: sha("4"), image_id: "z2-swd-opp-v1-test", package_id: "fpga", version: "1.0.0", abi_major: 5,
+  target: { platform: "linux-armv7", board: "pynq-z2", fpga_part: "xc7z020clg400-1" }, origin: "official", size: 1, status: "VALID" };
 export const RESOURCE_SHA = sha("9");
 export const ACTIVE_SET_SHA = sha("b");
 
@@ -188,6 +191,8 @@ export type Counters = {
   reconciles: string[];
   voids: string[];
   requests: string[];
+  /** Project files made and opened. */
+  projects: Array<Record<string, unknown>>;
   /** Programming / Manager state writes. Operator-log appends are counted apart. */
   mutations: string[];
   /** Browser-reported Console events the mock production log accepted. */
@@ -219,6 +224,8 @@ export async function mockManager(page: Page, options: {
   /** #2012: customer Routes of the Controller, and ICs of the local list. */
   customerRoutes?: Array<Record<string, unknown>>;
   localIcs?: string[];
+  /** Fault injection: the Batch answer names another Project. */
+  answeredProject?: string;
   /** Fault injection: the Batch answer names another customer Route. */
   answeredRoute?: string;
   answeredRouteSha?: string;
@@ -263,9 +270,14 @@ export async function mockManager(page: Page, options: {
   profileConflict?: boolean;
   /** The Provider offers pacing and the BSY check (#2052). */
   programmingSettings?: boolean;
+  /** Official Configs, FPGA Images and Project files (#2052, P4). */
+  configs?: boolean;
+  /** A Project file is refused with this answer. */
+  projectError?: { code: string; message: string };
+  history?: Array<Record<string, unknown>>;
 } = {}) {
   const ppus = options.ppus ?? [Z2];
-  const counters: Counters = { plans: [], starts: [], downloads: [], batches: [], stops: [], jobs: [], polls: 0, acks: 0, issued: [], reconciles: [], voids: [], requests: [], mutations: [], operatorEvents: [],
+  const counters: Counters = { plans: [], starts: [], downloads: [], batches: [], stops: [], jobs: [], polls: 0, acks: 0, issued: [], reconciles: [], voids: [], requests: [], projects: [], mutations: [], operatorEvents: [],
     managerLog: () => 0 };
   // Journalled start admissions, as the Manager keeps them.
   // A Batch start is issued under no PPU: it gets one only when a Target Set
@@ -390,6 +402,8 @@ export async function mockManager(page: Page, options: {
       completion: { permitted: ["NO_RESET"] }, hardware: { power_source: "external" },
     },
     constraints: constraintsOf(r), electrical,
+    ...(options.configs && !r.route_id.startsWith("customer.") ? { official: { evidence: { level: "L3", basis: "DIRECT_HIL", configuration_id: "c8t6-test" } },
+      job: { fpga_package_sha256: IMAGE_A.fpga_package_sha256, operations: ["erase", "program", "verify"], target_finalization: "NO_RESET", retry_limit: 0 } } : {}),
   });
   const effectiveOf = (settings: Record<string, unknown>) => {
     const pacing = Number(settings.programming_pacing_us ?? 0);
@@ -419,7 +433,7 @@ export async function mockManager(page: Page, options: {
       const profileId = id ?? hex32(0xa0000 + userProfiles.size + 1);
       const saved = { ...builtinOf(base), kind: "user", profile_id: profileId,
         display_name: body.display_name, revision: current ? Number(current.revision) + 1 : 1,
-        profile: body.profile, snapshot_sha256: profileSha(body.profile),
+        profile: body.profile, snapshot_sha256: profileSha(body.profile), job: body.job ?? null, official: null,
         effective_programming: effectiveOf(body.profile.provider.settings) };
       userProfiles.set(profileId, saved);
       return r.fulfill(json({ ok: true, profile: saved }, id ? 200 : 201));
@@ -430,6 +444,31 @@ export async function mockManager(page: Page, options: {
     }
     return r.fulfill(json({ ok: true, profile: id ? userProfiles.get(id) : null }));
   });
+  // A Project file of this mock is JSON; the real one is a Bundle v3 with project.json.
+  await page.route(/\/api\/manager\/programming\/fpga-images$/, r => r.fulfill(json({ ok: true, fpga_images: options.configs ? [IMAGE_A,
+    { ...IMAGE_A, fpga_package_sha256: sha("8"), image_id: "other-board", target: { ...IMAGE_A.target, platform: "other" } }] : [] })));
+  await page.route(/\/api\/manager\/programming\/projects(\/open)?\?ppu_alias=[^&]+$/, r => {
+    const body = r.request().postDataJSON() as Record<string, never>;
+    counters.projects.push(body);
+    if (options.projectError) return r.fulfill(json({ ok: false, error: options.projectError }, 409));
+    const read = (text: string) => JSON.parse(Buffer.from(text, "base64").toString());
+    if (body.project_base64) return r.fulfill(json({ ok: true, project: read(body.project_base64) }));
+    const config = body.config as Record<string, string>;
+    const bytes = Buffer.from(String(body.image_base64), "base64");
+    const firmware = { filename: body.image_filename, sha256: createHash("sha256").update(bytes).digest("hex"), size: bytes.length };
+    const saved = config.profile_id ? userProfiles.get(config.profile_id)! : builtinOf(profileRoutes[0]);
+    const base = config.project_base64 ? read(config.project_base64) : {
+      icpn: body.icpn, job: saved.job, effective_programming: (saved as Record<string, unknown>).effective_programming ?? null,
+      config: config.profile_id ? { kind: "customer", profile_id: config.profile_id, revision: config.revision, display_name: saved.display_name }
+        : { kind: "official", route_id: saved.base_route_id },
+      qualification: config.profile_id ? "CUSTOMER / NOT QUALIFIED" : "OFFICIAL",
+      route: { route_id: saved.base_route_id, route_sha256: sha("d") }, fpga_image: IMAGE_A, programmer: null };
+    const view = { ...base, firmware };
+    view.project_id = createHash("sha256").update(JSON.stringify(view)).digest("hex");
+    return r.fulfill(json({ ok: true, project: view, project_base64: Buffer.from(JSON.stringify(view)).toString("base64") }));
+  });
+  await page.route(/\/api\/manager\/programming\/history\?/, r => r.fulfill(json({ ok: true, offset: 0,
+    next_offset: options.history?.length ?? 0, total: options.history?.length ?? 0, records: options.history ?? [] })));
   await page.route(/\/bootstrap\/programming\/routes$/, r => r.fulfill(options.routesStatus
     ? json({ ok: false, error: { code: "programming_routes_unavailable", message: "Programming Routes are unavailable: ROUTE_ROOT_UNAVAILABLE" } }, options.routesStatus)
     : json({ ok: true, routes: options.routes ?? [operationsRoute()],
@@ -822,6 +861,7 @@ export async function mockManager(page: Page, options: {
       // A Read Memory Batch (U2) carries `operation: "read"` and no operations list.
       ...(batch.body.route_id ? { customer_route: { route_id: options.answeredRoute ?? batch.body.route_id, route_sha256: options.answeredRouteSha ?? sha("d"),
         qualification: "CUSTOMER / NOT QUALIFIED" } } : {}),
+      ...(batch.body.recorded as object | undefined),
       ...(batch.body.truncation_approval ? { truncation_approval: batch.body.truncation_approval } : {}),
       ...(options.truncation && batch.outcome ? { truncation: { ...options.truncation,
         accepted: batch.body.truncation_approval === options.truncation.plan_sha256 } } : {}),
@@ -881,10 +921,18 @@ export async function mockManager(page: Page, options: {
 
   // The canonical Manager-owned Batch resource: not under a PPU (ADR 5.8).
   await page.route(/\/api\/manager\/programming\/batches$/, async (r: Route) => {
-    const body = r.request().postDataJSON() as Record<string, unknown>;
-    const targets = (body.targets ?? []) as Array<{ ppu_alias: string; site_ids: number[] }>;
+    const sent = r.request().postDataJSON() as Record<string, unknown>;
+    const targets = (sent.targets ?? []) as Array<{ ppu_alias: string; site_ids: number[] }>;
     const alias = targets[0]?.ppu_alias ?? "";
-    counters.batches.push({ alias, body });
+    counters.batches.push({ alias, body: sent });
+    // As the Manager: the file or the Official Config stands for one exact request.
+    const project = sent.project_base64 ? JSON.parse(Buffer.from(String(sent.project_base64), "base64").toString()) : null;
+    const chosen = project?.job ?? (sent.quick ? (builtinOf(profileRoutes[0]) as Record<string, unknown>).job : null);
+    const body: Record<string, unknown> = chosen ? { ...sent, icpn: project?.icpn ?? sent.icpn, operations: chosen.operations, retry_limit: chosen.retry_limit,
+      image_base64: sent.image_base64 ?? FIRMWARE.toString("base64"), image_filename: project?.firmware.filename ?? sent.image_filename,
+      ...(project?.route.route_id.startsWith("customer.") ? project.route : {}),
+      recorded: project ? { project: { project_id: options.answeredProject ?? project.project_id, filename: sent.project_filename, qualification: project.qualification } }
+        : { quick_programming: { qualification: "OFFICIAL" } } } : sent;
     // A Batch request carries the plan inputs; the Manager plans PER SITE, so
     // the plan counter records the body the first Site is planned with.
     counters.plans.push({ alias, body: planBodyFor({ alias, body } as MockBatch, batchSites(body)[0].siteId) });

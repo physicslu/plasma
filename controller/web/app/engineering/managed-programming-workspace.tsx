@@ -12,6 +12,8 @@ import { OperatorPanelHeader } from "../operator-ui/operator-panel";
 import { ProgrammingJobPanel } from "../operator-ui/programming-job-panel";
 import { ProgrammingBatchReceiptLookup } from "../operator-ui/programming-run-view";
 import { PROGRAMMING_SOURCE_ACCEPT } from "../operator-ui/programming-source-selector";
+import { ProjectFiles, runSetup, SetupSummary, setupRows, type OpenProject } from "../operator-ui/programming-project";
+import { saveFilePicker, writeFile } from "../operator-ui/save-file";
 import { recordConsoleEvent, type ConsoleEvent } from "../operator-ui/production-log-api";
 import { batchStatistics, statisticsKpis, statisticsMeta } from "../programming/batch-statistics";
 import {
@@ -76,7 +78,7 @@ import EngineeringLogPanel, {
   type EngineeringLogEntry,
 } from "./engineering-log-panel";
 import {
-  ProgrammingProfileSelector, programmingRows, selectedProfileOf, type ProfileSelection,
+  ProgrammingProfileSelector, type ProfileSelection,
 } from "./programming-profile-editor";
 import type { CompletionPolicy, ProgrammingProfileView } from "./bundle-programming-api";
 import "./programming-workspace-base.css";
@@ -111,16 +113,6 @@ type SiteRead = {
   /** Verified bytes offered as a Browser download (no Save File Picker, or the write failed). */
   download: { url: string; filename: string } | null;
 };
-type SaveFilePicker = (options?: {
-  suggestedName?: string;
-  types?: Array<{ description?: string; accept: Record<string, string[]> }>;
-}) => Promise<FileSystemFileHandle>;
-
-/** The native Save File Picker; null where the Browser has none (Firefox, Safari, insecure origin). */
-function saveFilePicker(): SaveFilePicker | null {
-  const picker = (window as unknown as { showSaveFilePicker?: SaveFilePicker }).showSaveFilePicker;
-  return typeof picker === "function" ? picker.bind(window) : null;
-}
 type Readiness = { ready: boolean; label: string; reason: string };
 type RunContext = { alias: string; siteIds: number[]; startedAt: number; finishedAt: number | null };
 
@@ -220,7 +212,11 @@ export default function ManagedProgrammingWorkspace() {
   const [platformRequest, setPlatformRequest] = useState(0);
 
   const [targetDevice, setTargetDevice] = useJobSetting<DeviceSearchResult | null>("emode.targetDevice", null);
+  // An IC of the Controller's local list; it has no Catalog facts, only its ICPN.
+  const [customerIc, setCustomerIc] = useJobSetting<string | null>("emode.customerIc", null);
   const [source, setSource] = useJobSetting<ProgrammingSource>("emode.source", "image");
+  // The open Project file (#2052). Null with source "project": a new one is being made.
+  const [openedProject, setOpenedProject] = useJobSetting<OpenProject | null>("emode.project", null);
   const [file, setFile] = useJobSetting<File | null>("emode.file", null);
   // EMode covers many Sites of ONE PPU: the Manager runs them as one Batch in
   // concurrent per-Site lanes (bounded by the PPU job limit) and judges each
@@ -381,7 +377,12 @@ export default function ManagedProgrammingWorkspace() {
   const platformState = platform && platform.alias === selectedAlias
     ? platform.availability
     : platformAvailability(null, null);
-  const icpn = targetDevice?.icpn ?? targetDevice?.identifier ?? null;
+  const project = source === "project" ? openedProject : null;
+  const icpn = project?.view.icpn ?? targetDevice?.icpn ?? targetDevice?.identifier ?? customerIc ?? null;
+  // One place decides Config, Route and fixed Job settings for every source.
+  const setup = useMemo(() => runSetup({ source, project, file, views: profileViews,
+    selection: profileSelection, state: routesState }), [source, project, file, profileViews, profileSelection, routesState]);
+  const runRoutes = setup.routes;
   const startHold = ppu && startHolds ? startHolds[ppu.alias] ?? null : null;
   const reading = readPhase !== "idle";
   // One Site, one Job: a Batch run and a READ Job lock each other out.
@@ -428,8 +429,8 @@ export default function ManagedProgrammingWorkspace() {
   useEffect(() => (active ? beginBatchExecutionActivity() : undefined), [active]);
 
   const capabilities = useMemo(
-    () => new Map((ppu?.sites ?? []).map(site => [site.site_id, siteCapability(site, routes, icpn)] as const)),
-    [ppu, routes, icpn],
+    () => new Map((ppu?.sites ?? []).map(site => [site.site_id, siteCapability(site, runRoutes, icpn)] as const)),
+    [ppu, runRoutes, icpn],
   );
   // Selection is the operator's Target Set, not the current Fleet readiness
   // projection. A stale busy Site after a terminal Batch must block the next
@@ -442,23 +443,27 @@ export default function ManagedProgrammingWorkspace() {
   // Only Operations a committed Route Profile declares can be selected, and a
   // Batch is one list for every Site in it: an Operation only SOME Sites
   // declare is not offered, because the Manager would refuse that Site alone.
-  const selectedProfile = selectedProfileOf(profileViews, profileSelection);
+  const selectedProfile = setup.profile;
   // The selected Profile may permit fewer operations than its Route declares.
   const profileOperationsKey = selectedProfile?.view.profile.memory.regions[0]?.operations.join(",") ?? null;
   const routeOperations = useMemo(() => {
-    if (!siteIds.length) return routeSequenceOperations(routes, icpn, null);
+    if (!siteIds.length) return routeSequenceOperations(runRoutes, icpn, null);
     return siteIds
-      .map(id => routeSequenceOperations(routes, icpn, id))
+      .map(id => routeSequenceOperations(runRoutes, icpn, id))
       .reduce((shared, declared) => shared.filter(item => declared.includes(item)));
-  }, [routes, icpn, siteIds]);
+  }, [runRoutes, icpn, siteIds]);
   const declaredOperations = profileOperationsKey == null ? routeOperations
     : routeOperations.filter(item => profileOperationsKey.split(",").includes(item));
-  const selectedOperations = SEQUENCE_OPERATIONS.filter(
-    item => checkedOperations[item] && declaredOperations.includes(item));
+  // Fixed by the Project or Config: never what the checkboxes said before.
+  const wanted = (item: SequenceOperation) => setup.job ? setup.job.operations.includes(item) : checkedOperations[item];
+  const selectedOperations = setup.job?.operations ?? SEQUENCE_OPERATIONS.filter(
+    item => wanted(item) && declaredOperations.includes(item));
+  const runRetryLimit = setup.job?.retry_limit ?? retryLimit;
+  const runFinalization = setup.job?.target_finalization ?? finalization;
   const operations = normalizeOperations(selectedOperations);
   const needsImage = operations != null && operationsTakeImage(operations);
   // One IC Profile may serve multiple PPU-reported Sites; each has an independent Job.
-  const jobRoutes = operations ? siteIds.map(id => routeDeclaring(routes, icpn, id, operations)) : [];
+  const jobRoutes = operations ? siteIds.map(id => routeDeclaring(runRoutes, icpn, id, operations)) : [];
   const jobRoute = jobRoutes.length && jobRoutes.every(route => route != null) ? jobRoutes[0] : null;
   // Erase carries ONE range for the whole Batch, so every selected Site must
   // declare the same Flash range; otherwise the range would be wrong for one.
@@ -485,13 +490,14 @@ export default function ManagedProgrammingWorkspace() {
       return notReady("OUTCOME UNKNOWN",
         "The previous run on this PPU ended OUTCOME UNKNOWN. Reconcile the PPU and acknowledge it; nothing is resubmitted.");
     }
-    if (!icpn) return notReady("NO TARGET", "Select a Target IC.");
-    if (!routeSupportsIc(routes, icpn)) {
-      return notReady("NO ROUTE", `No Programming Route declares ${icpn}; this IC cannot be programmed on a managed PPU yet.`);
-    }
+    if (!icpn) return source === "project" && setup.block ? notReady(setup.block.label, setup.block.reason)
+      : notReady("NO TARGET", "Select a Target IC.");
     return null;
   })();
   const baseBlock = ppuBlock
+    ?? (setup.block ? notReady(setup.block.label, setup.block.reason) : null)
+    ?? (!routeSupportsIc(runRoutes, icpn) ? notReady("NO ROUTE",
+      `No Programming Route declares ${icpn}; this IC cannot be programmed on a managed PPU yet.`) : null)
     ?? (!siteIds.length ? notReady("NO SITE", `Select at least one Site qualified for ${icpn}.`)
       : unavailableSiteIds.length ? notReady("SITE NOT READY",
         `${unavailableSiteIds.map(siteLabel).join(", ")}: wait for the Manager Fleet to report ready, or explicitly deselect unavailable Sites. Nothing is submitted to a subset.`) : null);
@@ -518,7 +524,7 @@ export default function ManagedProgrammingWorkspace() {
         "The selected Sites declare different Flash ranges. An Erase Batch carries one range for every "
         + "Site, so run them as separate Batches.");
     }
-    if (!needsImage) return { ready: true, label: "BATCH READY", reason: "" };
+    if (!needsImage || project) return { ready: true, label: "BATCH READY", reason: "" };
     const sourceBlock = sourceFileReadiness(source, file);
     if (sourceBlock) return notReady(sourceBlock.label, localizedSourceFileReason(sourceBlock, t));
     return { ready: true, label: "BATCH READY", reason: "" };
@@ -668,6 +674,8 @@ export default function ManagedProgrammingWorkspace() {
   function selectTargetDevice(device: DeviceSearchResult | null) {
     if (active) return;
     setTargetDevice(device);
+    // A Config belongs to one exact IC.
+    if ((device?.icpn ?? device?.identifier ?? null) !== icpn) setProfileSelection(null);
     clearRunState();
     clearReadState();
     if (device) recordSelection(programmingAlias, "IC_SELECTED",
@@ -681,6 +689,7 @@ export default function ManagedProgrammingWorkspace() {
     setSource(next);
     setFile(null);
     clearRunState();
+    setOpenedProject(null);
     recordSelection(programmingAlias, "SOURCE_SELECTED",
       `[SOURCE] ${next.toUpperCase()} · previous file and plan cleared`);
   }
@@ -755,17 +764,19 @@ export default function ManagedProgrammingWorkspace() {
     }
     // Double-click protection: the lock is taken synchronously, before any await.
     if (startLock.current || !readiness.ready || !ppu || !siteIds.length || !icpn || !operations || !jobRoute
-      || (needsImage && !file) || repeatValue == null) return;
+      || (needsImage && !file && !project) || repeatValue == null) return;
     // Only a SAVED Profile revision is ever sent; the Manager freezes it.
-    const profileFields = { profile: selectedProfile?.reference ?? null, targetFinalization: finalization };
+    const profileFields = { profile: selectedProfile?.reference ?? null, targetFinalization: runFinalization, route: setup.route };
     // Erase only addresses the selected Profile's Region (built-in: the Route window).
     const eraseRange = selectedProfile
       ? { address: selectedProfile.region.address, length: selectedProfile.region.size }
       : { address: jobRoute.flash_base, length: jobRoute.flash_size };
     startLock.current = true;
-    const policy = { retryLimit, stopPolicy, repeat: repeatValue, replaceIc };
+    const policy = { retryLimit: runRetryLimit, stopPolicy, repeat: repeatValue, replaceIc };
     const started = [...siteIds];
-    const request: ManagedBatchRequest = needsImage && file
+    const request: ManagedBatchRequest = project
+      ? { alias: ppu.alias, siteIds: started, icpn, operations, source, file: null, project, ...policy, route: setup.route }
+      : needsImage && file
       ? { alias: ppu.alias, siteIds: started, icpn, operations, source, file, ...policy, ...profileFields }
       // Erase only: no Programming Image; the whole Flash range of the Profile.
       : {
@@ -918,9 +929,7 @@ export default function ManagedProgrammingWorkspace() {
         return;
       }
       try {
-        const writable = await handle.createWritable();
-        await writable.write(new Blob([result.data.slice().buffer], { type: "application/octet-stream" }));
-        await writable.close();
+        await writeFile(handle, new Blob([result.data.slice().buffer], { type: "application/octet-stream" }));
         finish("PASS", `SHA256 verified; saved to ${handle.name}.`);
         recordSelection(alias, "READ_SAVED",
           `[READ] SAVED · ${label} · ${handle.name} · ${result.data.length} B · SHA256 ${output?.sha256 ?? "—"}`, "DAT");
@@ -1095,17 +1104,46 @@ export default function ManagedProgrammingWorkspace() {
               targetPlaceholder={t("programming.targetSearch")}
               targetLabel={t("pmode.targetIc")}
               targetLevels={PICKER_LEVELS}
-              profile={(
-                <ProgrammingProfileSelector
-                  mode="engineering"
+              fixedIcpn={project?.view.icpn}
+              customerIc={{ value: customerIc, onChange: value => {
+                if (active) return;
+                setCustomerIc(value);
+                if (value !== icpn) setProfileSelection(null);
+                clearRunState();
+                clearReadState();
+              } }}
+              profile={(<>
+                <div hidden={source === "quick" || project != null}>
+                  <ProgrammingProfileSelector
+                    mode="engineering"
+                    alias={ppu?.alias ?? null}
+                    icpn={icpn}
+                    customerRoutes={routesState?.customerRoutes ?? []}
+                    disabled={active}
+                    selection={profileSelection}
+                    onSelect={next => { setProfileSelection(next); clearRunState(); }}
+                    finalization={source === "project" || setup.job ? null : finalization}
+                    onFinalization={setFinalization}
+                    onProfiles={setProfileViews}
+                  />
+                </div>
+                <SetupSummary setup={setup} project={project} />
+              </>)}
+              project={source !== "project" ? null : (
+                <ProjectFiles
                   alias={ppu?.alias ?? null}
-                  icpn={icpn}
                   disabled={active}
-                  selection={profileSelection}
-                  onSelect={next => { setProfileSelection(next); clearRunState(); }}
-                  finalization={finalization}
-                  onFinalization={setFinalization}
-                  onProfiles={setProfileViews}
+                  project={project}
+                  onProject={next => { setOpenedProject(next); setFile(null); clearRunState(); }}
+                  file={file}
+                  icpn={icpn}
+                  config={{
+                    // The Official Config by its class; a Customer Config by its saved revision.
+                    value: !icpn || !selectedProfile?.view.job ? null
+                      : selectedProfile.reference ? { profile_id: selectedProfile.reference.profile_id, revision: selectedProfile.reference.revision }
+                      : selectedProfile.view.official ? { official: "physical" } : null,
+                    reason: !icpn ? "Select a Target IC." : "Select the Official Config, or a Config that is saved with its Job Settings.",
+                  }}
                 />
               )}
               imageLabel={t("programming.source")}
@@ -1129,8 +1167,8 @@ export default function ManagedProgrammingWorkspace() {
                 code: OPERATION_LABELS[item].code,
                 label: t(`programming.${item}`),
                 // An Operation no Route declares stays unchecked and disabled: never a fake capability.
-                checked: checkedOperations[item] && (declaredOperations.includes(item) || !siteIds.length),
-                disabled: active || (siteIds.length > 0 && !declaredOperations.includes(item)),
+                checked: wanted(item) && (declaredOperations.includes(item) || !siteIds.length),
+                disabled: active || setup.job != null || (siteIds.length > 0 && !declaredOperations.includes(item)),
                 ariaLabel: `Engineering operation ${item}`,
                 onChange: () => toggleOperation(item),
               }))}
@@ -1149,8 +1187,8 @@ export default function ManagedProgrammingWorkspace() {
                   onChange: setReplaceIc,
                 },
                 retryLabel: t("pmode.retry"),
-                retryValue: String(retryLimit),
-                retryDisabled: active,
+                retryValue: String(runRetryLimit),
+                retryDisabled: active || setup.job != null,
                 retryMax: MAX_RETRY_LIMIT,
                 retryAriaLabel: "Site Retry Limit",
                 onRetryChange: value => {
@@ -1184,19 +1222,18 @@ export default function ManagedProgrammingWorkspace() {
                 : t("pmode.start")}
               startDisabled={waiting.length ? !continuing.length : !readiness.ready || repeatValue == null}
               startConfirmation={waiting.length ? null : {
-                identity: JSON.stringify({ alias: ppu?.alias, siteIds, icpn, operations, source, repeat: repeatValue, retry: retryLimit, stop: stopPolicy, replaceIc, profile: selectedProfile?.reference, finalization, eraseRange: jobRoute ? [jobRoute.flash_base, jobRoute.flash_size] : null }),
+                identity: JSON.stringify({ alias: ppu?.alias, siteIds, icpn, operations, source, repeat: repeatValue, retry: runRetryLimit, stop: stopPolicy, replaceIc, project: project?.view.project_id, profile: selectedProfile?.reference, route: setup.route?.route_sha256, finalization: runFinalization, eraseRange: jobRoute ? [jobRoute.flash_base, jobRoute.flash_size] : null }),
                 file: needsImage ? file : null,
                 rows: [
                   [t("programming.targets"), `${ppu?.alias ?? "—"} · ${siteIds.length} Sites: ${siteIds.join(", ")}`],
                   [t("pmode.targetIc"), icpn ?? "—"],
-                  [t("programming.file"), needsImage ? file?.name ?? "—" : t("programming.noFile")],
+                  [t("programming.file"), project ? project.view.firmware.filename : needsImage ? file?.name ?? "—" : t("programming.noFile")],
                   [t("pmode.operations"), operations?.join(" → ").toUpperCase() ?? "—"],
-                  [t("pmode.repeat"), String(repeatValue ?? 1)], [t("pmode.retry"), String(retryLimit)],
+                  [t("pmode.repeat"), String(repeatValue ?? 1)], [t("pmode.retry"), String(runRetryLimit)],
                   [t("pmode.stopPolicy"), stopPolicy.kind === "never" ? t("pmode.never") : String(stopPolicy.threshold)],
                   [t("programming.replaceIc"), replaceIc ? "YES" : "NO"],
-                  [t("programming.profile"), selectedProfile?.view.display_name ?? "Default"],
-                  ...programmingRows(selectedProfile?.view ?? null, operations, locale),
-                  [t("programming.finalization"), finalization],
+                  ...setupRows(setup, project, operations, locale),
+                  [t("programming.finalization"), runFinalization],
                 ],
               }}
               onStart={start}
