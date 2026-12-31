@@ -22,6 +22,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import ppu_unified_deployment  # noqa: E402
 
 from plasma_manager import production_log  # noqa: E402
+from plasma_manager import programmer_identity  # noqa: E402
 from plasma_manager.programming import (  # noqa: E402
     ACK_TOKEN,
     CONFIRM_TOKEN,
@@ -46,7 +47,18 @@ ALIAS = "z2"
 ICPN = "STM32F103C8T6"
 
 
+def released_inventory():
+    """The Platform Inventory of a PPU that runs the released Programmers."""
+    return {"schema": "plasma.ppu.platform-inventory.v1", "components": [
+        {"id": name, "installed": True, "detail": None,
+         "programmer": {"version": "one", "admission_sha256": "a" * 64, "package_sha256": None,
+                        "not_proved": ["package_sha256"], **pins[0]}}
+        for name, pins in programmer_identity.TRUSTED.items()]}
+
+
 class FakeCoordinator:
+    inventory = property(lambda self: released_inventory())
+
     def __init__(self, *, active_sha=None, paired=True, authentication=None, b3_final="succeeded",
                  b3_raises=False, status_raises_after_b3=False):
         self.active_sha = active_sha
@@ -73,6 +85,7 @@ class FakeCoordinator:
                                         "authentication": verdict},
                 "bootstrap": {"runtime": {"state": "runtime_active"},
                               "deployment": self.deployment,
+                              "inventory": self.inventory,
                               "operation": {"operation_state": "IDLE"}}}
 
     def deployment_record(self, alias):

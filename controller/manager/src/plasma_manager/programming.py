@@ -66,7 +66,7 @@ from plasma_opf import bundle_v3, profile_v2
 from plasma_core.enums import JobState
 from plasma_core.errors import ErrorCode
 from plasma_core.models import new_job_id
-from . import production_log
+from . import production_log, programmer_identity
 from .shared_control import SharedControlError, shared_boundary, shared_control_reason
 from .bootstrap import (
     PPU_CLASS_MOCK, PPU_CLASS_PHYSICAL, PPU_CLASS_UNKNOWN, BootstrapCredentialError, BootstrapManagerError, BootstrapRequestRefused,
@@ -1265,6 +1265,19 @@ class BundleProgrammingWorkflow:
                                failure_domain=TARGET_TRANSACTION_UNKNOWN) from exc
         return None
 
+    def programmer_block(self, alias: str, route: bundle_v3.ProgrammingRoute,
+                         platform: Mapping[str, Any] | None) -> tuple[str, str] | None:
+        """Why this PPU must not be changed for a Batch of this Route: it could not
+        run it. ``platform``: the status its Platform gate just read, if it did."""
+        if programmer_identity.component_of(route) is None:
+            return None
+        try:
+            programmer_identity.check(route, platform or self._timed_bootstrap_read(
+                alias, self.coordinator.status, "status"))
+        except programmer_identity.ProgrammerRefused as exc:
+            return TARGET_NOT_READY, exc.code.upper()
+        return None
+
     def _batch_resource_identity(self, alias: str, site: int) -> tuple:
         """One Bootstrap asset read and one PPU status read: (Active Set, ppu_id, report)."""
         active = self._timed_bootstrap_read(alias, self.coordinator.assets, "assets")
@@ -1909,6 +1922,10 @@ class BundleProgrammingWorkflow:
         runtime = (platform.get("bootstrap") or {}).get("runtime") or {}
         if runtime.get("state") != "runtime_active":
             raise ProgrammingError(409, "ppu_runtime_not_active", "PPU Runtime is not active")
+        try:
+            programmer = programmer_identity.check(route, platform)
+        except programmer_identity.ProgrammerRefused as exc:
+            raise ProgrammingError(409, exc.code, f"{exc}; nothing was started") from exc
         reuse = (evidence is not None and evidence.get("alias") == alias
                  and evidence.get("site") == site
                  and type(evidence.get("at")) in (int, float)
@@ -1974,6 +1991,8 @@ class BundleProgrammingWorkflow:
             "source": ("bundle" if archive is not None
                        else "image" if image is not None else "range"),
             "route": route.summary(),
+            # As the PPU reported it and this Controller accepted it (null: none used).
+            "programmer": programmer,
             "bundle": None if built is None else built.summary(),
             "resource": {
                 "resource_set_sha256": resource_sha,

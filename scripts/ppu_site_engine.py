@@ -364,6 +364,35 @@ def selected_identity(*, record: Path = ENGINE_SELECTION, base: Path = ENGINE_BA
             "adapter_khz": selected.adapter_khz}
 
 
+def programmer_reports(engine: Mapping[str, Any], product_root: Path = Path("/opt/plasma"), *,
+                       require_root: bool = True) -> dict[str, dict[str, Any]]:
+    """What each installed Programmer really is, hashed now from its own files.
+
+    ``engine``: the answer of ``selected_identity``, which has just done that.
+    ``not_proved`` names what no hash covers here. A digest that was only written
+    down at install time is reported, and is in that list too.
+    """
+    found: dict[str, dict[str, Any]] = {}
+    found["openocd-engine"] = (
+        {"code": engine.get("code")} if engine.get("selection") != "READY" else {"programmer": {
+            "version": engine["engine_id"], "executable_sha256": engine["binary_sha256"],
+            "admission_sha256": engine["admission_sha256"],
+            "package_sha256": engine["payload_sha256"],
+            "driver_abi": f"{engine['adapter_driver']}:{engine['driver_abi']}",
+            "not_proved": ["package_sha256", "scripts", "shared_libraries"]}})
+    try:
+        native = native_engine(product_root, require_root=require_root)
+        found["native-programmer"] = {"programmer": {
+            "version": native.program.parents[3].name,  # of the PPU release it is part of
+            "executable_sha256": native.record_sha256,
+            "admission_sha256": _sha256(native.admission), "package_sha256": None,
+            "driver_abi": f"{native.adapter_driver}:{native.driver_abi}",
+            "not_proved": ["package_sha256"]}}
+    except EngineNotReady as exc:
+        found["native-programmer"] = {"code": exc.code}
+    return found
+
+
 def list_engines(*, record: Path = ENGINE_SELECTION, base: Path = ENGINE_BASE,
                  require_root: bool = True) -> dict[str, Any]:
     selected = None

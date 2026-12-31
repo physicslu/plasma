@@ -217,6 +217,17 @@ jobs:
           test -x "$program"
           arm-linux-gnueabihf-readelf -A "$program" | grep -E 'Tag_CPU_arch: v7([[:space:]]|$)'
           arm-linux-gnueabihf-readelf -A "$program" | grep -F 'Tag_ABI_VFP_args: VFP registers'
+          # A Controller starts a Job only on a Programmer it trusts (#2052). A new
+          # source or compiler gives another digest: add it to TRUSTED, do not skip this.
+          python - "$program" <<'PY'
+          import hashlib, runpy, sys
+          pins = runpy.run_path("controller/manager/src/plasma_manager/programmer_identity.py")[
+              "TRUSTED"]["native-programmer"]
+          found = hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest()
+          if found not in {pin["executable_sha256"] for pin in pins}:
+              sys.exit(f"native Programmer {found} is not in TRUSTED")
+          print(f"native Programmer {found} is trusted")
+          PY
 
       - name: Build canonical linux-armv7l PPU release
         id: release
