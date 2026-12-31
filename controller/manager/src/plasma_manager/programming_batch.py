@@ -2651,6 +2651,12 @@ class ProgrammingBatchCoordinator:
                 raise _SharedControlFailure(
                     f"SITE_AUTHORITY_UNJUDGEABLE_{type(exc).__name__}") from exc
 
+        def change_block(alias: str) -> tuple[str, str] | None:
+            """Asked only right before the PPU's Resources or FPGA Image change."""
+            read: dict[str, Any] = {}
+            return (self._platform_block(alias, evidence=read)
+                    or self.workflow.programmer_block(alias, prepared.route, read.get("platform")))
+
         observed: dict[str, tuple | None] = {}
         # U1: every PPU's Resources are made Active (or found Active) BEFORE
         # any Reservation, so no Reservation waits on another PPU's B3.
@@ -2674,7 +2680,7 @@ class ProgrammingBatchCoordinator:
             try:
                 activated = self.workflow.activate_batch_resource(
                     alias, prepared, site, step=record_step, owner_id=owner_id,
-                    platform_block=lambda alias=alias: self._platform_block(alias))
+                    platform_block=lambda alias=alias: change_block(alias))
                 if resource["fpga_package"] is not None:
                     fpga_sets[alias] = (activated[0]["asset_set_sha256"] if activated
                                         else bundle.archive_sha256)
@@ -2684,7 +2690,7 @@ class ProgrammingBatchCoordinator:
                     fpga_load = self.workflow.resolve_batch_fpga(
                         alias, target["site_ids"], operations, step=record_step,
                         expected_asset_set_sha256=fpga_sets.get(alias),
-                        platform_block=lambda alias=alias: self._platform_block(alias))
+                        platform_block=lambda alias=alias: change_block(alias))
                 # A switch re-admits every Site: the Reservation re-reads identity.
                 observed[alias] = None if fpga_load else activated
             except Exception as exc:

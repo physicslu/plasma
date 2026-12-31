@@ -796,6 +796,10 @@ def test_platform_inventory_reproves_installed_components_and_keeps_states_apart
     assert by_id["bootstrap-control-plane"]["running"] is True
     assert by_id["plasma-python"]["installed"] is False
     assert by_id["openocd-engine"]["installed"] is False  # no selection: never guessed
+    # Both Programmers are always named, so a Controller can tell "missing" from "old PPU".
+    for name in ("openocd-engine", "native-programmer"):
+        assert by_id[name]["installed"] is False and by_id[name]["programmer"] is None
+        assert by_id[name]["detail"]
     assert by_id["active-asset-set"]["installed"] is False
     assert by_id["fpga-image"]["installed"] is False and by_id["fpga-image"]["loaded"] == "UNKNOWN"
     assert by_id["plasma-server.service"]["installed"] is True
