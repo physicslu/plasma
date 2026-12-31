@@ -263,16 +263,17 @@ def catalog_inputs(repo):
 
 
 def controller_inputs(repo, component, resolved=None):
-    # The resolver is an explicit frozen-input policy, not a floating
-    # "latest dependencies" guarantee. Expiry or recipe/target change
-    # causes a connected resolve. Do not reuse across host or Python ABI.
+    # Versions and hashes come from the committed dependency locks. Expiry or
+    # a lock/recipe/target change causes a new download. Do not reuse across
+    # host or Python ABI.
     import importlib.metadata
     import sysconfig
     import tomllib
     project = repo / "software/python"
     tool = load_script(repo / "controller/utilities/install/control-station-wheelhouse.py", "component_wheelhouse_inputs")
     paths = ["controller/utilities/install/control-station-wheelhouse.py", "tools/ci/component-artifact-cache.py",
-             "software/python/pyproject.toml"]
+             "software/python/pyproject.toml",
+             *("software/python/" + name for name in tool.SOURCE_LOCKS.values())]
     target = tool.release_target()
     require(target["platform"] == "linux" and target["architecture"] == "x86_64",
             "Controller cache initially qualified only on Linux x86_64")

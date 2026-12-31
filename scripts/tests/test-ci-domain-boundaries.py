@@ -239,6 +239,7 @@ def validate_p1_path_filter_contracts() -> None:
         "tools/qualification/control-station-runtime-smoke.py",
         "controller/utilities/install/control-station-wheelhouse.py",
         "controller/packaging/**",
+        "software/python/requirements/**",
         "controller/web/scripts/build-product.mjs",
         "controller/web/scripts/validate-product-runtime.mjs",
     }, ("Controller packaging PR recipe scope", pr_paths)
