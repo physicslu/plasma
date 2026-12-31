@@ -237,6 +237,7 @@ def validate_p1_path_filter_contracts() -> None:
         "tools/ci/component-artifact-cache.py",
         "tools/qualification/control-station-runtime-acceptance.py",
         "tools/qualification/control-station-runtime-smoke.py",
+        "tools/qualification/linux-control-station-package-acceptance.py",
         "controller/utilities/install/control-station-wheelhouse.py",
         "controller/packaging/**",
         "software/python/requirements/**",
@@ -244,6 +245,7 @@ def validate_p1_path_filter_contracts() -> None:
         "controller/web/scripts/validate-product-runtime.mjs",
     }, ("Controller packaging PR recipe scope", pr_paths)
     for path in ("controller/packaging/tools/macos-control-station-pkg.py",
+                 "controller/packaging/tools/linux-control-station-package.py",
                  "controller/packaging/tools/windows-control-station-msi.py",
                  "controller/packaging/tools/control-station-runtime.py",
                  "controller/packaging/tools/control-station-release.py"):

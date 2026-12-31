@@ -1,0 +1,17 @@
+# Built-in Mock fleet (8 PPUs x 8 Sites). Only the Manager starts it, on an operator's request.
+[Unit]
+Description=PLASMA Control Station built-in Mock fleet
+After=plasma-cs-manager.service
+
+[Service]
+Type=simple
+UnsetEnvironment=PYTHONHOME PYTHONPATH
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=MALLOC_ARENA_MAX=2
+RuntimeDirectory=plasma-cs-mock
+RuntimeDirectoryMode=0700
+ExecStart=/opt/plasma/control-station/current/manager-venv/bin/python -m plasma_server.mock_ppu serve --root %h/.local/state/plasma/control-station/mock-ppu --socket-dir %t/plasma-cs-mock --control-plane /opt/plasma/control-station/current/runtime/manager/mock-control-plane --alias mock-ppu-01 --sites 8 --fleet-size 8 --manager-url http://127.0.0.1:18180 --mock-runtime-profile %h/.local/state/plasma/control-station/mock-runtime.yaml
+KillMode=mixed
+TimeoutStopSec=20
+NoNewPrivileges=true

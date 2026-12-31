@@ -1,0 +1,23 @@
+[Unit]
+Description=PLASMA Control Station Manager
+
+[Service]
+Type=simple
+# Settings of this computer's own Python must not reach the product.
+UnsetEnvironment=PYTHONHOME PYTHONPATH
+Environment=PYTHONUNBUFFERED=1
+# Thread-per-request server: bound the malloc arenas of glibc.
+Environment=MALLOC_ARENA_MAX=2
+Environment=PLASMA_CATALOG_SQLITE_DB=%h/.local/state/plasma/control-station/catalog.sqlite3
+Environment=PLASMA_MOCK_RUNTIME_PROFILE_PATH=%h/.local/state/plasma/control-station/mock-runtime.yaml
+Environment=PLASMA_MOCK_UNIT=plasma-cs-mock.service
+ExecStartPre=/bin/sh -c 'test -e "$$PLASMA_CATALOG_SQLITE_DB" || exec /opt/plasma/control-station/current/manager-venv/bin/python -I -B /opt/plasma/control-station/current/runtime/manager/run-manager.py --seed-catalog "$$PLASMA_CATALOG_SQLITE_DB"'
+ExecStart=/opt/plasma/control-station/current/manager-venv/bin/python -I -B /opt/plasma/control-station/current/runtime/manager/run-manager.py --config %h/.config/plasma/control-station/manager.yaml
+# The first start fills the Catalog.
+TimeoutStartSec=180
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

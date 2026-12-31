@@ -188,17 +188,7 @@ def stage_payload(
         "built_in_mock": {"ppus": 1, "sites": 8, "starts_by_itself": False},
         "runtime_ownership": "bundled",
         "minimum_macos": MINIMUM_MACOS,
-        "bundled_runtimes": {
-            name: {
-                "version": runtimes[name]["version"],
-                "executable": f"host-runtime/{name}/{executable}",
-                "source": runtimes[name]["url"],
-                "archive_sha256": runtimes[name]["archive_sha256"],
-                "license": f"host-runtime/{name}/{license_file}",
-            }
-            for name, executable, license_file in (
-                ("python", "bin/python3.12", "lib/python3.12/LICENSE.txt"), ("node", "bin/node", "LICENSE"))
-        },
+        "bundled_runtimes": runtimes,
         "source_release": source_summary,
         "signed": False,
         "notarized": False,
