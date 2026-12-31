@@ -27,6 +27,8 @@ class ServerConfig:
     receipt_max_count: int = 10000
     receipt_max_storage_bytes: int = 1024 * 1024 * 1024
     receipt_maintenance_interval_s: float = 60
+    server_log_max_days: float = 30
+    server_log_max_bytes: int = 1280 * 1024 * 1024
     max_metadata_bytes: int = 65_536
     max_map_bytes: int = 1_048_576
     max_binary_bytes: int = 67_108_864
@@ -108,12 +110,13 @@ class PlasmaConfig:
         if self.server.max_queue_depth_per_site < 1:
             raise PlasmaError(ErrorCode.CONFIG_INVALID, "max_queue_depth_per_site must be positive")
         for name in ("receipt_pass_ttl_days", "receipt_abnormal_ttl_days",
-                     "receipt_max_count", "receipt_max_storage_bytes", "receipt_maintenance_interval_s"):
+                     "receipt_max_count", "receipt_max_storage_bytes", "receipt_maintenance_interval_s",
+                     "server_log_max_days", "server_log_max_bytes"):
             value = getattr(self.server, name)
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value < float("inf"):
                 raise PlasmaError(ErrorCode.CONFIG_INVALID, f"{name} must be positive and finite")
         if any(type(getattr(self.server, key)) is not int for key in
-               ("receipt_max_count", "receipt_max_storage_bytes")):
+               ("receipt_max_count", "receipt_max_storage_bytes", "server_log_max_bytes")):
             raise PlasmaError(ErrorCode.CONFIG_INVALID, "receipt count/storage limits must be integers")
         ids = [site.id for site in self.sites]
         if any(
