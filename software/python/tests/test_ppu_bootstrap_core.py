@@ -237,6 +237,7 @@ def test_factory_installs_exact_opf_runtime_sources(tmp_path: Path):
         "ppu_site_adapter_iic.py",
         "ppu_site_adapter_native.py",
         "ppu_site_adapter_spi.py",
+        "ppu_site_evidence.py",
         "ppu_opf_reference_openocd.py",
         "ppu_opf_site_session.py",
         "ppu_provider_contract.py",

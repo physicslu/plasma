@@ -353,6 +353,7 @@
     {"source": "ps/runtime/ppu_site_adapter_native.py", "component": "ppu.ps.runtime"},
     {"source": "ps/runtime/ppu_site_adapter_spi.py", "component": "ppu.ps.runtime"},
     {"source": "scripts/ppu_site_engine.py", "component": "ppu.ps.runtime"},
+    {"source": "ps/runtime/ppu_site_evidence.py", "component": "ppu.ps.runtime"},
     {"source": "ps/runtime/ppu_site_recovery.py", "component": "ppu.ps.runtime"},
     {"source": "ps/runtime/ppu_site_worker.py", "component": "ppu.ps.runtime"},
     {"source": "ps/runtime/ppu_site_worker_service.py", "component": "ppu.ps.runtime"},
