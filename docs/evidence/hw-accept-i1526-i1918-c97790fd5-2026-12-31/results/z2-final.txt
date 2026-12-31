@@ -1,0 +1,7 @@
+boot df06e10a-256e-4f41-98fe-c8194de610e1 ext4 0 blackhole 0 seals 0 openocd 0
+oom_kill 0
+staged 36
+/dev/root        57G  8.3G   47G  16% /
+      1 z2-swd-opp-v1-dc7f53b9d82c
+NRestarts=2 Id=plasma-server.service ActiveState=active  NRestarts=0 Id=plasma-site-worker.service ActiveState=active  NRestarts=0 Id=plasma-bootstrap.service ActiveState=active  NRestarts=0 Id=plasma-web.service ActiveState=active
+unacked 58

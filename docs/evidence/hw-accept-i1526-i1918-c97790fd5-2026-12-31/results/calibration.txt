@@ -1,0 +1,58 @@
+limit0-9000 9000 bytes: [0.08, 0.02, 0.02]
+limit0-3000 3000 bytes: [0.01, 0.01, 0.02]
+limit16384-3000 3000 bytes: [0.27, 0.25, 0.25]
+limit16384-9000 9000 bytes: [0.77, 0.75, 0.75]
+limit4096-3000 3000 bytes: [1.04, 1.0, 1.0]
+limit2048-3000 3000 bytes: [2.02, 2.0, 2.0]
+limit4096-9000 9000 bytes: [3.02, 3.04, 2.96]
+limit1024-3000 3000 bytes: [4.01, 4.05, 3.95]
+limit2048-9000 9000 bytes: [6.01, 6.0, 6.0]
+limit1024-9000 9000 bytes: [12.01, 12.0, 12.0]
+session-c10.scope
+session-c1.scope
+
+User=plasma
+Id=plasma-server.service
+
+User=root
+Id=plasma-site-worker.service
+
+User=root
+Id=plasma-bootstrap.service
+/run/plasma-bootstrap:
+total 4
+drwxr-xr-x  2 root root   100 Dec 31 14:45 .
+drwxr-xr-x 26 root root   720 Dec 31 14:44 ..
+srw-rw----  1 root plasma   0 Dec 29 22:12 controller-admission.sock
+-rw-r--r--  1 root root   185 Dec 31 14:45 operation-state.json
+-rw-------  1 root root     0 Dec 28 15:43 operation-state.json.lock
+
+/run/plasma-server:
+total 0
+drwx------  3 plasma plasma  80 Dec 31 14:48 .
+drwxr-xr-x 26 root   root   720 Dec 31 14:44 ..
+srw-------  1 plasma plasma   0 Dec 31 14:45 control.sock
+drwxr-x---  2 plasma plasma  40 Dec 31 14:48 normalized-images
+
+/var/lib/plasma-bootstrap:
+total 76
+drwx------  7 root root  4096 Dec 31 14:45 .
+drwxr-xr-x 41 root root  4096 Dec 31 14:51 ..
+-rw-------  1 root root     0 Dec  3 00:18 bootstrap-restart.lock
+-rw-------  1 root root   880 Dec 31 14:45 bootstrap-restart-receipt.json
+-rw-------  1 root root   890 Dec 29 22:12 bootstrap-running-code.json
+drwx------  2 root root  4096 Dec 14 15:49 controller
+drwx------ 41 root root  4096 Dec 31 14:44 control-plane-snapshots
+-rw-------  1 root root  7218 Dec 31 14:45 deployment-api.json
+-rw-------  1 root root  1618 Dec 30 18:13 deployment-engine-selection.json
+-rw-------  1 root root   909 Dec 31 14:45 deployment.json
+-rw-------  1 root root     0 Dec  3 00:37 deployment.lock
+drwx------  2 root root  4096 Dec  3 00:40 deployment-reconciliations
+drwx------  2 root root  4096 Dec 25 00:10 deployment-superseded
+drwxr-xr-x  2 root root 24576 Dec 31 14:44 uploads
+TARGET SOURCE FSTYPE
+/run   tmpfs  tmpfs
+TARGET SOURCE         FSTYPE
+/      /dev/mmcblk0p2 ext4
+TARGET SOURCE         FSTYPE
+/      /dev/mmcblk0p2 ext4

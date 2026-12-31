@@ -1,0 +1,301 @@
+[
+ [
+  1798704924.29,
+  "FileNotFoundError(2, 'No such file or directory')"
+ ],
+ [
+  1798704926.3,
+  "FileNotFoundError(2, 'No such file or directory')"
+ ],
+ [
+  1798704928.39,
+  "RUNNING",
+  null,
+  null,
+  []
+ ],
+ [
+  1798704930.53,
+  "RUNNING",
+  null,
+  null,
+  []
+ ],
+ [
+  1798704932.66,
+  "RUNNING",
+  null,
+  null,
+  []
+ ],
+ [
+  1798704934.8,
+  "RUNNING",
+  null,
+  null,
+  []
+ ],
+ [
+  1798704936.96,
+  "RUNNING",
+  null,
+  null,
+  []
+ ],
+ [
+  1798704939.1,
+  "RUNNING",
+  null,
+  null,
+  []
+ ],
+ [
+  1798704941.25,
+  "RUNNING",
+  null,
+  null,
+  []
+ ],
+ [
+  1798704943.42,
+  "RUNNING",
+  null,
+  null,
+  []
+ ],
+ [
+  1798704945.55,
+  "RUNNING",
+  null,
+  null,
+  [
+   {
+    "continue_seq": 1,
+    "ppu_alias": "z2",
+    "site_id": 1,
+    "wait_reason": "REPLACE_IC"
+   },
+   {
+    "continue_seq": 1,
+    "ppu_alias": "z2",
+    "site_id": 2,
+    "wait_reason": "REPLACE_IC"
+   }
+  ]
+ ],
+ [
+  1798704947.68,
+  "RUNNING",
+  null,
+  null,
+  [
+   {
+    "continue_seq": 1,
+    "ppu_alias": "z2",
+    "site_id": 1,
+    "wait_reason": "REPLACE_IC"
+   },
+   {
+    "continue_seq": 1,
+    "ppu_alias": "z2",
+    "site_id": 2,
+    "wait_reason": "REPLACE_IC"
+   }
+  ]
+ ],
+ [
+  1798704949.81,
+  "RUNNING",
+  null,
+  null,
+  [
+   {
+    "continue_seq": 1,
+    "ppu_alias": "z2",
+    "site_id": 1,
+    "wait_reason": "REPLACE_IC"
+   },
+   {
+    "continue_seq": 1,
+    "ppu_alias": "z2",
+    "site_id": 2,
+    "wait_reason": "REPLACE_IC"
+   }
+  ]
+ ],
+ [
+  1798704951.93,
+  "RUNNING",
+  null,
+  null,
+  [
+   {
+    "continue_seq": 1,
+    "ppu_alias": "z2",
+    "site_id": 1,
+    "wait_reason": "REPLACE_IC"
+   },
+   {
+    "continue_seq": 1,
+    "ppu_alias": "z2",
+    "site_id": 2,
+    "wait_reason": "REPLACE_IC"
+   }
+  ]
+ ],
+ [
+  1798704954.06,
+  "RUNNING",
+  null,
+  null,
+  [
+   {
+    "continue_seq": 1,
+    "ppu_alias": "z2",
+    "site_id": 1,
+    "wait_reason": "REPLACE_IC"
+   },
+   {
+    "continue_seq": 1,
+    "ppu_alias": "z2",
+    "site_id": 2,
+    "wait_reason": "REPLACE_IC"
+   }
+  ]
+ ],
+ [
+  1798704956.19,
+  "RUNNING",
+  null,
+  null,
+  [
+   {
+    "continue_seq": 1,
+    "ppu_alias": "z2",
+    "site_id": 1,
+    "wait_reason": "REPLACE_IC"
+   },
+   {
+    "continue_seq": 1,
+    "ppu_alias": "z2",
+    "site_id": 2,
+    "wait_reason": "REPLACE_IC"
+   }
+  ]
+ ],
+ [
+  1798704958.31,
+  "RUNNING",
+  null,
+  null,
+  [
+   {
+    "continue_seq": 1,
+    "ppu_alias": "z2",
+    "site_id": 1,
+    "wait_reason": "REPLACE_IC"
+   },
+   {
+    "continue_seq": 1,
+    "ppu_alias": "z2",
+    "site_id": 2,
+    "wait_reason": "REPLACE_IC"
+   }
+  ]
+ ],
+ [
+  1798704960.44,
+  "RUNNING",
+  null,
+  null,
+  [
+   {
+    "continue_seq": 1,
+    "ppu_alias": "z2",
+    "site_id": 1,
+    "wait_reason": "REPLACE_IC"
+   },
+   {
+    "continue_seq": 1,
+    "ppu_alias": "z2",
+    "site_id": 2,
+    "wait_reason": "REPLACE_IC"
+   }
+  ]
+ ],
+ [
+  1798704962.56,
+  "RUNNING",
+  null,
+  null,
+  [
+   {
+    "continue_seq": 1,
+    "ppu_alias": "z2",
+    "site_id": 1,
+    "wait_reason": "REPLACE_IC"
+   },
+   {
+    "continue_seq": 1,
+    "ppu_alias": "z2",
+    "site_id": 2,
+    "wait_reason": "REPLACE_IC"
+   }
+  ]
+ ],
+ [
+  1798705022.6,
+  "TimeoutExpired(['ssh', '-S', '<TMP>/z2.sock', '-o', 'ControlMaster=no', '-o', 'ProxyCommand=false', '-o', 'BatchMode=yes', 'z2', 'cat /run/plasma-fi/renewover-01.l"
+ ],
+ [
+  1798705024.69,
+  "RUNNING",
+  null,
+  null,
+  [
+   {
+    "continue_seq": 1,
+    "ppu_alias": "z2",
+    "site_id": 1,
+    "wait_reason": "REPLACE_IC"
+   },
+   {
+    "continue_seq": 1,
+    "ppu_alias": "z2",
+    "site_id": 2,
+    "wait_reason": "REPLACE_IC"
+   }
+  ]
+ ],
+ [
+  1798705082.58,
+  "CONTINUE",
+  {
+   "continue_seq": 1,
+   "ppu_alias": "z2",
+   "site_id": 1,
+   "wait_reason": "REPLACE_IC"
+  },
+  4,
+  "{\"actor\": \"plasmactl-local:<USER>\", \"actor_verified\": false, \"batch\": {\"awaiting_continue\": [], \"batch_id\": \"80a84ccf5a6fc20050495bedec4e46a3\", \"counts\": {\"attempts\": 2, \"blocked\": 0, \"fail\": 0, \"partial\": 2, \"pass\": 0, \"sites\": 2, \"unknown\": 0}, \"created_at\": \"2026-12-31T08:15:26.565579+00:00\", \"execution_status\": \"COMPLETED\", \"failure_domain\": null, \"finished_at\": \"2026-12-31T08:17:21.410249+00:00\", \"journal_persisted\": true, \"next\": [], \"outcome\": \"PARTIAL\", \"reason\": \"RESOURCE_RESERVATION_LOST\", \"repeat\": {\"cycles\": {\"attempts\": 2, \"awaiting_continue\": 0, \"fail\": 0, \"pass\": 2, \"planned\": 4, \"remaining\": 2, \"retry_attempts\": 0, \"settled\": 2, \"sites_completed\": 0}, \"repeat\": 2, \"replace_ic_before_next_cycle\": true}, \"resource_release\": {\"z2\": {\"detail\": \"/api/auth/challenge request failed: <urlopen error [Errno 113] No route to host>\", \"reason\": \"PPUTransportError\", \"result\": \"NOT_CONF"
+ ],
+ [
+  1798705082.67,
+  "CONTINUE",
+  {
+   "continue_seq": 1,
+   "ppu_alias": "z2",
+   "site_id": 2,
+   "wait_reason": "REPLACE_IC"
+  },
+  4,
+  "{\"actor\": \"plasmactl-local:<USER>\", \"actor_verified\": false, \"batch\": {\"awaiting_continue\": [], \"batch_id\": \"80a84ccf5a6fc20050495bedec4e46a3\", \"counts\": {\"attempts\": 2, \"blocked\": 0, \"fail\": 0, \"partial\": 2, \"pass\": 0, \"sites\": 2, \"unknown\": 0}, \"created_at\": \"2026-12-31T08:15:26.565579+00:00\", \"execution_status\": \"COMPLETED\", \"failure_domain\": null, \"finished_at\": \"2026-12-31T08:17:21.410249+00:00\", \"journal_persisted\": true, \"next\": [], \"outcome\": \"PARTIAL\", \"reason\": \"RESOURCE_RESERVATION_LOST\", \"repeat\": {\"cycles\": {\"attempts\": 2, \"awaiting_continue\": 0, \"fail\": 0, \"pass\": 2, \"planned\": 4, \"remaining\": 2, \"retry_attempts\": 0, \"settled\": 2, \"sites_completed\": 0}, \"repeat\": 2, \"replace_ic_before_next_cycle\": true}, \"resource_release\": {\"z2\": {\"detail\": \"/api/auth/challenge request failed: <urlopen error [Errno 113] No route to host>\", \"reason\": \"PPUTransportError\", \"result\": \"NOT_CONF"
+ ],
+ [
+  1798705084.76,
+  "COMPLETED",
+  "PARTIAL",
+  "RESOURCE_RESERVATION_LOST",
+  []
+ ]
+]
