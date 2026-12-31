@@ -15,9 +15,10 @@ operator exports and removes it here. Local root CLI: no HTTP, no daemon.
            the PPU cannot know that. All of this must hold:
              1. a manifest made again from the files here has exactly that hash;
              2. every record is a complete FAIL whose Job the Manager acknowledged
-                (UNKNOWN, PASS and older records are export only);
+                as FAIL (UNKNOWN, PASS and older records, and a failed attempt of
+                a Job that ended as PASS, are export only);
              3. the whole PPU is idle, by the Runtime's own admission gate;
-             4. a record of operator, time, Jobs and hashes is on the disk.
+             4. a valid record of operator, time, Jobs and hashes is on the disk.
            Production comes first: a Batch that starts meanwhile is not refused,
            the removal stops. The same command then goes on where it stopped,
            also after a crash.
@@ -56,12 +57,14 @@ BETWEEN_S = 0.02
 GATE_WAIT_S = 10.0
 _FILE = re.compile(r"(site[0-9]+-[A-Za-z0-9._-]+)\.(json|stdout)")
 _JOB_RECORD = re.compile(r"site([1-9][0-9]{0,2})-([A-Za-z0-9][A-Za-z0-9._-]{0,127})-r[1-9][0-9]*")
-_ACK_FILE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}\.log|fail\.acks")
+_PASS_FILE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}\.log")
+FAIL_FILE = "fail.acks"
 #: At the end of a line: a power cut may have left a torn one before it.
-_ACK_LINE = re.compile(rb"(?:PASS|FAIL) ([1-9][0-9]{0,2}) ([A-Za-z0-9][A-Za-z0-9._-]{0,127})"
+_ACK_LINE = re.compile(rb"(PASS|FAIL) ([1-9][0-9]{0,2}) ([A-Za-z0-9][A-Za-z0-9._-]{0,127})"
                        rb" ([0-9a-f]{64}) ([0-9]{1,20})\n\Z")
 
-Acks = Mapping[tuple[int, str], tuple[int, str]]
+#: (Site, Job) -> outcome -> time and evidence hash of its last ACK.
+Acks = Mapping[tuple[int, str], Mapping[str, tuple[int, str]]]
 
 
 class Refused(Exception):
@@ -120,12 +123,14 @@ def choose(found: Mapping[str, list[str]], choices: Iterable[str]) -> tuple[dict
     return dict(sorted(chosen.items())), absent
 
 
-def acknowledged(folder: Path, jobs: Iterable[tuple[int, str]]) -> dict[tuple[int, str], tuple[int, str]]:
-    """(Site, Job) -> time and evidence hash of the last ACK that the Runtime told."""
-    wanted, out = set(jobs), {}
+def acknowledged(folder: Path, jobs: Iterable[tuple[int, str]]) -> dict[tuple[int, str], dict[str, tuple[int, str]]]:
+    """What the Runtime told about these Jobs. Each outcome counts only in its own file."""
+    wanted: set[tuple[int, str]] = set(jobs)
+    out: dict[tuple[int, str], dict[str, tuple[int, str]]] = {}
     with contextlib.suppress(FileNotFoundError):
         for name in sorted(os.listdir(folder)):
-            if not _ACK_FILE.fullmatch(name):
+            outcome = "FAIL" if name == FAIL_FILE else "PASS" if _PASS_FILE.fullmatch(name) else None
+            if outcome is None:
                 continue
             fd = os.open(folder / name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
             with os.fdopen(fd, "rb") as stream:
@@ -133,8 +138,12 @@ def acknowledged(folder: Path, jobs: Iterable[tuple[int, str]]) -> dict[tuple[in
                     continue
                 while line := stream.readline(1024):
                     match = _ACK_LINE.search(line)
-                    if match and (key := (int(match[1]), match[2].decode("ascii"))) in wanted:
-                        out[key] = max(out.get(key, (0, "")), (int(match[4]), match[3].decode("ascii")))
+                    if match is None or match[1].decode("ascii") != outcome:
+                        continue
+                    key = (int(match[2]), match[3].decode("ascii"))
+                    if key in wanted:
+                        told = out.setdefault(key, {})
+                        told[outcome] = max(told.get(outcome, (0, "")), (int(match[5]), match[4].decode("ascii")))
     return out
 
 
@@ -161,8 +170,10 @@ def blocker(record: str, files: Mapping[str, bytes], acks: Acks, *, raw: bool = 
             return "DAMAGED"
     except (ValueError, KeyError, TypeError):
         return "DAMAGED"
-    ack = acks.get(job)
-    return None if ack is not None and captured <= ack[0] else "NOT_ACKNOWLEDGED"
+    told = acks.get(job, {})
+    if "PASS" in told:  # an earlier attempt of a good Job, or two answers for one Job
+        return "ACK_IS_PASS"
+    return None if "FAIL" in told and captured <= told["FAIL"][0] else "NOT_ACKNOWLEDGED"
 
 
 def listing(state: Path, acks: Path) -> Iterator[dict[str, Any]]:
@@ -219,15 +230,33 @@ def _idle(gate: Callable[[], Any], wait_s: float) -> Iterator[Callable[[], bool]
         time.sleep(0.25)
 
 
-def _recorded(folder: Path, digest: str) -> bytes | None:
-    """The manifest of a removal that was already confirmed and recorded."""
-    for path in sorted(folder.glob(f"{digest}-*.json")):
-        with contextlib.suppress(OSError, ValueError, KeyError, TypeError, AttributeError):
-            data = json.loads(_read(path))
-            manifest = data["manifest"].encode("ascii")
-            if data["schema"] == REMOVAL_SCHEMA and hashlib.sha256(manifest).hexdigest() == digest:
-                return manifest
+def _valid_record(path: Path, digest: str) -> dict[str, Any] | None:
+    """The record of a confirmed removal; None: this file proves none."""
+    try:
+        data = json.loads(_read(path))
+        manifest = data["manifest"].encode("ascii")
+        if (data["schema"] == REMOVAL_SCHEMA and data["manifest_sha256"] == digest
+                and hashlib.sha256(manifest).hexdigest() == digest
+                and path.name == f"{digest}-{data['operator']}.json"
+                and type(data["time_unix_s"]) is int and type(data["jobs"]) is list and data["jobs"]):
+            return data
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
     return None
+
+
+def _make_durable(path: Path, digest: str) -> None:
+    """Before every removal, not only the first: a record that can be seen may
+    still be lost by a power cut, if an earlier call ended before its last sync."""
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    _sync(path.parent)
+    _sync(path.parent.parent)
+    if _valid_record(path, digest) is None:
+        raise Refused(f"REMOVAL_RECORD_DAMAGED:{path.name}")
 
 
 def _write_record(path: Path, record: Mapping[str, Any]) -> None:
@@ -240,7 +269,12 @@ def _write_record(path: Path, record: Mapping[str, Any]) -> None:
         output.flush()
         os.fsync(output.fileno())
     os.replace(staged, path)
-    _sync(path.parent)
+
+
+def _identity(path: Path) -> tuple[int, ...]:
+    """Any write, rename or replacement of the file changes this."""
+    info = path.lstat()
+    return info.st_mode, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
 def remove(state: Path, acks: Path, choices: Iterable[str], *, manifest_sha256: str, operator: str,
@@ -266,15 +300,23 @@ def _remove(state: Path, acks: Path, choices: Iterable[str], digest: str, operat
             gate: Callable[[], Any], wait_s: float, folder: Path) -> dict[str, Any]:
     chosen, absent = choose(records(state), choices)
     told = acknowledged(acks, {job for job in map(_job, chosen) if job is not None})
-    before = _recorded(folder, digest)
+    path = folder / f"{digest}-{operator}.json"
+    if os.path.lexists(path) and _valid_record(path, digest) is None:
+        raise Refused(f"REMOVAL_RECORD_DAMAGED:{path.name}")  # kept as it is, for a person
+    earlier = next(filter(None, (_valid_record(item, digest) for item in
+                                 sorted(folder.glob(f"{digest}-*.json")))), None)
+    before = None if earlier is None else earlier["manifest"].encode("ascii")
     hashes: dict[str, str] = {}
+    known: dict[str, tuple[int, ...]] = {}
     for name, files in chosen.items():
-        data = {path: _read(state / path) for path in files}
+        # The slow part, before the gate: the files stay the same ones after it.
+        known.update({item: _identity(state / item) for item in files})
+        data = {item: _read(state / item) for item in files}
         # What was recorded was a complete FAIL then; a crash may have left a part of it.
         reason = blocker(name, data, told) if before is None else None
         if reason is not None:
             raise Refused(f"{reason}:{name}")
-        hashes.update({path: hashlib.sha256(content).hexdigest() for path, content in data.items()})
+        hashes.update({item: hashlib.sha256(content).hexdigest() for item, content in data.items()})
     manifest = _manifest(hashes)
     if before is None:
         if absent:
@@ -283,18 +325,19 @@ def _remove(state: Path, acks: Path, choices: Iterable[str], digest: str, operat
             raise Refused("MANIFEST_DIFFERS")
     elif not set(manifest.splitlines()) <= set(before.splitlines()):
         raise Refused("MANIFEST_DIFFERS")
-    left = [path for files in chosen.values() for path in files]
-    path = folder / f"{digest}-{operator}.json"
-    if left and not path.exists():
+    left = [item for files in chosen.values() for item in files]
+    if left and not os.path.lexists(path):
         with _idle(gate, wait_s) as held:  # a busy PPU: not even a record
             if held is None:
                 raise Refused("PPU_BUSY")
         _write_record(path, {
             "schema": REMOVAL_SCHEMA, "operator": operator, "time_unix_s": int(time.time()),
-            "manifest_sha256": digest, "manifest": manifest.decode("ascii"),
-            "jobs": [{"site": site, "job_id": job, "ack_unix_ns": told[site, job][0],
-                      "ack_evidence_sha256": told[site, job][1]} for site, job in sorted(told)]})
-        _sync(state)
+            "manifest_sha256": digest, "manifest": (before or manifest).decode("ascii"),
+            "jobs": earlier["jobs"] if earlier is not None else [
+                {"site": site, "job_id": job, "ack_unix_ns": told[site, job]["FAIL"][0],
+                 "ack_evidence_sha256": told[site, job]["FAIL"][1]} for site, job in sorted(told)]})
+    if left:
+        _make_durable(path, digest)
     done = 0
     try:
         asked = False
@@ -307,8 +350,9 @@ def _remove(state: Path, acks: Path, choices: Iterable[str], digest: str, operat
                         break
                     if time.monotonic() >= until:
                         break
-                    # Again, now that no Job can run: only the confirmed bytes leave.
-                    if hashlib.sha256(_read(state / left[0])).hexdigest() != hashes[left[0]]:
+                    # Only the file whose bytes were confirmed leaves. No reading here:
+                    # whoever needs the PPU waits for one step, not for a slow disk read.
+                    if _identity(state / left[0]) != known[left[0]]:
                         raise Refused(f"FILE_CHANGED:{left[0]}:removed={done}")
                     os.unlink(state / left.pop(0))
                     done += 1
@@ -357,7 +401,7 @@ def main(argv: list[str], *, state: Path = Path("/var/lib/plasma-site-worker"),
             print(f"manifest_sha256={digest}", file=sys.stderr)
             return 0
         out = remove(state, acks, args.choices, manifest_sha256=args.manifest_sha256,
-                     operator=args.operator, gate=gate)
+                     operator=args.operator, gate=gate, wait_s=GATE_WAIT_S)
     except (Refused, OSError) as exc:
         print(json.dumps({"result": "REFUSED", "error": str(exc)}), file=sys.stderr)
         return 1

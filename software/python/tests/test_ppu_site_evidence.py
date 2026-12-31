@@ -16,7 +16,8 @@ import time
 
 import pytest
 
-from plasma_core.errors import PlasmaError
+from plasma_core.errors import ErrorCode, PlasmaError
+from plasma_server import site_manager
 
 from .test_ppu_log_retention import Store, change, day, enough_space, ppu  # noqa: F401
 from .test_receipt_end_of_life import started
@@ -178,10 +179,19 @@ def test_an_added_changed_or_missing_file_or_a_wrong_hash_removes_nothing(tmp_pa
     (lambda s, p: (s.acks / "fail.acks").unlink(), "NOT_ACKNOWLEDGED"),
     (lambda s, p: (s.acks / "fail.acks").write_text(f"FAIL 1 job-1 {SHA} {time.time_ns()}\n"), "NOT_ACKNOWLEDGED"),
     (lambda s, p: (s.acks / "fail.acks").write_text(f"FAIL 2 job-1 {SHA}"), "NOT_ACKNOWLEDGED"),
+    (lambda s, p: (s.acks / "fail.acks").write_text(f"PASS 2 job-1 {SHA} {time.time_ns()}\n"), "NOT_ACKNOWLEDGED"),
+    (lambda s, p: ((s.acks / "fail.acks").unlink(), s.ack(text=f"FAIL 2 job-1 {SHA} {time.time_ns()}\n")),
+     "NOT_ACKNOWLEDGED"),
+    (lambda s, p: (s.acks / "fail.acks").write_text(f"FAIL 2 job-10 {SHA} {time.time_ns()}\n"), "NOT_ACKNOWLEDGED"),
+    (lambda s, p: (s.acks / "fail.acks").write_text(f"FAIL 2 job-1 {SHA[1:]} {time.time_ns()}\n"), "NOT_ACKNOWLEDGED"),
+    (lambda s, p: ((s.acks / "fail.acks").unlink(), s.ack("job-1")), "ACK_IS_PASS"),
+    (lambda s, p: s.ack("job-1"), "ACK_IS_PASS"),
+    (lambda s, p: s.ack("job-1", moment=1), "ACK_IS_PASS"),
     (lambda s, p: (s.acks / "fail.acks").write_text(f"BLOCKED 2 job-1 {SHA} {time.time_ns()}\n"), "NOT_ACKNOWLEDGED"),
 ], ids=["unknown", "pass", "v1", "other-tool", "no-safe-off", "other-job", "other-site", "other-hash",
         "other-file", "torn", "not-a-record", "not-text", "no-metadata", "ack-is-older", "no-ack",
-        "ack-of-other-site", "torn-ack", "blocked-ack"])
+        "ack-of-other-site", "torn-ack", "pass-in-fail-file", "fail-in-pass-file", "ack-of-other-job",
+        "malformed-ack", "pass-ack-only", "both-acks", "older-pass-ack", "blocked-ack"])
 def test_everything_else_is_export_only(tmp_path, spoil, reason):
     unit = Ppu(tmp_path)
     unit.fail("job-1", "job-2")
@@ -338,6 +348,122 @@ def test_after_an_interruption_only_what_was_confirmed_leaves(tmp_path):
     assert [json.loads(path.read_text())["operator"] for path in unit.recorded()] == ["gordon", "second"]
 
 
+def journal(unit, digest, operator="gordon"):
+    folder = unit.state / "evidence-removals"
+    folder.mkdir(mode=0o700, exist_ok=True)
+    return folder / f"{digest}-{operator}.json"
+
+
+@pytest.mark.parametrize("damage", [
+    lambda d: "", lambda d: "{", lambda d: "[]", lambda d: json.dumps({**d, "manifest": "other"}),
+    lambda d: json.dumps({**d, "schema": "x"}), lambda d: json.dumps({**d, "operator": "other"}),
+    lambda d: json.dumps({**d, "manifest_sha256": "0" * 64}), lambda d: json.dumps({**d, "jobs": []}),
+    lambda d: json.dumps({key: value for key, value in d.items() if key != "time_unix_s"}),
+], ids=["empty", "torn", "list", "manifest", "schema", "operator", "digest", "no-jobs", "no-time"])
+def test_a_damaged_record_of_the_same_name_stops_everything_while_all_files_are_there(tmp_path, damage):
+    unit = Ppu(tmp_path)
+    unit.fail("job-1")
+    digest, _copy = unit.export("job-1")
+    asked = []
+
+    @contextlib.contextmanager
+    def one_look():                                            # leaves a valid record and all files
+        asked.append(1)
+        yield (lambda: True) if len(asked) == 1 else None
+    assert unit.remove("job-1", digest=digest, gate=one_look)["removed_files"] == 0
+    path = journal(unit, digest)
+    path.write_text(damage(json.loads(path.read_text())))
+    found, before = path.read_bytes(), unit.files()
+    for _ in range(2):
+        with pytest.raises(tool.Refused, match="REMOVAL_RECORD_DAMAGED"):
+            unit.remove("job-1", digest=digest)
+    assert unit.files() == before and path.read_bytes() == found
+    # Another operator gets a valid record of their own; the damaged one stays.
+    assert unit.remove("job-1", digest=digest, operator="second")["result"] == "REMOVED"
+    assert path.read_bytes() == found
+    assert tool._valid_record(journal(unit, digest, "second"), digest)
+
+
+def test_a_link_in_place_of_the_record_is_refused(tmp_path):
+    unit = Ppu(tmp_path)
+    unit.fail("job-1")
+    digest, _copy = unit.export("job-1")
+    journal(unit, digest).symlink_to(tmp_path / "nothing")
+    with pytest.raises(tool.Refused, match="REMOVAL_RECORD_DAMAGED"):
+        unit.remove("job-1", digest=digest)
+    assert len(unit.files()) == 2
+
+
+def test_the_record_is_synced_before_any_file_leaves_on_every_run(tmp_path, monkeypatch):
+    """A power cut keeps only what was synced: the record, its name in its folder
+    and the folder's own name. Also after a crash between rename and sync, on
+    every later run, and for every operator."""
+    unit = Ppu(tmp_path)
+    unit.fail("job-1", "job-2")
+    digest, _copy = unit.export("job-1", "job-2")
+    folder, synced, crash = unit.state / "evidence-removals", [], []
+    real_fsync, real_unlink, real_replace = os.fsync, os.unlink, os.replace
+
+    def fsync(fd):
+        real_fsync(fd)
+        info = os.fstat(fd)
+        synced.append((info.st_dev, info.st_ino))
+
+    def replace(source, target):
+        real_replace(source, target)
+        if crash:
+            raise Crash
+
+    def unlink(path, *args, **kwargs):
+        if "site2-" in str(path):
+            for needed in (journal(unit, digest, operator), folder, unit.state):
+                info = needed.stat()
+                assert (info.st_dev, info.st_ino) in synced, needed
+        return real_unlink(path, *args, **kwargs)
+    monkeypatch.setattr(tool.os, "fsync", fsync)
+    monkeypatch.setattr(tool.os, "replace", replace)
+    monkeypatch.setattr(tool.os, "unlink", unlink)
+
+    @contextlib.contextmanager
+    def one_file():
+        asked = []
+        yield lambda: asked.append(1) or len(asked) <= 1
+    operator = "gordon"
+    crash.append(1)
+    with pytest.raises(Crash):
+        unit.remove("job-1", "job-2", digest=digest)
+    crash.clear()
+    assert len(unit.files()) == 4 and journal(unit, digest).exists()
+    for operator in ("gordon", "gordon", "second"):
+        synced.clear()                                         # as after a restart
+        assert unit.remove("job-1", "job-2", digest=digest, operator=operator,
+                           gate=one_file)["removed_files"] == 1
+    first, second = (tool._valid_record(journal(unit, digest, name), digest) for name in ("gordon", "second"))
+    assert first["manifest"] == second["manifest"] and first["jobs"] == second["jobs"]
+
+
+def test_a_record_that_cannot_be_synced_removes_nothing(tmp_path, monkeypatch):
+    unit = Ppu(tmp_path)
+    unit.fail("job-1")
+    digest, _copy = unit.export("job-1")
+    real = os.fsync
+    for bad in (1, 2, 3, 4):                                   # new record, record again, folder, state
+        calls = []
+
+        def fsync(fd):
+            calls.append(1)
+            if len(calls) == bad:
+                raise OSError(5, "Input/output error")
+            return real(fd)
+        with monkeypatch.context() as patch:
+            patch.setattr(tool.os, "fsync", fsync)
+            with pytest.raises(OSError):
+                unit.remove("job-1", digest=digest)
+        assert len(unit.files()) == 2
+        for path in unit.recorded():
+            path.unlink()
+
+
 def test_a_damaged_record_of_a_removal_confirms_nothing(tmp_path):
     unit = Ppu(tmp_path)
     unit.fail("job-1")
@@ -369,7 +495,8 @@ async def test_the_runtime_tells_a_verified_fail_ack_for_good(tmp_path):
         await batch.run(blocked, ack="BLOCKED")
         await batch.run(passed, ack="PASS")
         told = tool.acknowledged(output.evidence_acks, {(1, job.job_id) for job in (failed, blocked, passed)})
-        assert set(told) == {(1, failed.job_id), (1, passed.job_id)}
+        assert {key: set(value) for key, value in told.items()} == {
+            (1, failed.job_id): {"FAIL"}, (1, passed.job_id): {"PASS"}}
         assert (output.evidence_acks / "fail.acks").read_text().count("\n") == 1
         # Neither the age limit nor the Worker's retention looks at this file.
         assert output.expired_evidence_acks(time.time() + 400 * 86400) == [
@@ -448,6 +575,92 @@ async def test_a_batch_that_starts_meanwhile_is_not_refused_and_the_rest_leaves_
         assert (answer["result"], answer["removed_files"]) == ("REMOVED", left)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("size,read_s,unlink_s", [(64 * 1024 ** 2, 0.0, 0.0), (4096, 4.0, 0.0), (4096, 0.0, 1.0)],
+                         ids=["large-output", "slow-read", "slow-delete"])
+async def test_a_batch_waits_for_one_deletion_only_never_for_a_read(tmp_path, monkeypatch, size, read_s, unlink_s):
+    async with ppu(tmp_path) as unit:
+        state, jobs, digest = failed_jobs(unit, 3)
+        for job in jobs:                                       # the same records with a real, large output
+            [meta] = unit.store.root.glob(f"site2-{job}-r1.json")
+            data = os.urandom(1024) * (size // 1024)
+            meta.with_suffix(".stdout").write_bytes(data)
+            change(meta, stdout_sha256=hashlib.sha256(data).hexdigest(), stdout_bytes=size)
+        digest = tool.export(state, jobs, open(os.devnull, "wb"))
+        unit.batch.release()
+        unit.manager._retention_not_before = 0
+        held, began, loop = [], asyncio.Event(), asyncio.get_running_loop()
+        real_read, real_unlink = tool._read, os.unlink
+
+        @contextlib.contextmanager
+        def gate():
+            with unit.gate() as inside:
+                held.append(inside is not None)
+                try:
+                    yield inside
+                finally:
+                    held.append(False)
+
+        def read(path):
+            assert not (held and held[-1])                     # no evidence is read inside the gate
+            if ".stdout" in path.name and "failed-0" in path.name:
+                time.sleep(read_s)
+            return real_read(path)
+
+        def unlink(path, *args, **kwargs):
+            if "site2-failed" in str(path):
+                loop.call_soon_threadsafe(began.set)
+                time.sleep(unlink_s)
+            return real_unlink(path, *args, **kwargs)
+        monkeypatch.setattr(tool, "_read", read)
+        monkeypatch.setattr(tool.os, "unlink", unlink)
+        work = asyncio.create_task(asyncio.to_thread(
+            lambda: tool.remove(state, unit.store.acks, jobs, manifest_sha256=digest,
+                                operator="gordon", gate=gate, wait_s=0.6)))
+        if read_s:
+            await asyncio.sleep(0.5)                           # while it still reads
+        else:
+            await asyncio.wait_for(began.wait(), 20)
+        asked = time.monotonic()
+        await asyncio.to_thread(unit.batch.acquire)            # raises if it is refused
+        waited = time.monotonic() - asked
+        assert waited < unlink_s + 1
+        assert await unit.batch.run(unit.batch.job(1)) == "success"
+        with contextlib.suppress(tool.Refused):                # PPU_BUSY: it had not begun to remove
+            assert (await work)["result"] in ("INTERRUPTED", "REMOVED")
+
+
+@pytest.mark.asyncio
+async def test_the_known_limit_a_deletion_that_hangs_longer_than_the_runtime_waits(tmp_path, monkeypatch):
+    """Nothing can stop a system call that hangs in the disk. After 3 s the
+    Reservation is refused, as for retention: that Batch does not start, no Job
+    has run, and the next Reservation works."""
+    async with ppu(tmp_path) as unit:
+        state, jobs, digest = failed_jobs(unit, 2)
+        unit.batch.release()
+        unit.manager._retention_not_before = 0
+        began, loop, real = asyncio.Event(), asyncio.get_running_loop(), os.unlink
+        limit = site_manager.RETENTION_WAIT_S
+
+        def hang(path, *args, **kwargs):
+            if "site2-failed" in str(path):
+                loop.call_soon_threadsafe(began.set)
+                time.sleep(limit + 1.5)
+            return real(path, *args, **kwargs)
+        monkeypatch.setattr(tool.os, "unlink", hang)
+        work = asyncio.create_task(asyncio.to_thread(
+            lambda: tool.remove(state, unit.store.acks, jobs, manifest_sha256=digest,
+                                operator="gordon", gate=unit.gate, wait_s=0.6)))
+        await asyncio.wait_for(began.wait(), 10)
+        with pytest.raises(PlasmaError) as refused:
+            await asyncio.to_thread(unit.batch.acquire)
+        assert refused.value.code is ErrorCode.PPU_BUSY
+        answer = await work
+        assert (answer["result"], answer["removed_files"]) == ("INTERRUPTED", 1)
+        await asyncio.to_thread(unit.batch.acquire)
+        assert await unit.batch.run(unit.batch.job(1)) == "success"
+
+
 # --- the command ----------------------------------------------------------------------------
 
 def test_the_command_line(tmp_path, capsys, monkeypatch):
@@ -470,6 +683,7 @@ def test_the_command_line(tmp_path, capsys, monkeypatch):
     command = ["remove", "job-1", "--operator", "gordon", "--manifest-sha256"]
     assert tool.main([*command, "0" * 64], **options) == 1
     assert "MANIFEST_DIFFERS" in capsys.readouterr().err and unit.files()
+    monkeypatch.setattr(tool, "GATE_WAIT_S", 0.3)
     assert tool.main([*command, digest], **{**options, "gate": busy}) == 1
     capsys.readouterr()
     for missing in (["remove", "job-1", "--operator", "x"], ["remove", "job-1", "--manifest-sha256", digest],
