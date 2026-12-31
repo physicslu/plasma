@@ -270,17 +270,25 @@ def test_unconfirmed_close_after_a_cancel_is_unknown(bench):
     assert error.context["site_worker_stage"] == "close"
 
 
-@pytest.mark.parametrize("cancel_at, want", [(None, "timeout"), (0.05, "cancelled"), (0.3, "timeout")])
+@pytest.mark.parametrize("cancel_when, want", [
+    (None, "timeout"), ("running", "cancelled"), ("limit reached", "timeout")])
 def test_result_names_what_came_first_when_the_clean_up_outlasts_the_job_limit(
-        tmp_path, cancel_at, want):
-    """The wait for the open can end after the Job limit of 0.2 s."""
+        tmp_path, cancel_when, want):
+    """The wait for the open can end after the Job limit of 0.2 s.
+
+    The limit counts from the start of the Job, not from ``enqueue``: the cancel
+    waits for what the Job does, not for a time."""
     async def scenario():
+        reached = {"running": asyncio.Event(), "limit reached": asyncio.Event()}
+
         manager, identity, expected = _m3_manager(tmp_path, sites=(1,))
 
         async def execute(_request, _stage):
             try:
+                reached["running"].set()
                 await asyncio.sleep(30)
             except asyncio.CancelledError:
+                reached["limit reached"].set()
                 until_ = asyncio.get_running_loop().time() + 0.5
                 while (left := until_ - asyncio.get_running_loop().time()) > 0:
                     try:
@@ -295,8 +303,8 @@ def test_result_names_what_came_first_when_the_clean_up_outlasts_the_job_limit(
                 "acquire", owner_id="batch-1", expected=expected)["token"]
             job = replace(_m3_job(identity, 1, token=token), timeout_s=0.2)
             waiting = manager.enqueue(job)
-            if cancel_at is not None:
-                await asyncio.sleep(cancel_at)
+            if cancel_when is not None:
+                await asyncio.wait_for(reached[cancel_when].wait(), 10)
                 assert manager.cancel(job.job_id)["accepted"] is True
             result = await asyncio.wait_for(waiting, 10)
             assert result.state.value == want

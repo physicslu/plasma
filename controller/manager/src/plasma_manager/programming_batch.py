@@ -216,11 +216,11 @@ def _site_detail(unit: Mapping[str, Any]) -> str:
                   f"ATTEMPTS {attempts}")
 
 
-def _stop_reason(reason: str | None, refused: bool) -> str | None:
-    """A Site whose last Job was sent and refused before hardware access never
-    ends with "nothing submitted" (#2030)."""
-    if refused and reason is not None:
-        return reason.replace("NOTHING_SUBMITTED", f"AFTER_{SITE_DENIED_BEFORE_HARDWARE}")
+def _stop_reason(reason: str | None, refused: str | None) -> str | None:
+    """A Site whose last Job was sent and ``refused`` with that reason, so that
+    its IC was not touched, never ends with "nothing submitted" (#2030, #1918)."""
+    if refused is not None and reason is not None:
+        return reason.replace("NOTHING_SUBMITTED", f"AFTER_{refused}")
     return reason
 
 
@@ -607,8 +607,8 @@ def unit_statistics(unit: Mapping[str, Any]) -> dict[str, int]:
 
 
 def _image_result(receipt: Mapping[str, Any]) -> dict[str, Any]:
-    """What an operator must see of a HEX file's Job: the bytes outside the
-    Flash window and what a PASS does not prove; nothing for any other Job."""
+    """What an operator must see of a Job: the bytes of a HEX file outside the
+    Flash window and what a PASS does not prove."""
     noted = {"result_note": receipt["result_note"]} if receipt.get("result_note") else {}
     dropped = (receipt.get("image_plan") or {}).get("dropped")
     if not dropped:
@@ -2885,8 +2885,8 @@ class ProgrammingBatchCoordinator:
         handler = order is not None and bool(order.get("handler"))
         # A Site of a Handler session never waits for the first Cycle of a peer.
         first = not handler
-        # The last Job of this Site was sent and refused before hardware access.
-        refused = False
+        # Why the last Job of this Site was refused, after it was really sent.
+        refused: str | None = None
         while True:
             if handler:
                 stopped = yield from self._await_load(batch, unit, order)
@@ -2896,7 +2896,12 @@ class ProgrammingBatchCoordinator:
                 batch, unit, plan_body, platform, platform_leader, first, preparation)
             first = False
             denied = outcome == "BLOCKED" and reason == SITE_DENIED_BEFORE_HARDWARE
-            refused = denied or (refused and outcome not in ("PASS", "FAIL"))
+            if outcome == "BLOCKED" and unit.get("attempts"):
+                last = self._run_of(alias, unit["attempts"][-1])
+                if last is not None and last["job_submission_count"]:
+                    refused = reason
+            elif outcome in ("PASS", "FAIL"):
+                refused = None
             if handler and outcome not in ("PASS", "FAIL"):
                 if outcome == "BLOCKED" and reason not in work_orders.QUOTA_BLOCKS:
                     self._withhold(batch, unit, order, reason)

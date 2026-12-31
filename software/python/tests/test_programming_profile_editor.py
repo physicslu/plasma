@@ -690,8 +690,9 @@ def _batch_body(workflow, profile, *, targets=None, **extra):
             "start_id": start, "profile": profile, **extra}
 
 
-def test_batch_freezes_one_profile_revision_for_every_site_and_cycle(tmp_path, catalog_db):
-    from .test_bundle_programming_workflow import register_resource
+def test_batch_freezes_one_profile_revision_for_every_site_and_cycle(tmp_path, catalog_db,
+                                                                     monkeypatch):
+    from .test_bundle_programming_workflow import FakeGateway, register_resource
 
     base = route()
     document = edited(base, clock=2_000_000, region=(BASE, 0x8000))
@@ -703,6 +704,9 @@ def test_batch_freezes_one_profile_revision_for_every_site_and_cycle(tmp_path, c
     created = workflow.profiles.create({"display_name": "Fast", "base_route_id": PHYSICAL,
                                         "profile": document})["profile"]
     pid, frozen_sha = created["profile_id"], created["snapshot_sha256"]
+    # What the native Programmer reports about its Flash writes (#2052).
+    ran = {"pacing_us": 80, "busy_check": False, "wait_extra_transfers": 0}
+    monkeypatch.setattr(FakeGateway, "evidence_extra", {"flash_write": ran})
     accepted = batches.start_batch(_batch_body(
         workflow, {"profile_id": pid, "revision": 1, "snapshot_sha256": frozen_sha},
         repeat=2, replace_ic_before_next_cycle=False))["batch"]
@@ -727,6 +731,7 @@ def test_batch_freezes_one_profile_revision_for_every_site_and_cycle(tmp_path, c
     assert receipt["observed_profile_snapshot_sha256"] == frozen_sha
     assert receipt["observed_execution_plan_sha256"] == receipt["expected_execution_plan_sha256"]
     assert receipt["provider_settings"]["planned"] == {"swd_clock_hz": 2_000_000}
+    assert receipt["provider_settings"]["effective"] == ran
     # Delete never breaks the Batch History: it holds its own frozen snapshot.
     workflow.profiles.delete(pid, 2)
     reloaded = ProgrammingBatchCoordinator(workflow, journal_path=tmp_path / "batches.json")
@@ -1009,3 +1014,36 @@ def test_profile_swd_clock_reaches_the_openocd_adapter_argv():
                 assert len(stack.sim.argvs) == 1
     assert PPU_ID
     run(scenario())
+
+
+# ------------------------------------------------- pacing and BSY check (#2052)
+
+@pytest.mark.parametrize("pacing,check,risks", [
+    (80, False, ["BUSY_CHECK_OFF"]), (0, False, []), (80, True, [])])
+@pytest.mark.parametrize("verify", [True, False])
+def test_the_user_decides_and_the_receipt_says_what_ran(
+        tmp_path, catalog_db, monkeypatch, pacing, check, risks, verify):
+    from .test_bundle_programming_workflow import FakeGateway, register_resource
+    from .test_native_stm32f1_programmer import ROUTE
+
+    base = bundle_v3.parse_route(json.loads(ROUTE.read_text()))
+    document = json.loads(profile_v2.builtin_profile(base).canonical_json)
+    document["provider"]["settings"].update(programming_pacing_us=pacing, busy_check_enable=check)
+    effective_sha = register_resource(profile_v2.apply_profile(base, snapshot(document)))
+    batches, workflow, _ = batch_rig(tmp_path, catalog_db, effective_sha)
+    shutil.copy(ROUTE, tmp_path / "routes")
+    view = workflow.profiles.create({"display_name": "Paced", "base_route_id": base.route_id,
+                                     "profile": document})["profile"]
+    wanted = {"pacing_us": pacing, "busy_check": check or pacing == 0}
+    assert view["effective_programming"] == {**wanted, "risks": risks}
+    ran = {**wanted, "wait_extra_transfers": 0}
+    monkeypatch.setattr(FakeGateway, "evidence_extra", {"flash_write": ran})
+    accepted = batches.start_batch(_batch_body(
+        workflow, {"profile_id": view["profile_id"], "revision": 1},
+        operations=["erase", "program"] + ["verify"] * verify))["batch"]
+    batch = batches.status_batch(accepted["batch_id"])["batch"]
+    assert batch["outcome"] == "PASS", batch
+    assert batch.get("result_note") == (None if verify else "VERIFY NOT_PERFORMED")
+    receipt = workflow.run_status("z2", batch["units"][0]["attempts"][-1]["run_id"])["run"]["receipt"]
+    assert receipt["provider_settings"]["effective"] == ran
+    assert receipt["verification"] == ("PERFORMED" if verify else "NOT_PERFORMED")

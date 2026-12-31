@@ -287,7 +287,18 @@ def added(log, line):
     ("no first lines", False), ("cut after the session start", False), ("cut before the order ended", False),
     ("no Sites in the session", False), ("another number in the session", False),
     ("the intent is missing, only its number shows it", False), ("a group that is not whole", False),
-    ("handler_load_seq_not_rising", False)])
+    ("handler_load_seq_not_rising", False),
+    # The Manager deleted its first file: None is NOT VERIFIED.
+    ("first file deleted", None), ("first file deleted before the session start", None),
+    ("first file deleted, the load is still there", False), ("first file deleted, no word of a complete one", False),
+    ("first file deleted, another one was complete", False), ("first file deleted, the order was not open", False),
+    ("first file deleted, no such Site", False), ("first file deleted, its first line too", False),
+    ("first file deleted, a line is missing", False), ("first file deleted, one line twice", False),
+    ("first file deleted, half a line", False), ("first file deleted, not to the end", False),
+    ("first file deleted, a later intent is missing", False), ("first file deleted, an intent of the load", False),
+    ("first file deleted, another number", False), ("first file deleted, not returned", False),
+    ("first file deleted, a Job at a PPU", False), ("first file deleted, no PPU log", False),
+    ("first file deleted, another refusal", False)])
 def test_a_stale_answer_needs_its_whole_proof(floor, tmp_path, monkeypatch, change, passes):  # noqa: F811
     """K8: expected only for a load that a session start voided, that came back and that never got a Job."""
     shop = floor(sites=(1,))
@@ -296,7 +307,13 @@ def test_a_stale_answer_needs_its_whole_proof(floor, tmp_path, monkeypatch, chan
     old = factory.hands.transport.read()["z2", 1]
     shop.turn = lambda: (said.append(factory.hands.transport.send("PresentationReady", ("z2", 1), old)) if not said else None,
                          factory.hands.step())
-    said, folder = [], factory.folder
+    cut, change = change.startswith("first file deleted"), change.removeprefix("first file deleted").removeprefix(", ")
+    if change == " before the session start":
+        shop.batches.production_log.rotate()
+    elif cut:                                               # while the first IC is inside
+        step = factory.hands.step
+        factory.hands.step = lambda: (step(), rotated or (rotated.append(1), shop.batches.production_log.rotate()))[0]
+    said, folder, rotated, other = [], factory.folder, [], []
     assert factory.run()["state"] == "COMPLETED" and said == ["handler_event_stale"]
     book = [{**line, "ic": line["ic"] + 1} for line in read_lines(folder / "ics.jsonl")]
     lost = {**book[0], "ic": 1, "cycle_id": old.cycle_id, "permitted": False}
@@ -322,6 +339,24 @@ def test_a_stale_answer_needs_its_whole_proof(floor, tmp_path, monkeypatch, chan
         "a group that is not whole": [line.replace(group, group + "0") for line in log],        # ten times as many lines
         "not in one group": [line.replace('"group":[', '"group":[9') if " WORK_ORDER.LOAD " in line else line for line in log],
     }.get(change, log)
+    if cut:
+        log = log[next(n for n, line in enumerate(log) if n and " LOG.OPEN " in line):]
+        later = next(n for n, line in enumerate(log) if " RUN.INTENT " in line)
+        site = re.search('"site:z2#1":{"cycle_id":"([^"]*)', log[0])[1]
+        log = {
+            "the load is still there": [log[0].replace(site, old.cycle_id), *log[1:]],
+            "no word of a complete one": [re.sub('"previous_complete":[^]]*]', '"previous_complete":null', log[0]), *log[1:]],
+            "another one was complete": [log[0].replace('"previous_complete":["', '"previous_complete":["0'), *log[1:]],
+            "the order was not open": [log[0].replace('"WO-1":{"counts"', '"WO-2":{"counts"'), *log[1:]],
+            "no such Site": [log[0].replace("site:z2#1", "site:z2#2"), *log[1:]],
+            "its first line too": log[1:], "a line is missing": log[:3] + log[4:], "one line twice": [*log[:3], *log[2:]],
+            "half a line": [*log[:-1], log[-1][:-9]],
+            "not to the end": log[:next(n for n, line in enumerate(log) if " WORK_ORDER.COMPLETED " in line)],
+            "a later intent is missing": [line.replace(" RUN.INTENT ", " RUN.OTHER ") for line in log],
+            "an intent of the load": added(log, re.sub('"unit":"[^"]*', '"unit":"' + old.cycle_id, log[later])),
+        }.get(change, log)
+        if change == "another refusal":
+            other = [{**message, "answer": "handler_load_seq_not_rising"}]
     gone = {"no session start": "BATCH.ACCEPTED", "no intents": "RUN.INTENT", "no Sites in the session": "SITE.ACCEPTED"}.get(change)
     log = [line for line in log if f" {gone} " not in line]
     if change == "cut before the order ended":
@@ -330,7 +365,7 @@ def test_a_stale_answer_needs_its_whole_proof(floor, tmp_path, monkeypatch, chan
         (logs / name).write_text("".join(part))
     done = Counter((r["ppu_alias"], r["site_id"], a["job_id"]) for r in factory.judge()[2] for a in r["attempts"])
     monkeypatch.setattr(checks, "ppu_jobs", lambda *_: done + Counter({("z2", 1, "job-x"): change == "a Job at a PPU"}))
-    events = [{"t": 0, "kind": "order", "order": 0, "id": "WO-1"}, *read_lines(folder / "events.jsonl"), message,
+    events = [{"t": 0, "kind": "order", "order": 0, "id": "WO-1"}, *read_lines(folder / "events.jsonl"), message, *other,
               {"t": 3, "kind": "ended", "order": 0, "state": "COMPLETED"}]
     for name, content in (("ics-1.jsonl", [lost, {**lost, "to": "BY_HAND" if change == "not returned" else "RETURNED"}, *book]),
                           ("events.jsonl", events), ("scenario.json", [PLAN]), ("run.json", [{
@@ -338,5 +373,8 @@ def test_a_stale_answer_needs_its_whole_proof(floor, tmp_path, monkeypatch, chan
                               "transport": "rest", "plan_sha256": "", "mock_ppus": ["z2"], "contract": "1"}])):
         (folder / name).write_text("".join(json.dumps(line) + "\n" for line in content))
     result = checks.report(folder, None if change == "no PPU log" else tmp_path / "logs")
-    assert result["verdict"] == ("PASS" if passes else "FAIL"), result["broken"]
-    assert any(rule.startswith("K8 refusal nobody expects") for rule in result["broken"]) is not passes
+    assert result["verdict"] == {True: "PASS", False: "FAIL", None: "NOT VERIFIED"}[passes], result["broken"]
+    assert any(rule.startswith("K8 refusal nobody expects") for rule in result["broken"]) is (passes is False)
+    # What is not proved is named, once, and never together with a proof.
+    named = [text for text in result["not_proved"] if old.cycle_id in text]
+    assert len(result["not_proved"]) == len(named) == (passes is None or change == "another refusal")

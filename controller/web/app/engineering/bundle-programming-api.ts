@@ -196,8 +196,12 @@ export type ProgrammingRun = {
     image_plan?: { sections: Array<{ address: number; length: number }>;
       dropped: Array<{ address: number; length: number }> } & Record<string, unknown>;
     truncated?: boolean;
-    /** What a PASS of a HEX file does not prove, e.g. "NOT VERIFIED"; shown after it. */
+    /** What a PASS does not prove, e.g. "VERIFY NOT_PERFORMED"; shown after it. */
     result_note?: string;
+    /** NOT_PERFORMED: Verify was not chosen, so nothing was read back; null: no evidence of it. */
+    verification?: "PERFORMED" | "NOT_PERFORMED" | null;
+    provider_settings?: { effective?: { pacing_us?: number; busy_check?: boolean } & Record<string, unknown> }
+      & Record<string, unknown>;
     readback_sha256: string | null;
     bytes_verified: number | null;
     expected_resource_set_sha256: string;
@@ -466,7 +470,7 @@ export type ProgrammingBatch = {
   truncation_approval?: string;
   /** Present when the HEX file holds bytes outside the Flash window. */
   truncation?: BatchTruncation;
-  /** What a PASS of a HEX file does not prove, e.g. "NOT VERIFIED"; shown after it. */
+  /** What a PASS does not prove, e.g. "VERIFY NOT_PERFORMED"; shown after it. */
   result_note?: string;
   policy: BatchPolicy;
   state: string;
@@ -722,12 +726,25 @@ export type ProfileRegion = {
 export type ProfileDocument = {
   schema: "plasma.programming-profile.v2";
   identity: { profile_id: string; part_number: string; manufacturer_icpn: string };
-  provider: { id: string; settings: { swd_clock_hz?: number } };
+  provider: { id: string; settings: { swd_clock_hz?: number; programming_pacing_us?: number; busy_check_enable?: boolean } };
   memory: { regions: ProfileRegion[] };
   workflows: Record<string, { steps: Array<Record<string, unknown>> }>;
   completion: { permitted: CompletionPolicy[] };
   hardware: { power_source: "external" | "ppu" | "fixture" };
   electrical_evidence?: { manufacturer_baseline_id: string; sha256: string };
+};
+
+export type EffectiveProgramming = { pacing_us: number; busy_check: boolean; risks: string[] };
+
+export type ParameterState = "CONFIGURABLE" | "READ_ONLY" | "PROVIDER_MANAGED" | "NOT_SUPPORTED";
+export type ProfileParameter = { name: string; state: ParameterState; value?: number; unit?: string };
+
+export type PacingRule = {
+  type: "integer"; unit: string; minimum: number; maximum: number; default: number;
+  route_value: number | null;
+  /** Of the IC manufacturer; never a limit for the user's value. */
+  manufacturer_reference?: { program_time_us: { min: number; typical: number; max: number };
+    conditions: string; source: string };
 };
 
 export type CapabilityState = "SUPPORTED" | "UNSUPPORTED" | "UNKNOWN";
@@ -740,12 +757,15 @@ export type ProfileConstraints = {
     operations: string[]; max_regions: number; editable: string[];
     backends: Record<string, CapabilityState>;
   };
-  provider_settings: Record<string, {
+  // Other settings exist only for the Providers that declare them.
+  provider_settings: Record<string, unknown> & { programming_pacing_us?: PacingRule; swd_clock_hz?: {
     type: "integer"; unit: string; minimum: number; maximum: number; multiple_of: number;
     default: number | null; provider_range: { minimum: number; maximum: number };
     manufacturer_limit: number | null; route_value: number | null; editable: boolean;
-  }>;
+  } };
   read_only_settings: Record<string, string>;
+  /** Every timing parameter and who decides it; absent: an older Manager. */
+  parameters?: ProfileParameter[];
   completion: { policies: CompletionPolicy[]; default: CompletionPolicy; route_permitted: CompletionPolicy[] };
   power_sources: Record<string, CapabilityState>;
 };
@@ -777,6 +797,8 @@ export type ProgrammingProfileView = {
   errors: string[];
   catalog?: "PRESENT" | "ABSENT" | "UNAVAILABLE";
   constraints: ProfileConstraints | null;
+  /** What a Job really runs with, and its risks (codes); null: not set. */
+  effective_programming?: EffectiveProgramming | null;
   electrical: ProfileElectrical;
   created_at?: string;
   updated_at?: string;

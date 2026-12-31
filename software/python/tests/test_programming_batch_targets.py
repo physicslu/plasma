@@ -383,6 +383,42 @@ def test_job_id_admission_window_rejection_is_blocked_not_resent(tmp_path):
     assert len(gateway.posts) == 1  # one submission, never resent
 
 
+@pytest.mark.parametrize("context, reason", [
+    ({"receipt_storage_timeout": True}, "PPU_STORAGE_NOT_ANSWERING"),
+    ({"operation_state": "DEPLOYMENT"}, "PPU_BUSY_NOT_STARTED"),
+    (None, "PPU_BUSY_NOT_STARTED"),
+])
+@pytest.mark.parametrize("not_enqueued", [True, False])
+def test_a_job_that_a_busy_ppu_did_not_start_is_no_fail(tmp_path, context, reason, not_enqueued):
+    """#1918: FAIL would count an IC that nobody touched as a bad one."""
+    batches, workflow, gateways, _ = rig(tmp_path)
+    gateway = gateways["z2"]
+    gateway.reject_sites.add(3)
+    gateway.reject_error = {"error_code": "E4010", "error_type": "PPU_BUSY", "message": "busy",
+                            "recoverable": True, "context": context}
+    relay = gateway.relay
+
+    def answer(method, path, **kwargs):
+        status, headers, raw = relay(method, path, **kwargs)
+        if method == "POST" and path == "/api/jobs" and not not_enqueued:
+            body = json.loads(raw)
+            for row in body["admissions"]:
+                if not row["accepted"]:
+                    row["not_enqueued"] = False
+            raw = json.dumps(body).encode()
+        return status, headers, raw
+
+    gateway.relay = answer
+    started = batches.start_batch(with_start(workflow, [one("z2", 2, 3)], retry_limit=2))
+    batch = batches.status_batch(started["batch"]["batch_id"])["batch"]
+    peer, refused = batch["units"]
+    assert peer["outcome"] == "PASS" and batch["counts"]["fail"] == 0
+    assert (refused["outcome"], refused["attempts"][0]["reason"]) == (
+        ("BLOCKED", reason) if not_enqueued
+        else ("OUTCOME_UNKNOWN", "JOB_REJECTION_UNTRUSTED_DO_NOT_RESUBMIT"))
+    assert len(refused["attempts"]) == len(gateway.posts) == 1  # not sent again
+
+
 def test_contradictory_admission_is_unknown_without_harming_peer(tmp_path):
     batches, workflow, gateways, _ = rig(tmp_path)
     gateway = gateways["z2"]

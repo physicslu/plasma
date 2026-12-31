@@ -9,6 +9,7 @@ import {
   listProgrammingProfiles,
   saveProgrammingProfile,
   type CompletionPolicy,
+  type EffectiveProgramming,
   type ProfileDocument,
   type ProgrammingProfileReference,
   type ProgrammingProfileView,
@@ -87,6 +88,46 @@ export function selectedProfileOf(views: ProgrammingProfileView[], selection: Pr
       ? { profile_id: view.profile_id, revision: view.revision, snapshot_sha256: view.snapshot_sha256 } : null,
     region: { address: region.address, size: region.size },
   };
+}
+
+
+
+const RISK_TEXT: Record<string, [string, string]> = {
+  BUSY_CHECK_OFF: ["BSY Check 關閉：依時間等待，不逐筆確認寫入完成；建議執行 Verify",
+    "BSY check off: waits by time and does not confirm that each write is done; Verify is recommended"],
+  BUSY_CHECK_OFF_NO_VERIFY: ["BSY Check 關閉且未選 Verify：如果有寫入未完成，仍會顯示 PASS",
+    "BSY check off and no Verify: a write that was not completed would still show PASS"],
+  PACING_BELOW_MANUFACTURER_PROGRAM_TIME: ["BSY Check 關閉，且 Pacing 低於原廠最長燒錄時間：可能漏寫；只有 Verify 能發現",
+    "BSY check off and the pacing is shorter than the manufacturer's longest program time: writes can be lost; only Verify finds that"],
+};
+
+/** One text for the check that is off: the pacing decides which one applies. */
+function shownRisks(risks: string[]): string[] {
+  return risks.includes("PACING_BELOW_MANUFACTURER_PROGRAM_TIME")
+    ? risks.filter(risk => risk !== "BUSY_CHECK_OFF") : risks;
+}
+
+function programmingText(effective: EffectiveProgramming): string {
+  return `Pacing ${effective.pacing_us} µs · BSY ${effective.busy_check ? "ON" : "OFF"}`;
+}
+
+/** The saved programming settings and their risks, for the START confirmation. */
+export function programmingRows(view: ProgrammingProfileView | null,
+  operations: readonly string[] | null, locale: string): [string, string][] {
+  const effective = view?.effective_programming;
+  if (!effective || !operations?.includes("program")) return [];
+  const unproven = !effective.busy_check && !operations.includes("verify");
+  const zh = locale === "zh-TW";
+  return [["Flash write", programmingText(effective)],
+    ...[...shownRisks(effective.risks), ...(unproven ? ["BUSY_CHECK_OFF_NO_VERIFY"] : [])].map((risk): [string, string] => [zh ? "風險" : "Risk", RISK_TEXT[risk]?.[zh ? 0 : 1] ?? risk])];
+}
+
+/** Unsaved editor values as a Job would run them; the Manager judges them again on Save. */
+function draftProgramming(settings: ProfileDocument["provider"]["settings"], longest: number | null): EffectiveProgramming {
+  const pacing = settings.programming_pacing_us ?? 0;
+  const check = (settings.busy_check_enable ?? true) || pacing === 0;
+  return { pacing_us: pacing, busy_check: check, risks: check ? [] : ["BUSY_CHECK_OFF",
+    ...(longest != null && pacing < longest ? ["PACING_BELOW_MANUFACTURER_PROGRAM_TIME"] : [])] };
 }
 
 export function ProgrammingProfileSelector({
@@ -269,6 +310,9 @@ export function ProgrammingProfileSelector({
         )}
         {summary && <small className="programmingProfileSummary" data-programming-profile-summary title={summary}>{summary}</small>}
       </div>
+      {shownRisks(selected?.view.effective_programming?.risks ?? []).map(risk => (
+        <small key={risk} className="programmingProfileDirty" role="note" data-programming-risk={risk}>{L(...(RISK_TEXT[risk] ?? [risk, risk]))}</small>
+      ))}
       {error && <small className="programmingProfileError" role="alert">{error}</small>}
       {notice && <small className="programmingProfileNotice" role="status" data-programming-profile-notice>{notice}</small>}
       {editable && draft && (
@@ -296,6 +340,7 @@ function profileSummary(view: ProgrammingProfileView, L: (zh: string, en: string
     `Route ${view.base_route_id}`,
     `Region ${hex(region.address)} + ${region.size} B`,
     `SWD ${clock ? `${clock / 1000} kHz` : L("Engine 預設", "Engine default")}`,
+    ...(view.effective_programming ? [programmingText(view.effective_programming)] : []),
     `${L("允許", "Permits")} ${view.profile.completion.permitted.join("/")}`,
     `SHA256 ${view.snapshot_sha256.slice(0, 12)}`,
   ].join(" · ");
@@ -325,6 +370,12 @@ function ProfileEditor({ draft, view, dirty, saving, disabled, onChange, onSave,
   const [clockText, setClockText] = useState(document.provider.settings.swd_clock_hz
     ? String(document.provider.settings.swd_clock_hz / 1000) : "");
 
+  const pacingRule = constraints?.provider_settings.programming_pacing_us;
+  const reference = pacingRule?.manufacturer_reference;
+  const chosenPacing = document.provider.settings.programming_pacing_us;
+  const [pacingText, setPacingText] = useState(chosenPacing == null ? "" : String(chosenPacing));
+  const effective = draftProgramming(document.provider.settings, reference?.program_time_us.max ?? null);
+
   // Client hints only: the Manager re-validates every rule on Save.
   const hints = useMemo(() => {
     const out: string[] = [];
@@ -342,12 +393,26 @@ function ProfileEditor({ draft, view, dirty, saving, disabled, onChange, onSave,
     if (clock != null && clockRule && (clock < clockRule.minimum || clock > clockRule.maximum || clock % clockRule.multiple_of)) {
       out.push(L("SWD Clock 超出 Provider 範圍", "SWD clock is outside the Provider range"));
     }
+    const pacing = parseNumber(pacingText);
+    if (pacingRule && pacingText.trim() && (pacing == null || pacing < pacingRule.minimum || pacing > pacingRule.maximum)) {
+      out.push(L(`Pacing 必須是 ${pacingRule.minimum}–${pacingRule.maximum} µs 的整數`,
+        `The pacing must be a whole number from ${pacingRule.minimum} to ${pacingRule.maximum} µs`));
+    }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft, flashWindow, clockRule, locale]);
+  }, [draft, flashWindow, clockRule, pacingRule, pacingText, locale]);
 
   function update(change: (document: ProfileDocument) => ProfileDocument, name = draft.displayName) {
     onChange({ ...draft, displayName: name, document: change(JSON.parse(JSON.stringify(document)) as ProfileDocument) });
+  }
+  /** One Provider setting; undefined removes it. Every other one stays. */
+  function setSetting(name: keyof ProfileDocument["provider"]["settings"], value: number | boolean | undefined) {
+    update(next => {
+      const others = { ...next.provider.settings };
+      delete others[name];
+      return { ...next, provider: { ...next.provider,
+        settings: value === undefined ? others : { ...others, [name]: value } } };
+    });
   }
   function setRegion(patch: Partial<typeof region>) {
     update(next => ({ ...next, memory: { regions: [{ ...next.memory.regions[0], ...patch }] } }));
@@ -425,8 +490,7 @@ function ProfileEditor({ draft, view, dirty, saving, disabled, onChange, onSave,
                 onChange={event => {
                   setClockText(event.target.value);
                   const khz = parseNumber(event.target.value);
-                  update(next => ({ ...next, provider: { ...next.provider, settings: event.target.value.trim() === "" || khz == null
-                    ? {} : { swd_clock_hz: khz * 1000 } } }));
+                  setSetting("swd_clock_hz", khz == null ? undefined : khz * 1000);
                 }} />
             </label>
             <table aria-label="SWD clock limits">
@@ -437,6 +501,43 @@ function ProfileEditor({ draft, view, dirty, saving, disabled, onChange, onSave,
                 <tr><th>{L("使用者選擇", "User value")}</th><td>{document.provider.settings.swd_clock_hz ? `${document.provider.settings.swd_clock_hz / 1000} kHz` : L("Engine 預設", "Engine default")}</td></tr>
               </tbody>
             </table>
+            {pacingRule && <>
+              <label>Programming Pacing (µs)
+                <input aria-label="Programming pacing us" inputMode="numeric" placeholder={String(pacingRule.default)} value={pacingText} disabled={disabled}
+                  onChange={event => {
+                    setPacingText(event.target.value);
+                    setSetting("programming_pacing_us", parseNumber(event.target.value) ?? undefined);
+                  }} />
+              </label>
+              <label className="programmingProfileCheck">
+                <input type="checkbox" aria-label="BSY check" disabled={disabled}
+                  checked={document.provider.settings.busy_check_enable ?? true}
+                  onChange={event => setSetting("busy_check_enable", event.target.checked)} />
+                BSY Check
+              </label>
+              <p data-effective-programming>{L("實際生效", "Effective")}: {programmingText(effective)}
+                {effective.pacing_us === 0 && document.provider.settings.busy_check_enable === false
+                  ? L("（Pacing 為 0 時一律啟用 BSY Check）", " (a pacing of 0 always turns the BSY check on)") : ""}</p>
+              {shownRisks(effective.risks).map(risk => (
+                <p key={risk} className="programmingProfileDirty" role="note" data-programming-risk={risk}>{L(...(RISK_TEXT[risk] ?? [risk, risk]))}</p>
+              ))}
+            </>}
+            <p data-manufacturer-reference>{L("原廠燒錄時間（唯讀參考）", "Manufacturer program time (read-only reference)")}: {reference
+              ? `${reference.program_time_us.min} / ${reference.program_time_us.typical} / ${reference.program_time_us.max} µs (min / typ / max) · ${reference.conditions} · ${reference.source}`
+              : "NOT_DECLARED"}</p>
+            {constraints?.parameters && (
+              <details>
+                <summary>{L("全部時序參數", "All timing parameters")}</summary>
+                <table aria-label="Timing parameters">
+                  <tbody>
+                    {constraints.parameters.map(item => (
+                      <tr key={item.name}><th>{item.name}</th><td data-parameter-state={item.state}>{item.state}</td>
+                        <td>{item.value == null ? "" : `${item.value} ${item.unit ?? ""}`}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </details>
+            )}
             <p>{L("唯讀", "Read-only")}: Target CFG {constraints?.read_only_settings.target_config} · Timeout {constraints?.read_only_settings.timeout}</p>
           </div>
         )}

@@ -15,6 +15,8 @@
  * says "early" for every half-word that is accepted before the program has taken
  * the answer "not busy, no error" for the change before it.
  *
+ * "gap" is the time in us since the half-word accepted before.
+ *
  * PLASMA_SIM_FLASH   file with the real Flash (its size is the chip's size)
  * PLASMA_SIM_FAULT   comma-separated faults, see fault() calls below
  * PLASMA_SIM_TRACE   file that gets one line per change of the Flash and reset
@@ -59,7 +61,15 @@ static bool fault(const char *name, long *n)
     return false;
 }
 
-/* The program sleeps in target time, not in real time. */
+/* The program sleeps and looks at the clock in target time, not in real time. */
+int clock_gettime(clockid_t id, struct timespec *t)
+{
+    (void)id;
+    t->tv_sec = (time_t)(t_us / 1e6);
+    t->tv_nsec = (long)((t_us - (double)t->tv_sec * 1e6) * 1e3);
+    return 0;
+}
+
 int nanosleep(const struct timespec *t, struct timespec *rest)
 {
     (void)rest;
@@ -213,8 +223,12 @@ static void accept_write(void)
 {
     if (tar < FLASH || tar >= FLASH + flash_size)
         return;
+    static double before = -1;
     if (!seen_ready)
         note("early", tar, 0);
+    if (before >= 0)
+        note("gap", tar, (uint32_t)(t_us - before + 0.001));
+    before = t_us;
     seen_ready = posted_ready = false, ++changes;
 }
 

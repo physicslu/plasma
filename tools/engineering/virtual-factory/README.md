@@ -88,7 +88,7 @@ be `FAIL` by K3; `report` judges it again.
 | `PASS` | 0 | All rules hold and all orders are complete |
 | `FAIL` | 1 | A rule is broken; `broken` says which |
 | `INCOMPLETE` | 2 | Time is over, nothing changes any more, or a person must act; `stops` says where and why |
-| `NOT VERIFIED` | 3 | The rules hold, but there was no log of the PPUs (`--ppu-logs`), or a planned fault never came, as far as is known |
+| `NOT VERIFIED` | 3 | No rule is broken, but there was no log of the PPUs (`--ppu-logs`), a planned fault never came, as far as is known, or only the deleted first part of the log of the Manager can prove K8 (`not_proved`). Not a PASS and no acceptance |
 | | 4 | Refused before anything was started. Or `is not judged`: the run is over, but the Manager did not answer the judge; use `report` |
 
 ## Scenario
@@ -170,7 +170,7 @@ Mock PPUs say nothing about a real line.
 | K5 | No IC was taken out without permission |
 | K6 | No UNKNOWN reached a bin |
 | K7 | The order ended and no IC is left inside |
-| K8 | No refusal that a correct machine does not get, and no wrong answer to a planned fault. `handler_event_stale` is expected only with the whole proof: it answers a `PresentationReady`; its IC only came back; the accounts of the Manager and the PPUs agree and its load never got a Job; and the log of the Manager shows that a session start gave this Site another number. For this the folder of `--ppu-logs` must also hold the `production-log` folder of one Manager, whole: no line missing, twice, cut or unreadable, every durable group complete, from the acceptance of the order to its end, with the RUN.INTENT of each of its Jobs. A log with a gap cannot show that something did not happen, so without this the run is `FAIL` |
+| K8 | No refusal that a correct machine does not get, and no wrong answer to a planned fault. `handler_event_stale` is expected only with the whole proof: it answers a `PresentationReady`; its IC only came back; the accounts of the Manager and the PPUs agree and its load never got a Job; and the log of the Manager shows that a session start gave this Site another number. For this the folder of `--ppu-logs` must also hold the `production-log` folder of one Manager, whole: no line missing, twice, cut or unreadable, every durable group complete, from the acceptance of the order to its end, with the RUN.INTENT of each of its Jobs. A log with a gap cannot show that something did not happen, so without this the run is `FAIL`. One exception, `NOT VERIFIED`: the Manager deletes its oldest log files in a long run. It applies only when the first line that is left shows that the Manager opened this file after a complete one, the order was open then, the load is not in the rest of the log, the rest is whole and has the RUN.INTENT of each Job that began in it, and no other rule is broken. For a full proof give the permanent copy: put the files of `production-history` into a folder named `production-log` |
 
 The Mock PPUs log which Jobs they took, not their results: a PASS that the PPU and
 the Manager both report wrongly is not found.
