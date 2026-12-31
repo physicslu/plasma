@@ -59,6 +59,8 @@ class FleetPoller:
         #: Work run after every poll round, on this thread (UEL-01 CR09: the
         #: event log's idle flush). A failure never stops polling.
         self.after_poll: list[Callable[[], Any]] = []
+        if hasattr(source, "stopping"):     # a long round then starts no more reads
+            source.stopping = self._stop_event.is_set
 
     def start(self, *, prime_cache: bool = True) -> None:
         """Start periodic polling.
