@@ -16,6 +16,21 @@ This page owns the current API-first provisioning and update route for a PYNQ-Z2
 | DEPLOYMENT | Held from upload create through commit, install, restart and verification by one owner (API upload/transaction, FPGA resolve or local Coordinator). New Reservations are refused. Success → BOOTING; failure, worker exit or a dead owner process → RECOVERY. An upload or B2 hold with no running transaction expires (120 s idle / 1800 s) to BOOTING. |
 | RECOVERY | No programming. POST is retried every 30 s (PASS → BOOTING → IDLE). Authorized Force Deployment → DEPLOYMENT through the same engine. |
 
+**Free space (#2050).** The PPU refuses what its disk cannot hold, before it changes anything. The values are in one place, `ps/bootstrap/ppu-bootstrap.py`; `force` and a Mock PPU follow the same rule.
+
+| When | Free space needed |
+|---|---|
+| Before an upload | 8 × upload size + 1 GiB |
+| Before a kept upload is used again | 7 × upload size + 1 GiB (the archive is already there) |
+| Before a Bundle is installed | size of its files + 1 GiB; only 1 GiB when it is already stored |
+| Before a Runtime Kit is unpacked | its unpacked size + 1 GiB |
+| Before a Runtime Kit is installed | 2 × unpacked size of its three artifacts + 1 GiB |
+
+- The 8 is made of: compressed archive 1, temporary files 4, installed files 3. It is an estimate from one Runtime Kit (7.3 times its size), not a guarantee for later packages. That is why the installation measures again with real sizes.
+- 1 GiB is the reserve. New Jobs stop at the same level.
+- Uploads, temporary files and the product may be on different file systems. Then each one is asked only for its own part. The reserve counts once for each file system with uploads or the product; a separate temporary one needs no reserve.
+- The answer has `code`, `free_bytes` and `required_bytes`. Codes: `UPLOAD_STORAGE_INSUFFICIENT`, `UPLOAD_STORAGE_UNKNOWN` (free space cannot be read), `UPLOAD_STORAGE_WRITE_FAILED` (the disk failed during the upload; send it again), `INSTALL_STORAGE_INSUFFICIENT`, `INSTALL_STORAGE_UNKNOWN`. None of them needs a recovery.
+
 **Atomic admission.** Bootstrap publishes DEPLOYMENT under the gate lock, then observes the Runtime's coherent `status` snapshot (Reservation, execution lease, quiesce under one `_execution_lock`) over the existing control socket and reverts if the Runtime is busy. The Runtime admits a Reservation only while the gate reads IDLE, under that same `_execution_lock`; an absent or unreadable gate is not IDLE. Exactly one side wins a simultaneous request. Different PPUs are independent. Bootstrap's `mutation_lock` (upload/chunk/commit/retention), the restart fence, `deployment.lock` and the journals are unchanged and are not the Operation State.
 
 **POST (host observation).** Aggregates the existing checks: deployment journal and Coordinator safety, Runtime Release identity/integrity, control-plane and Site Worker/adapter compatibility, Runtime admission snapshot, Gateway readiness with G13 bound to this Bootstrap (`ppu_runtime_local_readiness.py`), controller authentication, Site seals and unknown safety observations. FPGA and programming-engine evidence are reported, not required. A systemd-active or Runtime-running service is not POST PASS; POST never claims electrical SAFE_OFF or FPGA qualification.

@@ -185,7 +185,7 @@ class DirectSSHAuthenticatedBootstrap:
                     }
                     message = error.get("message")
                     if type(message) is str:
-                        reason = reasons.get(message, "")
+                        reason = reasons.get(message) or self.module.storage_reason(data)[1:]
             raise self.module.DeploymentAPIError(
                 f"API_HTTP_REJECTED:{status}" + (":" + reason if reason else "")
             )

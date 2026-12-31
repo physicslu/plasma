@@ -490,3 +490,81 @@ def test_request_proofs_never_accept_a_foreign_image_identity(tmp_path):
         receipt["manifest_sha256"] = hashlib.sha256((root / "manifest.json").read_bytes()).hexdigest()
     with pytest.raises(assets.AssetSetError, match="ASSET_HANDOFF_FPGA_MANIFEST_INCOMPATIBLE"):
         assets.resolve_staged_fpga_handoff(co.paths.product_root, sha, _proofs={})
+
+
+def _rewrite(root, change):
+    """A stored Set whose own Manifest was changed after the installation."""
+    path = root / "manifest.json"
+    manifest = json.loads(path.read_text())
+    package = next(p for p in manifest["packages"] if p["kind"] == "fpga-image")
+    entry = next(f for f in package["files"] if f["path"].endswith("image.json"))
+    change(root, manifest, package, entry)
+    path.chmod(0o600)
+    path.write_text(json.dumps(manifest))
+
+
+def _outside(root, where):
+    """A well-formed FPGA Manifest that does not belong to this Package."""
+    where.parent.mkdir(parents=True, exist_ok=True)
+    value = json.loads((root / "payload/packages/custom-swd/fpga/image.json").read_text())
+    where.write_text(json.dumps({**value, "image_id": "OUTSIDE"}))
+    return where
+
+
+def _linked(root, manifest, package, entry):
+    outside = _outside(root, root.parents[2] / "outside/image.json")
+    (root / "payload/packages/custom-swd").chmod(0o755)
+    (root / "payload/packages/custom-swd/link").symlink_to(outside.parent)
+    entry["path"] = "payload/packages/custom-swd/link/image.json"
+
+
+BAD_MANIFESTS = {
+    "absolute": lambda r, m, p, e: e.update(path=str(_outside(r, r.parents[2] / "outside/image.json"))),
+    "parent": lambda r, m, p, e: (_outside(r, r.parents[2] / "outside/image.json"),
+                                  e.update(path="../../../outside/image.json")),
+    "parent-inside-the-prefix": lambda r, m, p, e: (
+        _outside(r, r.parents[2] / "outside/image.json"),
+        e.update(path="payload/packages/custom-swd/../../../../../../outside/image.json")),
+    "another-set": lambda r, m, p, e: (_outside(r, r.parent / ("f" * 64) / "image.json"),
+                                       e.update(path="../" + "f" * 64 + "/image.json")),
+    "another-package": lambda r, m, p, e: (_outside(r, r / "payload/packages/other/image.json"),
+                                           e.update(path="payload/packages/other/image.json")),
+    "linked-folder": _linked,
+    "image-outside": lambda r, m, p, e: next(
+        f for f in p["files"] if f["path"].endswith(".bin")).update(path="/etc/swd.bin"),
+    "path-type": lambda r, m, p, e: e.update(path=7),
+    "sha256": lambda r, m, p, e: e.update(sha256="nonsense"),
+    "size": lambda r, m, p, e: e.update(size="big"),
+    "negative-size": lambda r, m, p, e: e.update(size=-1),
+    "entry-type": lambda r, m, p, e: p["files"].append("payload/packages/custom-swd/x.json"),
+    "files-type": lambda r, m, p, e: p.update(files={}),
+    "schema": lambda r, m, p, e: m.update(schema="plasma.ppu.bundle.v2"),
+}
+
+
+@pytest.mark.parametrize("kind", BAD_MANIFESTS)
+def test_the_list_reads_nothing_outside_a_stored_set(tmp_path, monkeypatch, kind):
+    """#2050: the light list must not follow a damaged Manifest out of its Set."""
+    co, sha, *_ = fixture(tmp_path)
+    product = co.paths.product_root
+    bad, good = _copies(product, sha, 2)
+    root = product / "assets/staged" / bad
+    _rewrite(root, BAD_MANIFESTS[kind])
+    read, read_json = [], assets._json_file
+    monkeypatch.setattr(assets, "_json_file", lambda path, **kw: (read.append(path), read_json(path, **kw))[1])
+    listed = assets.fpga_library(product, verify={sha})
+    assert {e["asset_set_sha256"] for e in listed} == {sha, good}
+    assert "OUTSIDE" not in {e["image_id"] for e in listed}
+    assert [path for path in read if bad in str(path) or "outside" in str(path)] == [root / "manifest.json"]
+    with pytest.raises(assets.AssetSetError):                      # every use still refuses it, as before
+        assets.verify_staged(product, bad)
+
+
+def test_a_manifest_nested_too_deep_costs_only_its_own_set(tmp_path):
+    co, sha, *_ = fixture(tmp_path)
+    product = co.paths.product_root
+    bad, good = _copies(product, sha, 2)
+    path = product / "assets/staged" / bad / "manifest.json"
+    path.chmod(0o600)
+    path.write_text("[" * 60000)
+    assert {e["asset_set_sha256"] for e in assets.fpga_library(product, verify={sha})} == {sha, good}

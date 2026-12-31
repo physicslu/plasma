@@ -393,7 +393,7 @@ def test_factory_admission_without_device_owned_target_is_denied(tmp_path: Path)
 # --------------------------------------------- DEP-B B03 Factory Image / First Boot
 
 
-def _factory_kit(base: Path) -> tuple[Path, Path]:
+def _factory_kit(base: Path, content=str.encode) -> tuple[Path, Path]:
     import tarfile
     name = "plasma-z2-ps-kit-0.2.1-aaaaaaaaaaaa"
     base.mkdir(parents=True, exist_ok=True)
@@ -409,9 +409,9 @@ def _factory_kit(base: Path) -> tuple[Path, Path]:
     for artifact in ("plasma-ppu-0.2.1-aaaaaaaaaaaa-linux-armv7l.tar.gz",
                      "plasma-python-3.12.13-linux-armv7l.tar.gz",
                      "plasma-openocd-0.12.0-aaaaaaaaaaaa-linux-armv7l.tar.gz"):
-        (root / "artifacts" / artifact).write_bytes(artifact.encode())
+        (root / "artifacts" / artifact).write_bytes(content(artifact))
         (root / "artifacts" / (artifact + ".sha256")).write_text(
-            f"{hashlib.sha256(artifact.encode()).hexdigest()}  {artifact}\n")
+            f"{hashlib.sha256(content(artifact)).hexdigest()}  {artifact}\n")
     sums = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.relative_to(root).as_posix()}"
             for p in sorted(root.rglob("*")) if p.is_file()]
     (root / "SHA256SUMS").write_text("\n".join(sums) + "\n")

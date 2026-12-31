@@ -1269,3 +1269,134 @@ def test_a_failed_cleanup_never_changes_the_activation(tmp_path, monkeypatch):
     monkeypatch.setattr(h.co, "_asset_helper", lambda: helper)
     receipt = h.co.execute_bundle_v3_install(load_request(archive, digest, fpga_load=False, mode="activate"))
     assert receipt["result"] == "PASS" and h.co.journal.read().state == "asset_set_active"
+
+
+def _record(product, **changes):
+    active = product / "assets/active.json"
+    record = {**json.loads(active.read_text()), **changes}
+    active.chmod(0o600)
+    active.write_text(json.dumps({k: v for k, v in record.items() if v != "ABSENT"}))
+
+
+@pytest.mark.parametrize("damage", [
+    "schema", "no-schema", "no-generation", "generation-zero", "empty", "dot", "parent", "uppercase", "newline",
+    "number", "linked", "empty-folder", "content", "previous-not-stored", "previous-linked", "previous-number",
+    "previous-parent", "record-linked"])
+def test_a_doubtful_active_record_removes_no_set(tmp_path, damage):
+    """#2050: with a damaged record the clean-up took the Active Set itself."""
+    archive, digest, _bin, _ = fpga_bundle(tmp_path)
+    h = Harness(tmp_path)
+    product = h.co.paths.product_root
+    staged = product / "assets/staged"
+    h.co.execute_bundle_v3_install(load_request(archive, digest, fpga_load=False, mode="activate"))
+    previous, linked, empty = "1" * 64, "8" * 64, "9" * 64
+    _older_sets(product, [previous, "2" * 64, "3" * 64])
+    os.utime(staged / digest, (0, 0))                                   # Active is the oldest
+    unfinished = staged / ("." + "e" * 64 + ".removed")
+    unfinished.mkdir()
+    _record(product, previous_asset_set_sha256=previous)
+    if damage in ("linked", "previous-linked"):
+        (staged / linked).symlink_to(staged / (digest if damage == "linked" else previous))
+    elif damage == "empty-folder":
+        (staged / empty).mkdir()
+    elif damage == "content":
+        target = next((staged / digest).rglob("swd.bin"))
+        target.chmod(0o600)
+        target.write_bytes(b"damaged")
+    elif damage == "record-linked":
+        (product / "assets/active.json").rename(product / "elsewhere.json")
+        (product / "assets/active.json").symlink_to(product / "elsewhere.json")
+    _changes = {
+        "schema": {"schema": "other"}, "no-schema": {"schema": "ABSENT"}, "no-generation": {"generation": "ABSENT"},
+        "generation-zero": {"generation": 0}, "empty": {"asset_set_sha256": ""}, "dot": {"asset_set_sha256": "."},
+        "parent": {"asset_set_sha256": "../staged"}, "uppercase": {"asset_set_sha256": digest.upper()},
+        "newline": {"asset_set_sha256": digest + "\n"}, "number": {"asset_set_sha256": 5},
+        "linked": {"asset_set_sha256": linked}, "empty-folder": {"asset_set_sha256": empty},
+        "previous-not-stored": {"previous_asset_set_sha256": "7" * 64},
+        "previous-linked": {"previous_asset_set_sha256": linked},
+        "previous-number": {"previous_asset_set_sha256": 5},
+        "previous-parent": {"previous_asset_set_sha256": "../staged"}}
+    if damage in _changes:
+        _record(product, **_changes[damage])
+    before = _stored(product)
+    with pytest.raises(assets.AssetSetError):
+        assets.prune_staged(product, runtime_quiesced=True, limit=1)
+    assert _stored(product) == before and digest in before and unfinished.name in before
+
+
+def test_an_unfinished_removal_ends_and_foreign_names_stay(tmp_path):
+    archive, digest, _bin, _ = fpga_bundle(tmp_path)
+    h = Harness(tmp_path)
+    product = h.co.paths.product_root
+    staged = product / "assets/staged"
+    h.co.execute_bundle_v3_install(load_request(archive, digest, fpga_load=False, mode="activate"))
+    (staged / ("." + "e" * 64 + ".removed")).mkdir()
+    foreign = [staged / ".notes.removed", staged / ("." + "f" * 64 + ".removed")]
+    foreign[0].mkdir()
+    foreign[1].symlink_to(product)
+    assert assets.prune_staged(product, runtime_quiesced=True) == []
+    assert _stored(product) == {digest, *(path.name for path in foreign)}
+
+
+def test_a_cleanup_without_work_hashes_nothing(tmp_path, monkeypatch):
+    archive, digest, _bin, _ = fpga_bundle(tmp_path)
+    h = Harness(tmp_path)
+    product = h.co.paths.product_root
+    h.co.execute_bundle_v3_install(load_request(archive, digest, fpga_load=False, mode="activate"))
+    monkeypatch.setattr(assets, "_digest", lambda path: pytest.fail(f"hashed {path}"))
+    assert assets.prune_staged(product, runtime_quiesced=True) == []
+
+
+# --- Free space before the installation (#2050) ----------------------------
+
+
+def _free(monkeypatch, value):
+    """The free space of every disk of this test; an exception: it cannot be read."""
+    def usage(_path):
+        if isinstance(value, Exception):
+            raise value
+        return SimpleNamespace(total=2 ** 40, used=0, free=value)
+    monkeypatch.setattr("shutil.disk_usage", usage)
+
+
+def _unpacked(archive):
+    import zipfile
+    with zipfile.ZipFile(archive) as source:
+        return sum(info.file_size for info in source.infolist() if info.filename != "manifest.json")
+
+
+@pytest.mark.parametrize("missing,code", [(0, None), (1, "INSTALL_STORAGE_INSUFFICIENT"),
+                                          (OSError("no answer"), "INSTALL_STORAGE_UNKNOWN")])
+def test_a_bundle_is_installed_only_with_its_own_size_and_the_reserve_free(tmp_path, monkeypatch, missing, code):
+    archive, digest, _bin, _ = fpga_bundle(tmp_path)
+    h = Harness(tmp_path)
+    needed = _unpacked(archive) + 1024 ** 3
+    _free(monkeypatch, missing if isinstance(missing, Exception) else needed - missing)
+    request = load_request(archive, digest, fpga_load=False, mode="activate")
+    if code is None:
+        assert h.co.execute_bundle_v3_install(request)["result"] == "PASS"
+        return
+    with pytest.raises(engine.DeploymentError, match=code):
+        h.co.execute_bundle_v3_install(request)
+    record = h.co.journal.read()
+    assert (record.state, record.error_code) == ("verify_failed", code)      # never recovery_required
+    refusal = json.loads(record.error_message)
+    assert refusal["required_bytes"] == needed
+    assert refusal["free_bytes"] == (None if isinstance(missing, Exception) else needed - 1)
+    assert "journal:staging" not in h.events and h.active()["state"] == "EMPTY"
+    assert not (h.co.paths.product_root / "assets/staged").exists()
+    _free(monkeypatch, needed)                                               # space again: no recovery needed
+    assert h.co.execute_bundle_v3_install(request)["result"] == "PASS"
+
+
+def test_a_stored_bundle_needs_only_the_reserve(tmp_path, monkeypatch):
+    archive, digest, _bin, _ = fpga_bundle(tmp_path)
+    h = Harness(tmp_path)
+    h.co.execute_bundle_v3_install(load_request(archive, digest, fpga_load=False))
+    _free(monkeypatch, 1024 ** 3)
+    again = load_request(archive, digest, fpga_load=False, mode="activate")
+    assert h.co.execute_bundle_v3_install(again)["result"] == "PASS"
+    _free(monkeypatch, 1024 ** 3 - 1)
+    with pytest.raises(engine.DeploymentError, match="INSTALL_STORAGE_INSUFFICIENT"):
+        h.co.execute_bundle_v3_install(again)
+    assert h.active()["asset_set_sha256"] == digest

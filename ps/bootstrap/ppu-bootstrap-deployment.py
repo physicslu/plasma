@@ -1876,6 +1876,16 @@ class DeploymentCoordinator:
                     error_message=type(exc).__name__,
                 )
                 raise DeploymentError("B3_BUNDLE_VERIFICATION_DENIED") from exc
+            # The disk can fill up after the upload was admitted. The Manifest
+            # now gives the real size; a stored Set is not written again.
+            policy = _load_installer(Path(__file__).with_name("ppu-bootstrap.py"))
+            stored = self.paths.product_root / "assets/staged" / bundle.archive_sha256
+            refusal = policy.storage_refusal("INSTALL", {
+                self.paths.product_root: 0 if stored.is_dir() else sum(item.size for item in bundle.files)})
+            if refusal is not None:
+                self.journal.write(record, "verify_failed", error_code=refusal["code"],
+                                   error_message=json.dumps(refusal, sort_keys=True))
+                raise DeploymentError(policy.storage_message(refusal))
             try:
                 self.journal.write(record, "staging")
                 evidence = install(

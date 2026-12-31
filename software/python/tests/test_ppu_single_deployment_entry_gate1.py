@@ -935,3 +935,117 @@ def test_os_phase_never_proves_runtime_completion_or_safe_failure(tmp_path, phas
     paths.coordinator_lock.touch(mode=0o600)
     assert bootstrap._coordinator_safe_failure(paths, tx, None) is None
     assert bootstrap._recover_interrupted_api_deployment(paths)["state"] == "recovery_required"
+
+
+# --- Free space before a Runtime Kit is installed (#2050) --------------------
+
+GIB = 1024 ** 3
+NESTED = 300_000
+
+
+def _packed(name: str) -> bytes:
+    """An artifact that unpacks to ``NESTED`` bytes, the same bytes every time."""
+    import gzip
+    import io
+    import tarfile
+    raw = io.BytesIO()
+    with gzip.GzipFile(fileobj=raw, mode="wb", mtime=0) as packed, tarfile.open(fileobj=packed, mode="w") as tar:
+        info = tarfile.TarInfo(name + "/file")
+        info.size = NESTED
+        tar.addfile(info, io.BytesIO(bytes(NESTED)))
+    return raw.getvalue()
+
+
+@pytest.fixture
+def real_kit(tmp_path, monkeypatch):
+    """A Kit that verifies. Nothing is installed: the tooling call is counted."""
+    from .test_ppu_bootstrap_core import _factory_kit
+    kit, sidecar = _factory_kit(tmp_path / "kit", _packed)
+    installed = []
+    monkeypatch.setattr(kit_tool, "install_verified_kit",
+                        lambda *a, **k: installed.append(1) or {"result": "PASS"})
+    product = tmp_path / "opt/plasma"
+    args = ["deploy", str(kit), "--sidecar", str(sidecar), "--gateway-host", "127.0.0.1",
+            "--ppu-id", "p", "--facility-id", "f", "--product-root", str(product)]
+    return SimpleNamespace(args=args, installed=installed, product=product,
+                           unpacked=kit_tool._unpacked_size(kit))
+
+
+def _free(monkeypatch, value):
+    def usage(_path):
+        if isinstance(value, Exception):
+            raise value
+        return SimpleNamespace(free=value)
+    monkeypatch.setattr("shutil.disk_usage", usage)
+
+
+def _storage_line(output: str) -> dict:
+    line = next(x for x in output.splitlines() if x.startswith(kit_tool.PREINSTALL_REFUSAL_PREFIX))
+    return json.loads(line.removeprefix(kit_tool.PREINSTALL_REFUSAL_PREFIX))
+
+
+def test_a_kit_is_installed_only_with_its_real_size_and_the_reserve_free(real_kit, monkeypatch, capsys):
+    needed = 2 * 3 * NESTED + GIB                      # each artifact: once temporary, once installed
+    _free(monkeypatch, needed)
+    assert kit_tool.main(real_kit.args) == 0 and real_kit.installed == [1]
+    capsys.readouterr()
+    for free, code, required in ((needed - 1, "INSTALL_STORAGE_INSUFFICIENT", needed),
+                                 (real_kit.unpacked + GIB - 1, "INSTALL_STORAGE_INSUFFICIENT",
+                                  real_kit.unpacked + GIB),       # not even room to unpack the Kit
+                                 (OSError("no answer"), "INSTALL_STORAGE_UNKNOWN", real_kit.unpacked + GIB)):
+        _free(monkeypatch, free)
+        assert kit_tool.main(real_kit.args) == kit_tool.EXIT_PREINSTALL_REFUSED
+        line = _storage_line(capsys.readouterr().out)
+        assert (line["component"], line["mutation"], line["code"], line["required_bytes"]) == (
+            "storage", False, code, required)
+        assert line["free_bytes"] == (None if isinstance(free, Exception) else free)
+    assert real_kit.installed == [1] and not real_kit.product.exists()
+
+
+@pytest.mark.parametrize("where", ["mkdtemp", "copyfileobj"])
+def test_a_full_disk_while_a_kit_is_unpacked_is_a_preinstall_refusal(real_kit, monkeypatch, capsys, where):
+    def full(*_args, **_kwargs):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr({"mkdtemp": "tempfile.mkdtemp", "copyfileobj": "shutil.copyfileobj"}[where], full)
+    assert kit_tool.main(real_kit.args) == kit_tool.EXIT_PREINSTALL_REFUSED
+    assert "No space left on device" in capsys.readouterr().err and not real_kit.installed
+
+
+def test_the_record_keeps_the_storage_reason_of_a_refused_kit(real_kit, tmp_path, monkeypatch, capsys):
+    """The real Kit answer through the real runner and worker."""
+    _free(monkeypatch, 5)
+    assert kit_tool.main(real_kit.args) == 3
+    output = capsys.readouterr()
+    paths = bootstrap.ServicePaths(state_root=tmp_path / "bootstrap", machine_id_path=machine_id_file(tmp_path),
+                                   product_root=tmp_path / "opt", kit_tool=tmp_path / "ppu-bootstrap-kit.py")
+    paths.kit_tool.write_text("# inert fixture", encoding="utf-8")
+    _coordinator_record(paths, "runtime_active")
+    _product_current(paths)
+    monkeypatch.setattr(bootstrap.subprocess, "run", lambda *a, **k: SimpleNamespace(
+        returncode=3, stdout=output.out + output.err))
+
+    def runner(paths, upload_id, request):
+        upload = bootstrap._upload_paths(paths, upload_id)
+        upload.committed.write_bytes(b"fixture")
+        upload.sidecar.write_text("fixture", encoding="utf-8")
+        return bootstrap.run_deployment_subprocess(paths, upload_id, request)
+
+    server = _host_only_server(paths, runner)
+    _, record = _submit_host_only_runtime(server, paths)
+    assert (record["state"], record["error_code"]) == ("failed", "kit_preinstall_refused")
+    assert record["result"]["storage"] == {
+        "code": "INSTALL_STORAGE_INSUFFICIENT", "free_bytes": 5, "required_bytes": real_kit.unpacked + GIB,
+        "path": record["result"]["storage"]["path"]}
+    # No recovery is needed: the next deployment is accepted.
+    ppu_operation_state.publish(paths)
+    server.deployment_runner = lambda paths, upload_id, request: (
+        _active_runtime_journal(paths, api_id=request["api_transaction_id"]),
+        {"result": "PASS", "kit_release_id": "0.4.0-abcdef123456"})[1]
+    assert _submit_host_only_runtime(server, paths)[1]["state"] == "succeeded"
+
+
+@pytest.mark.parametrize("message,storage", [
+    ('{"code": "INSTALL_STORAGE_INSUFFICIENT", "free_bytes": 5, "required_bytes": 9, "path": "/opt/plasma"}', True),
+    ("B3_EXISTING_FILE_MISMATCH", False), (None, False), ("[1]", False), ('{"code": "OTHER"}', False)])
+def test_a_refused_bundle_installation_is_a_known_failure_with_its_reason(message, storage):
+    assert bool(bootstrap._storage_detail(message)) is storage

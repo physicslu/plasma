@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -20,6 +21,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import zlib
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Sequence
@@ -37,6 +39,8 @@ class BootstrapKitError(RuntimeError):
 class KitPreinstallRefused(BootstrapKitError):
     """Refused before any target mutation: kit verification, or a structured
     pre-install refusal reported by the kit's own install tooling."""
+
+    storage: dict[str, object] | None = None  # when the disk was the reason
 
 
 # Exit code reserved for a refusal proven to precede any target mutation.
@@ -114,7 +118,29 @@ def _safe_member(name: str) -> PurePosixPath:
     return pure
 
 
-def _extract(artifact: Path, destination: Path) -> Path:
+def _require_storage(product_root: Path, *, installed: int, temporary: int) -> None:
+    """The Bootstrap's own storage policy, before anything is changed."""
+    spec = importlib.util.spec_from_file_location(
+        "plasma_kit_storage_policy", Path(__file__).with_name("ppu-bootstrap.py"))
+    policy = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = policy
+    spec.loader.exec_module(policy)
+    refusal = policy.storage_refusal("INSTALL", {product_root: installed}, temporary=temporary)
+    if refusal is not None:
+        refused = KitPreinstallRefused(policy.storage_message(refusal))
+        refused.storage = refusal
+        raise refused
+
+
+def _unpacked_size(artifact: Path) -> int:
+    try:
+        with tarfile.open(artifact, "r:gz") as archive:
+            return sum(member.size for member in archive if member.isfile())
+    except (OSError, EOFError, zlib.error, tarfile.TarError) as exc:
+        raise BootstrapKitError(f"cannot read the unpacked size of {artifact.name}: {exc}") from exc
+
+
+def _extract(artifact: Path, destination: Path, product_root: Path | None = None) -> Path:
     destination.mkdir(parents=True, exist_ok=False)
     roots: set[str] = set()
     seen: set[str] = set()
@@ -125,7 +151,11 @@ def _extract(artifact: Path, destination: Path) -> Path:
     except (OSError, tarfile.TarError) as exc:
         raise BootstrapKitError(f"cannot open Z2 PS kit: {exc}") from exc
     with archive:
-        for member in archive.getmembers():
+        members = archive.getmembers()
+        if product_root is not None:
+            _require_storage(product_root, installed=0,
+                             temporary=sum(member.size for member in members if member.isfile()))
+        for member in members:
             pure = _safe_member(member.name)
             roots.add(pure.parts[0])
             canonical = pure.as_posix()
@@ -211,13 +241,16 @@ def _single_pair(artifacts: Path, pattern: str, label: str) -> tuple[Path, Path]
     return artifact, sidecar
 
 
-def verify_kit(artifact: Path, *, sidecar: Path, extract_to: Path) -> VerifiedKit:
+def verify_kit(artifact: Path, *, sidecar: Path, extract_to: Path,
+               product_root: Path | None = None) -> VerifiedKit:
+    """``product_root``: the Kit is verified in order to be installed there, so
+    the free space is checked too, first for the Kit and then for its content."""
     artifact = artifact.resolve()
     sidecar = sidecar.resolve()
     if not artifact.is_file() or not sidecar.is_file():
         raise BootstrapKitError("Z2 PS kit artifact and sidecar are required")
     digest = _verify_sidecar(artifact, sidecar)
-    root = _extract(artifact, extract_to)
+    root = _extract(artifact, extract_to, product_root)
     _verify_internal_hashes(root)
     release_id = root.name[len(KIT_PREFIX) :]
     if not release_id or "/" in release_id or "\\" in release_id:
@@ -244,6 +277,11 @@ def verify_kit(artifact: Path, *, sidecar: Path, extract_to: Path) -> VerifiedKi
     openocd_artifact, openocd_sidecar = _single_pair(
         artifacts, "plasma-openocd-*-linux-armv7l.tar.gz", "OpenOCD"
     )
+    if product_root is not None:
+        # The installation unpacks each artifact once more and keeps one copy.
+        # An installed Python or engine that stays is not subtracted.
+        size = sum(map(_unpacked_size, (ppu_artifact, python_artifact, openocd_artifact)))
+        _require_storage(product_root, installed=size, temporary=size)
     return VerifiedKit(
         root=root,
         release_id=release_id,
@@ -365,10 +403,17 @@ def deploy_kit(
     product_root: Path = Path("/opt/plasma"),
     api_transaction_id: str | None = None,
 ) -> dict[str, object]:
-    with tempfile.TemporaryDirectory(prefix="plasma-bootstrap-kit-") as temporary:
+    try:
+        scratch = tempfile.TemporaryDirectory(prefix="plasma-bootstrap-kit-")
+    except OSError as exc:
+        raise KitPreinstallRefused(f"no temporary folder: {exc}") from exc
+    with scratch as temporary:
         try:
-            kit = verify_kit(artifact, sidecar=sidecar, extract_to=Path(temporary) / "kit")
-        except BootstrapKitError as exc:
+            kit = verify_kit(artifact, sidecar=sidecar, extract_to=Path(temporary) / "kit",
+                             product_root=product_root)
+        except KitPreinstallRefused:
+            raise
+        except (BootstrapKitError, OSError) as exc:  # a full disk too: only the temporary folder was written
             raise KitPreinstallRefused(str(exc)) from exc
         return install_verified_kit(
             kit,
@@ -432,6 +477,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps(result, indent=2, sort_keys=True))
         return 0
     except KitPreinstallRefused as exc:
+        if exc.storage is not None:
+            print(PREINSTALL_REFUSAL_PREFIX + json.dumps(
+                {"component": "storage", "mutation": False, **exc.storage}, sort_keys=True))
         print(f"ppu-bootstrap-kit: preinstall refused: {exc}", file=sys.stderr)
         return EXIT_PREINSTALL_REFUSED
     except BootstrapKitError as exc:

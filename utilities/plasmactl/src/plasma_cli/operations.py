@@ -463,7 +463,8 @@ def ppu_submit(manager_config: Path, alias: str, artifact: Path | None, digest: 
             if journal.data.get("stage") != "upload_create":
                 journal.save(submission="OUTCOME_UNKNOWN", reason=str(exc))
                 return dict(journal.data), EXIT_UNKNOWN
-            journal.save(submission="REFUSED", reason=str(exc))
+            journal.save(submission="REFUSED", reason=str(exc),
+                         **({"message": exc.message} if exc.message else {}))
             return dict(journal.data), EXIT_NOT_ACCEPTED
         except (ManagerUnknown, FleetError, KeyError, TypeError, OSError) as exc:
             journal.save(submission="OUTCOME_UNKNOWN", reason=type(exc).__name__)
