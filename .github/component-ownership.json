@@ -326,6 +326,7 @@
     {"source": "tools/qualification/ppu-network-phase2-acceptance.py", "component": "tools.qualification"},
     {"source": "scripts/ppu-release.py", "component": "tools.packaging"},
     {"source": "scripts/ppu-runtime.py", "component": "tools.packaging"},
+    {"source": "scripts/programmer-package.py", "component": "tools.packaging"},
     {"source": "ps/utilities/install/ppu-z2-installer.py", "component": "ppu.ps.install"},
     {"source": "ps/runtime/ppu_asset_execution.py", "component": "ppu.ps.runtime"},
     {"source": "scripts/ppu_asset_set.py", "component": "ppu.ps.runtime"},
