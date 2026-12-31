@@ -55,8 +55,7 @@ def main() -> None:
     parser.add_argument("--release-artifact", required=True, type=Path)
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument("--winsw-exe", type=Path)
-    parser.add_argument("--python-runtime-dir", type=Path)
-    parser.add_argument("--node-runtime-dir", type=Path)
+    parser.add_argument("--runtime-archives", type=Path)
     args = parser.parse_args()
     if os.environ.get("GITHUB_ACTIONS") != "true" or not os.environ.get("RUNNER_TEMP"):
         parser.error("rollback fixture is restricted to disposable GitHub Actions runners")
@@ -77,7 +76,7 @@ def main() -> None:
         builder._stage_scripts = stage_failure
         artifact = builder.build_pkg(repo_root=ROOT, release_artifact=args.release_artifact, output_dir=output)
     elif sys.platform == "win32":
-        if not all((args.winsw_exe, args.python_runtime_dir, args.node_runtime_dir)):
+        if not all((args.winsw_exe, args.runtime_archives)):
             parser.error("Windows fixture requires pinned native runtime inputs")
         builder = _load("windows-control-station-msi.py")
         generate = builder.generate_wix_source
@@ -90,8 +89,7 @@ def main() -> None:
         builder.generate_wix_source = generate_failure
         artifact = builder.build_msi(repo_root=ROOT, release_artifact=args.release_artifact,
                                     output_dir=output, winsw_exe=args.winsw_exe,
-                                    python_runtime_dir=args.python_runtime_dir,
-                                    node_runtime_dir=args.node_runtime_dir)
+                                    runtime_archives=args.runtime_archives)
     else:
         parser.error("native rollback fixture requires macOS or Windows")
     print(f"NON-PUBLISHABLE failure fixture: {artifact}", flush=True)

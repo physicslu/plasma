@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import io
 import json
 import re
 import sys
+import tarfile
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -187,28 +190,38 @@ def _runtimes():
     return _load()._runtimes_tool()
 
 
-def _as_locked(root: Path, name: str) -> Path:
-    tool = _runtimes()
-    (root / tool.RECORD).write_text(json.dumps(tool.record(tool.load_lock(), name, "windows-x86_64")), encoding="utf-8")
+PYTHON_FILES = ("python.exe", "python3.dll", "python312.dll", "LICENSE.txt",
+                "Lib/venv/__init__.py", "Lib/ensurepip/__init__.py", "Lib/ensurepip/_bundled/pip-test.whl",
+                "DLLs/_socket.pyd", "Lib/site-packages/build_only.py")
+
+
+def _python_archive(path: Path, files: dict[str, bytes], link: str | None = None) -> None:
+    with tarfile.open(path, "w:gz") as archive:
+        for name, data in files.items():
+            info = tarfile.TarInfo(f"python/{name}")
+            info.size = len(data)
+            archive.addfile(info, io.BytesIO(data))
+        if link:
+            info = tarfile.TarInfo("python/Lib/link.py")
+            info.type, info.linkname = tarfile.SYMTYPE, link
+            archive.addfile(info)
+
+
+def _locked_archives(root: Path, module, monkeypatch: pytest.MonkeyPatch, link: str | None = None) -> Path:
+    """A copy of small archives, and a lock with their hashes."""
+    root.mkdir(parents=True)
+    _python_archive(root / "python.tar.gz", {name: (name + "\n").encode() for name in PYTHON_FILES}, link)
+    with zipfile.ZipFile(root / "node.zip", "w") as archive:
+        for name in ("node-v1/node.exe", "node-v1/LICENSE", "node-v1/npm.cmd"):
+            archive.writestr(name, name)
+    tool = module._runtimes_tool()
+    lock = tool.load_lock()
+    for name, file in (("python", "python.tar.gz"), ("node", "node.zip")):
+        lock[name]["archives"]["windows-x86_64"] = {
+            "url": f"https://example.invalid/{file}", "sha256": hashlib.sha256((root / file).read_bytes()).hexdigest()}
+    monkeypatch.setattr(tool, "load_lock", lambda: lock)
+    monkeypatch.setattr(module, "_runtimes_tool", lambda: tool)
     return root
-
-
-def _fake_python_runtime(root: Path) -> Path:
-    root.mkdir(parents=True)
-    for name in ("python.exe", "python3.dll", "python312.dll", "LICENSE.txt",
-                 "Lib/venv/__init__.py", "Lib/ensurepip/__init__.py", "Lib/ensurepip/_bundled/pip-test.whl",
-                 "DLLs/_socket.pyd", "Lib/site-packages/build_only.py"):
-        path = root / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes((name + "\n").encode())
-    return _as_locked(root, "python")
-
-
-def _fake_node_runtime(root: Path) -> Path:
-    root.mkdir(parents=True)
-    (root / "node.exe").write_bytes(b"node\n")
-    (root / "LICENSE").write_text("node license\n", encoding="utf-8")
-    return _as_locked(root, "node")
 
 
 def test_stage_and_wix_source_keep_scm_mutable_config_and_bundled_runtime_boundaries(
@@ -235,8 +248,7 @@ def test_stage_and_wix_source_keep_scm_mutable_config_and_bundled_runtime_bounda
     (runtime / "manager").mkdir(parents=True)
     (runtime / "console" / "server.js").write_text("console\n", encoding="utf-8")
     (runtime / "manager" / "run-manager.py").write_bytes(b"manager")
-    python_runtime = _fake_python_runtime(tmp_path / "python-runtime")
-    node_runtime = _fake_node_runtime(tmp_path / "node-runtime")
+    archives = _locked_archives(tmp_path / "archives", module, monkeypatch)
     winsw = tmp_path / "WinSW-x64.exe"
     winsw.write_bytes(b"winsw-test")
     monkeypatch.setattr(module, "WINSW_X64_SHA256", hashlib.sha256(winsw.read_bytes()).hexdigest())
@@ -250,8 +262,7 @@ def test_stage_and_wix_source_keep_scm_mutable_config_and_bundled_runtime_bounda
         release_id=release_id,
         source_release={"git_sha": "abcdef123456" + "0" * 28, "target": "windows-x86_64"},
         winsw_exe=winsw,
-        python_runtime_dir=python_runtime,
-        node_runtime_dir=node_runtime,
+        runtime_archives=archives,
     )
     assert (release_root / "bin" / "plasma-manager-service.exe").is_file()
     assert (release_root / "bin" / "plasma-console-service.exe").is_file()
@@ -271,7 +282,7 @@ def test_stage_and_wix_source_keep_scm_mutable_config_and_bundled_runtime_bounda
     assert manifest["program_files_root"] == rf"%ProgramFiles%\Plasma\releases\{release_id}"
     assert manifest["runtime_ownership"] == "bundled"
     assert "external_prerequisites" not in manifest
-    lock = _runtimes().load_lock()
+    lock = module._runtimes_tool().load_lock()
     for name in ("python", "node"):
         bundled = manifest["bundled_runtimes"][name]
         assert bundled["version"] == lock[name]["version"]
@@ -1033,16 +1044,48 @@ def test_installed_mock_reopens_its_store_after_batch(tmp_path):
     assert sorted(path.name for path in tmp_path.iterdir()) == [".diag-bad", "open"]
 
 
-def test_msi_refuses_a_runtime_that_is_not_the_locked_one(tmp_path: Path) -> None:
+def test_msi_takes_its_runtimes_only_from_the_locked_archives(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     module = _load()
-    node = _fake_node_runtime(tmp_path / "node")
-    python = _fake_python_runtime(tmp_path / "python")
-    record = python / _runtimes().RECORD
-    other = json.loads(record.read_text(encoding="utf-8")) | {"archive_sha256": "0" * 64}
-    for change in (lambda: record.write_text(json.dumps(other), encoding="utf-8"), record.unlink):
-        change()
-        with pytest.raises(module.WindowsInstallerError, match="locked runtime|not fetched"):
-            module._stage_bundled_runtimes(release_root=tmp_path / "release", python_runtime_dir=python, node_runtime_dir=node)
+    archives = _locked_archives(tmp_path / "archives", module, monkeypatch)
+    # What somebody unpacked or added next to the archives is not used.
+    for name in ("python/python.exe", "python/Lib/foreign.py", "node/node.exe", "foreign.dll"):
+        path = archives / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"foreign")
+    release = tmp_path / "release"
+    module._stage_bundled_runtimes(release_root=release, runtime_archives=archives)
+    staged = {path.relative_to(release / "host-runtime").as_posix(): path.read_bytes()
+              for path in (release / "host-runtime").rglob("*") if path.is_file()}
+    assert staged == {**{f"python/{name}": (name + "\n").encode() for name in PYTHON_FILES if "site-packages" not in name},
+                      "node/node.exe": b"node-v1/node.exe", "node/LICENSE.txt": b"node-v1/LICENSE"}
+    for option in ("--python-runtime-dir", "--node-runtime-dir"):
+        assert option not in SCRIPT.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("change", ["python.exe", "python312.dll", "Lib/venv/__init__.py", "Lib/foreign.py", "node.exe", "missing"])
+def test_msi_refuses_changed_archives(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str) -> None:
+    module = _load()
+    archives = _locked_archives(tmp_path / "archives", module, monkeypatch)
+    if change == "missing":
+        (archives / "node.zip").unlink()
+    elif change == "node.exe":
+        with zipfile.ZipFile(archives / "node.zip", "w") as archive:
+            archive.writestr("node-v1/node.exe", "changed")
+            archive.writestr("node-v1/LICENSE", "node-v1/LICENSE")
+    else:
+        files = {name: (name + "\n").encode() for name in PYTHON_FILES} | {change: b"changed"}
+        _python_archive(archives / "python.tar.gz", files)
+    with pytest.raises(module.WindowsInstallerError, match="No such file" if change == "missing" else "SHA-256 mismatch"):
+        module._stage_bundled_runtimes(release_root=tmp_path / "release", runtime_archives=archives)
+    assert not (tmp_path / "release").exists()
+
+
+@pytest.mark.parametrize("link", ["../../../outside.py", "/etc/passwd"])
+def test_msi_refuses_an_archive_with_a_link_to_the_outside(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, link: str) -> None:
+    module = _load()
+    archives = _locked_archives(tmp_path / "archives", module, monkeypatch, link)
+    with pytest.raises(module.WindowsInstallerError, match="unsafe python archive"):
+        module._stage_bundled_runtimes(release_root=tmp_path / "release", runtime_archives=archives)
     assert not (tmp_path / "release").exists()
 
 
@@ -1059,10 +1102,6 @@ def test_runtime_lock_is_complete_and_packaging_builds_with_its_node() -> None:
 
 
 def test_fetch_takes_only_the_locked_bytes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    import io
-    import tarfile
-    import zipfile
-
     tool = _runtimes()
     copy = tmp_path / "copy"
     copy.mkdir()
@@ -1077,9 +1116,8 @@ def test_fetch_takes_only_the_locked_bytes(tmp_path: Path, monkeypatch: pytest.M
                    "sha256": hashlib.sha256((copy / file).read_bytes()).hexdigest()}}}
             for name, file in (("python", "python.tar.gz"), ("node", "node.zip"))}
     monkeypatch.setattr(tool, "load_lock", lambda: lock)
-    tool.fetch("p", tmp_path / "good", copy)
-    assert tool.verify_runtime(tmp_path / "good/python", "python", "p")["version"] == "1"
-    assert sorted(p.name for p in (tmp_path / "good/node").iterdir()) == ["LICENSE", "node.exe", tool.RECORD]
+    assert tool.fetch("p", tmp_path / "good", copy)["python"]["version"] == "1"
+    assert sorted(p.name for p in (tmp_path / "good/node").iterdir()) == ["LICENSE", "node.exe"]
     with (copy / "python.tar.gz").open("ab") as stream:
         stream.write(b"x")
     with pytest.raises(tool.RuntimeLockError, match="SHA-256 mismatch"):

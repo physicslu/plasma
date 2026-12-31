@@ -2,7 +2,8 @@
 """Fetch the Python and Node.js that a product brings along, by hash.
 
 release/product-runtimes.json fixes version, address and SHA-256. Any other
-bytes stop the build. Policy: docs/deployment/runtime-policy.md.
+bytes stop the build. A package builder takes the archives, not an unpacked
+runtime: unpacked files carry no proof. Policy: docs/deployment/runtime-policy.md.
 """
 
 from __future__ import annotations
@@ -21,7 +22,6 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 LOCK = Path(__file__).resolve().parents[3] / "release" / "product-runtimes.json"
-RECORD = "plasma-runtime.json"
 RUNTIMES = ("python", "node")
 
 
@@ -42,18 +42,6 @@ def record(lock: dict, name: str, platform: str) -> dict:
         raise RuntimeLockError(f"no locked {name} for {platform}")
     return {"name": name, "version": lock[name]["version"], "platform": platform,
             "archive_sha256": archive["sha256"], "url": archive["url"]}
-
-
-def verify_runtime(directory: Path, name: str, platform: str) -> dict:
-    """Return the lock record of a fetched runtime, or refuse the directory."""
-    expected = record(load_lock(), name, platform)
-    try:
-        actual = json.loads((directory / RECORD).read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise RuntimeLockError(f"{name} was not fetched by product-runtimes.py: {directory}") from exc
-    if actual != expected:
-        raise RuntimeLockError(f"{name} is not the locked runtime: {directory}")
-    return expected
 
 
 def _archive_name(url: str) -> str:
@@ -110,41 +98,45 @@ def _extract(archive: Path, name: str, output: Path) -> None:
                 if member.islnk():
                     member.linkname = member.linkname.partition("/")[2]
                 members.append(member.replace(name=inner, deep=False))
-        bundle.extractall(output, members=members, filter="data")
+        try:
+            bundle.extractall(output, members=members, filter="data")
+        except tarfile.FilterError as exc:
+            raise RuntimeLockError(f"unsafe {name} archive: {exc}") from exc
 
 
-def fetch(platform: str, output: Path, archives: Path | None = None) -> None:
+def fetch(platform: str, output: Path, archives: Path | None = None) -> dict[str, dict]:
+    """Unpack the locked runtimes of a platform; return their lock records."""
     lock = load_lock()
     records = [record(lock, name, platform) for name in RUNTIMES]
     output.mkdir(parents=True, exist_ok=False)
     with tempfile.TemporaryDirectory(prefix="plasma-product-runtimes-") as temporary:
         for item in records:
-            filename = _archive_name(item["url"])
+            # Check and unpack the same private file: a copy may change meanwhile.
+            archive = Path(temporary) / _archive_name(item["url"])
             if archives is None:
-                archive = Path(temporary) / filename
                 _download(item["url"], archive)
             else:
-                archive = archives / filename
+                shutil.copyfile(archives / archive.name, archive)
             _verify(archive, item["archive_sha256"])
             target = output / item["name"]
             target.mkdir()
             _extract(archive, item["name"], target)
-            # Written last: only a complete runtime has it.
-            (target / RECORD).write_text(json.dumps(item, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-            print(f"{item['name']} {item['version']} {platform}: {item['archive_sha256']}")
+            print(f"{item['name']} {item['version']} {platform}: {item['archive_sha256']}", file=sys.stderr)
+    return {item["name"]: item for item in records}
 
 
-def archive_all(output: Path) -> None:
-    """Keep an own copy of every locked archive, for a build without its source."""
+def archive_all(output: Path, platform: str | None = None) -> None:
+    """Keep an own copy of the locked archives, for a build without their source."""
     lock = load_lock()
     output.mkdir(parents=True, exist_ok=False)
     lines = []
     for name in RUNTIMES:
-        for item in lock[name]["archives"].values():
+        for item in ([record(lock, name, platform)] if platform else
+                     [record(lock, name, each) for each in lock[name]["archives"]]):
             path = output / _archive_name(item["url"])
             _download(item["url"], path)
-            _verify(path, item["sha256"])
-            lines.append(f"{item['sha256']}  {path.name}\n")
+            _verify(path, item["archive_sha256"])
+            lines.append(f"{item['archive_sha256']}  {path.name}\n")
     (output / "SHA256SUMS").write_text("".join(lines), encoding="utf-8")
 
 
@@ -155,14 +147,15 @@ def main() -> int:
     fetcher.add_argument("--platform", required=True)
     fetcher.add_argument("--output", type=Path, required=True)
     fetcher.add_argument("--archives", type=Path, help="use this copy instead of the network")
-    archiver = commands.add_parser("archive", help="download all locked archives to an own copy")
+    archiver = commands.add_parser("archive", help="download the locked archives to an own copy")
+    archiver.add_argument("--platform", help="only the archives of this platform")
     archiver.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     try:
         if args.command == "fetch":
             fetch(args.platform, args.output, args.archives)
         else:
-            archive_all(args.output)
+            archive_all(args.output, args.platform)
     except (RuntimeLockError, OSError) as exc:
         print(f"product-runtimes: {exc}", file=sys.stderr)
         return 1
