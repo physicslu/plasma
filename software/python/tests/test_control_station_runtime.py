@@ -548,6 +548,7 @@ def test_controller_wheel_cache_key_ignores_source_qualification(tmp_path: Path,
     config = tomllib.loads((original / "pyproject.toml").read_text())
     for name in ("pyproject.toml", config["project"]["readme"]):
         shutil.copy2(original / name, project / name)
+    shutil.copytree(original / "requirements", project / "requirements")
     # Flatten only the Manager in this historical-layout fixture. Preserve
     # the independently mapped Storage child so it remains a distinct input.
     manifest = project / "pyproject.toml"
