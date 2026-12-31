@@ -93,13 +93,19 @@ export function selectedProfileOf(views: ProgrammingProfileView[], selection: Pr
 
 
 const RISK_TEXT: Record<string, [string, string]> = {
-  BUSY_CHECK_OFF: ["BSY Check 關閉：不等待 Flash 回報寫入完成，可能漏寫；只有 Verify 能發現",
-    "BSY check off: a write does not wait until the Flash reports it is done, so writes can be lost; only Verify finds that"],
-  BUSY_CHECK_OFF_NO_VERIFY: ["BSY Check 關閉且未選 Verify：漏寫時仍會顯示 PASS",
-    "BSY check off and no Verify: a lost write would still show PASS"],
-  PACING_BELOW_MANUFACTURER_PROGRAM_TIME: ["Pacing 低於原廠最長燒錄時間，可能漏寫",
-    "The pacing is shorter than the manufacturer's longest program time: writes can be lost"],
+  BUSY_CHECK_OFF: ["BSY Check 關閉：依時間等待，不逐筆確認寫入完成；建議執行 Verify",
+    "BSY check off: waits by time and does not confirm that each write is done; Verify is recommended"],
+  BUSY_CHECK_OFF_NO_VERIFY: ["BSY Check 關閉且未選 Verify：如果有寫入未完成，仍會顯示 PASS",
+    "BSY check off and no Verify: a write that was not completed would still show PASS"],
+  PACING_BELOW_MANUFACTURER_PROGRAM_TIME: ["BSY Check 關閉，且 Pacing 低於原廠最長燒錄時間：可能漏寫；只有 Verify 能發現",
+    "BSY check off and the pacing is shorter than the manufacturer's longest program time: writes can be lost; only Verify finds that"],
 };
+
+/** One text for the check that is off: the pacing decides which one applies. */
+function shownRisks(risks: string[]): string[] {
+  return risks.includes("PACING_BELOW_MANUFACTURER_PROGRAM_TIME")
+    ? risks.filter(risk => risk !== "BUSY_CHECK_OFF") : risks;
+}
 
 function programmingText(effective: EffectiveProgramming): string {
   return `Pacing ${effective.pacing_us} µs · BSY ${effective.busy_check ? "ON" : "OFF"}`;
@@ -113,7 +119,7 @@ export function programmingRows(view: ProgrammingProfileView | null,
   const unproven = !effective.busy_check && !operations.includes("verify");
   const zh = locale === "zh-TW";
   return [["Flash write", programmingText(effective)],
-    ...[...effective.risks, ...(unproven ? ["BUSY_CHECK_OFF_NO_VERIFY"] : [])].map((risk): [string, string] => [zh ? "風險" : "Risk", RISK_TEXT[risk]?.[zh ? 0 : 1] ?? risk])];
+    ...[...shownRisks(effective.risks), ...(unproven ? ["BUSY_CHECK_OFF_NO_VERIFY"] : [])].map((risk): [string, string] => [zh ? "風險" : "Risk", RISK_TEXT[risk]?.[zh ? 0 : 1] ?? risk])];
 }
 
 /** Unsaved editor values as a Job would run them; the Manager judges them again on Save. */
@@ -304,7 +310,7 @@ export function ProgrammingProfileSelector({
         )}
         {summary && <small className="programmingProfileSummary" data-programming-profile-summary title={summary}>{summary}</small>}
       </div>
-      {(selected?.view.effective_programming?.risks ?? []).map(risk => (
+      {shownRisks(selected?.view.effective_programming?.risks ?? []).map(risk => (
         <small key={risk} className="programmingProfileDirty" role="note" data-programming-risk={risk}>{L(...(RISK_TEXT[risk] ?? [risk, risk]))}</small>
       ))}
       {error && <small className="programmingProfileError" role="alert">{error}</small>}
@@ -512,7 +518,7 @@ function ProfileEditor({ draft, view, dirty, saving, disabled, onChange, onSave,
               <p data-effective-programming>{L("實際生效", "Effective")}: {programmingText(effective)}
                 {effective.pacing_us === 0 && document.provider.settings.busy_check_enable === false
                   ? L("（Pacing 為 0 時一律啟用 BSY Check）", " (a pacing of 0 always turns the BSY check on)") : ""}</p>
-              {effective.risks.map(risk => (
+              {shownRisks(effective.risks).map(risk => (
                 <p key={risk} className="programmingProfileDirty" role="note" data-programming-risk={risk}>{L(...(RISK_TEXT[risk] ?? [risk, risk]))}</p>
               ))}
             </>}

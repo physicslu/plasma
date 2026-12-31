@@ -182,7 +182,14 @@ test("the user decides about pacing and the BSY check; the risk is shown before 
   await expect(risk("BUSY_CHECK_OFF")).toHaveCount(0);
   await editor.getByLabel("Programming pacing us").fill("60");
   await expect(effective).toContainText("Pacing 60 µs · BSY OFF");
+  await expect(risk("PACING_BELOW_MANUFACTURER_PROGRAM_TIME")).toContainText("writes can be lost");
+  await expect(risk("BUSY_CHECK_OFF")).toHaveCount(0);
+  // From the manufacturer's longest time on: no claim that writes get lost.
+  await editor.getByLabel("Programming pacing us").fill("69");
   await expect(risk("PACING_BELOW_MANUFACTURER_PROGRAM_TIME")).toBeVisible();
+  await editor.getByLabel("Programming pacing us").fill("70");
+  await expect(risk("PACING_BELOW_MANUFACTURER_PROGRAM_TIME")).toHaveCount(0);
+  await expect(risk("BUSY_CHECK_OFF")).toContainText("waits by time");
   const save = editor.locator('[data-profile-action="save"]');
   for (const wrong of ["1000001", "80.5", "-1"]) {
     await editor.getByLabel("Programming pacing us").fill(wrong);
@@ -202,7 +209,7 @@ test("the user decides about pacing and the BSY check; the risk is shown before 
   const start = job.getByRole("button", { name: /START PROGRAMMING/ });
   const dialog = page.getByRole("dialog");
   await start.click();
-  await expect(dialog).toContainText("only Verify finds that");
+  await expect(dialog).toContainText("Verify is recommended");
   await expect(dialog).not.toContainText("no Verify");
   await page.keyboard.press("Escape");
   await job.getByRole("checkbox", { name: /verify/i }).uncheck();
