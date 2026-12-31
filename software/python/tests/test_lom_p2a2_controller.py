@@ -12,7 +12,9 @@ import json
 import os
 import socket
 import threading
+import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -547,3 +549,33 @@ def test_admission_socket_directory_left_0700_at_boot_is_opened_for_the_gateway(
         assert shared.stat().st_mode & 0o777 == 0o777  # never adopted or tightened silently
     finally:
         server.server_close()
+
+
+def test_admission_socket_opens_when_the_installation_creates_its_group(tmp_path, monkeypatch):
+    """#2024 F9: on a new device the Bootstrap starts before the group exists."""
+    groups, owners = {}, []
+
+    def getgrnam(name):
+        return SimpleNamespace(gr_gid=groups[name])
+
+    monkeypatch.setattr(controller.grp, "getgrnam", getgrnam)
+    monkeypatch.setattr(controller.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(controller.os, "chown", lambda path, uid, gid: owners.append((path, uid, gid)))
+    path = tmp_path / "a.sock"
+    server = controller.AdmissionServer(path, engine=None)
+    serving = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": .01}, daemon=True)
+    serving.start()
+    try:
+        time.sleep(.1)
+        assert path.stat().st_mode & 0o777 == 0o600 and owners == []   # nobody else before
+        groups["plasma"] = 990
+        deadline = time.monotonic() + 5
+        while server.missing_group is not None and time.monotonic() < deadline:
+            time.sleep(.01)
+        assert path.stat().st_mode & 0o777 == 0o660
+        time.sleep(.1)
+        assert owners == [(path, 0, 990)]                              # once
+    finally:
+        server.shutdown()
+        server.server_close()
+        serving.join(5)
