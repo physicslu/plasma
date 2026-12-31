@@ -143,6 +143,8 @@ def ppu_inputs(repo):
                 paths.append(prefix + "/" + name)
     paths.extend(installer.control_plane_source(repo, name).relative_to(repo).as_posix()
                  for name in installer.control_plane_files())
+    paths.extend(name for name in tool.NATIVE_PROGRAMMER_SOURCES if name not in paths)
+    paths.extend(p.relative_to(repo).as_posix() for p in sorted((repo / "software/native/swd").glob("*.h")))
     cc = shutil.which("arm-linux-gnueabihf-gcc")
     native_toolchain = None
     if cc:

@@ -2008,7 +2008,11 @@ class DeploymentCoordinator:
         except Exception:  # noqa: BLE001
             engine = {}
         if engine.get("selection") != "READY":
-            engine = {}
+            try:  # the native Programmer needs no OpenOCD engine
+                engine = vars(self._site_engine().native_engine(
+                    product, require_root=self.engine_require_root))
+            except Exception:  # noqa: BLE001
+                engine = {}
         active_image = None
         try:
             assets = self.asset_status()

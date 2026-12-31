@@ -177,6 +177,27 @@ def load_engine_verified(record: Path = ppu_site_engine.ENGINE_SELECTION, *,
     return value
 
 
+def _program_identity(provider: str | None, product_root: Path, record: Path,
+                      base: Path) -> tuple[Any, ...]:
+    if provider != ppu_site_worker.NATIVE_PROVIDER:
+        return _engine_identity(record, base)
+    current = product_root / "current"
+    try:
+        program = ppu_site_engine.native_engine(product_root, require_root=False)
+    except ppu_site_engine.EngineNotReady:
+        raise _NoIdentity(str(current)) from None
+    return (_stat_identity(current), _stat_identity(program.program),
+            _stat_identity(program.admission))
+
+
+def _load_program(provider: str | None, product_root: Path, record: Path, base: Path,
+                  require_root: bool):
+    """The one installed program that this Provider names; never another one."""
+    if provider == ppu_site_worker.NATIVE_PROVIDER:
+        return ppu_site_engine.native_engine(product_root, require_root=require_root)
+    return ppu_site_engine.load_engine(record, base=base, require_root=require_root)
+
+
 def _canonical(value: Any) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), default=repr)
 
@@ -398,8 +419,8 @@ def qualify_reference(
     # Bundle-bound Programming Profile's transport clock.
     _need(route.options_json == b"{}", "REFERENCE_OPTIONS_UNSUPPORTED")
     try:
-        engine = ppu_site_engine.load_engine(
-            record=engine_record, base=engine_base, require_root=require_root)
+        engine = _load_program(selected.provider, product_root, engine_record, engine_base,
+                               require_root)
     except ppu_site_engine.EngineNotReady as exc:
         raise ReferenceDenied("REFERENCE_ENGINE_NOT_READY:" + exc.code) from exc
     _need(route.driver_abi == f"{engine.adapter_driver}:{engine.driver_abi}",
@@ -472,7 +493,8 @@ def qualify_reference_cached(
         return (_stat_identity(product_root), _stat_identity(assets),
                 _stat_identity(assets / "active.json"), _stat_identity(assets / "staged"),
                 _tree_identity(assets / "staged" / asset_set_sha256),
-                _engine_identity(engine_record, engine_base))
+                _program_identity(selection.get("provider"), product_root,
+                                  engine_record, engine_base))
 
     value, hit = _REFERENCE_CACHE.get(key, identity, lambda: qualify_reference(
         product_root=product_root, asset_set_sha256=asset_set_sha256,
@@ -581,7 +603,9 @@ async def execute_reference_flash(
             "opf_asset_set_sha256": binding.route.asset_set_sha256,
             "opf_profile_sha256": binding.profile_sha256,
             "opf_driver_abi": binding.route.driver_abi,
-            "opf_openocd_sha256": binding.engine.openocd_sha256,
+            **({"opf_programmer_sha256": binding.engine.record_sha256}
+               if isinstance(binding.engine, ppu_site_engine.NativeEngine)
+               else {"opf_openocd_sha256": binding.engine.openocd_sha256}),
             "opf_engine_selection_sha256": binding.engine.record_sha256,
             "opf_worker_engine_selection_sha256": worker_receipt.worker_engine_selection_sha256,
             "opf_worker_epoch": worker_receipt.worker_epoch,
@@ -638,12 +662,18 @@ async def execute_runtime_flash(
         selection = {"schema": "plasma.opf.programming.v1",
                      "provider": pinned_profile["provider_package"],
                      "profile": profile["id"], "options": {}}
-        engine = await job_timing.in_thread(
-            "load_engine", load_engine_verified, require_root=True)
+        native = pinned_profile["provider_package"] == ppu_site_worker.NATIVE_PROVIDER
+        engine = (await job_timing.in_thread(
+            "load_engine", ppu_site_engine.native_engine, product_root) if native
+            else await job_timing.in_thread("load_engine", load_engine_verified, require_root=True))
         remaining = job_deadline_monotonic - time.monotonic()
         _need(math.isfinite(remaining) and remaining > 0, "JOB_DEADLINE_EXPIRED")
         status = await job_timing.in_thread(
             "worker_status", client.call, "status", timeout_s=remaining)
+        if native:  # its own row of the Worker, whatever the OpenOCD engine says
+            status = next((row for row in status.get("provider_adapters", ())
+                           if row.get("provider_package") == ppu_site_worker.NATIVE_PROVIDER),
+                          {"not_ready": True})
         _need(not status.get("not_ready"), "REFERENCE_ENGINE_NOT_READY")
         identity = status.get("identity", {})
         fpga = handoff["fpga_image"] if handoff else None
