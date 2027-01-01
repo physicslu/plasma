@@ -16,6 +16,7 @@ from plasma_core.job_logging import JobEventLogger, OutputManager
 from plasma_core.models import ErrorDetail, ExecutionOutput, JobAttemptResult, JobResult, iso_now
 from plasma_handlers.base import BaseHandler
 from plasma_interfaces.runtime_context import RuntimeJobContext
+from plasma_opf.site_safety import before_session_context
 
 from .job_manager import JobRuntime
 
@@ -489,6 +490,11 @@ class SiteWorker:
                     runtime.hardware_untouched = (
                         untouched and not runtime.active_task.cancelling()
                         and not selected_interface.hardware_requested)
+                    if runtime.hardware_untouched and attempts == 1:
+                        # Say it in the result too, or the Manager cannot know (#2107).
+                        final_error.context.update(before_session_context(
+                            job_id=request.job_id, site_id=request.site_id,
+                            operation=request.operation.value, code=final_error.message))
                 except Exception as exc:
                     final_error = PlasmaError(
                         ErrorCode.INTERNAL_ERROR,

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createInterface, type Interface } from "node:readline";
 import { expect, test, type Page } from "@playwright/test";
-import { batchRuns, imagePattern, observeManagedTraffic, settledManagerBatch } from "./mock-cd-managed-helpers";
+import { batchRuns, imagePattern, managerBatch, observeManagedTraffic, settledManagerBatch } from "./mock-cd-managed-helpers";
 import { confirmProgrammingStart, programmingJobAction, programmingJobStatusValue } from "./programming-job-test-helpers";
 
 // #2052 P4, the whole way of a customer native Route through the product Console,
@@ -152,7 +152,7 @@ test("Config Editor -> Save Project -> Open Project -> START -> Batch -> Receipt
 });
 
 /** Open the saved Project in a new page and START it. */
-async function runProject(page: Page) {
+async function startProject(page: Page) {
   const traffic = observeManagedTraffic(page);
   const { job, start, status, site } = await openEMode(page);
   await job.getByRole("radio", { name: "Project", exact: true }).click();
@@ -160,8 +160,9 @@ async function runProject(page: Page) {
   await site.check();
   await expect(status).toHaveText("BATCH READY");
   await confirmProgrammingStart(start);
-  return settled(page, traffic, 0);
+  return traffic;
 }
+const runProject = async (page: Page) => settled(page, await startProject(page), 0);
 
 test("Export Project -> Import on a Controller without the Programmer Package -> START", async ({ page }) => {
   const traffic = observeManagedTraffic(page);
@@ -210,11 +211,28 @@ test("another Programmer on the PPU is refused before any Job", async ({ page })
 });
 
 test("another FPGA Image than the one of the Project programs nothing", async ({ page }) => {
+  // #2107: the PPU proves that it touched nothing. The Site waits for the operator
+  // with the real reason; it is no FAIL and nothing is sent again by itself.
   const before = await ask("image other");
-  const { batch, runs } = await runProject(page);
+  const traffic = await startProject(page);
+  const job = page.getByRole("region", { name: "Engineering Programming Job" });
+  const log = page.getByLabel("Engineering job log");
+  await expect(log).toContainText("OPF_FPGA_IDENTITY_UNVERIFIED", { timeout: 60_000 });
+  await expect(log).toContainText("AWAITING CONTINUE 1 SITE_DENIED_BEFORE_HARDWARE");
+  await expect.poll(() => traffic.batches[0]?.batchId).toMatch(/^[0-9a-f]{32}$/);
+  const request = { get: (path: string) => page.request.get(`${base}${path}`) } as unknown as typeof page.request;
+  const waiting = await managerBatch(request, traffic.batches[0].batchId!);
+  expect(waiting.outcome).toBeNull();
+  expect(waiting.units.map(unit => unit.cycle)).toMatchObject([
+    { state: "AWAITING_CONTINUE", wait_reason: "SITE_DENIED_BEFORE_HARDWARE", settled: 0, fail: 0 }]);
+  const attempts = waiting.attempts.length;
+  await page.waitForTimeout(2_000);
+  expect((await managerBatch(request, waiting.batch_id)).attempts).toHaveLength(attempts);
+
+  await programmingJobAction(job, "abort").click();
+  const { batch } = await settled(page, traffic, 0);
   const after = await ask("image loaded");
   expect(batch.outcome).not.toBe("PASS");
-  expect(JSON.stringify(runs)).toContain("OPF_FPGA_IDENTITY_UNVERIFIED");
   expect([after.argvs.length, after.flash_sha256]).toEqual([before.argvs.length, before.flash_sha256]);
 });
 

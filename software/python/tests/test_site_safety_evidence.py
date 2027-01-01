@@ -21,6 +21,7 @@ import pytest
 
 from plasma_manager import programming as manager_side
 from plasma_manager.programming_batch import AWAITING_CONTINUE
+from plasma_opf.site_safety import before_session_context
 from plasma_server import site_manager as ppu_side
 
 from .event_log_fixture import lines
@@ -62,6 +63,15 @@ def _mutated(kind, path, value):
 
 _DROP = object()
 
+
+def _runtime(**change):
+    """The Runtime's own statement (#2107); ``change`` edits the statement, then the context."""
+    context = before_session_context(job_id=JOB, site_id=2, operation="programming",
+                                     code="OPF_FLASH_DENIED:OPF_FPGA_IDENTITY_UNVERIFIED")
+    context["site_worker_safety"].update(change.pop("safety", {}))
+    return {**context, **change}
+
+
 CONTRACT = [
     # (case, context, expected class)
     ("pre-hardware denied", _context(), "PRE_HARDWARE_DENIED"),
@@ -92,6 +102,27 @@ CONTRACT = [
     ("failed, SAFE_OFF unproven", _mutated("FAILED_SAFE_OFF_VERIFIED", "safety.safe_off", None), None),
     ("failed, SAFE_OFF truthy", _mutated("FAILED_SAFE_OFF_VERIFIED", "safety.safe_off", 1), None),
     ("statement not an object", _mutated("PRE_HARDWARE_DENIED", "site_worker_safety", "safe"), None),
+    ("Runtime: before the Session", _runtime(), "PRE_HARDWARE_DENIED"),
+    ("Runtime: code text only", _runtime(site_worker_safety=None), None),
+    ("Runtime: outcome unknown", _runtime(outcome_unknown=True), None),
+    ("Runtime: Worker stage in the context", _runtime(site_worker_stage="run"), None),
+    ("Runtime: Worker stage in the statement", _runtime(safety={"stage": "run"}), None),
+    ("Runtime: stage is a list", _runtime(safety={"stage": ["before_session"]}), None),
+    ("Runtime: Worker prefix", _runtime(
+        site_worker_code="TRANSPORT_DENIED:OPF_FLASH_DENIED:OPF_FPGA_IDENTITY_UNVERIFIED"), None),
+    ("Runtime: other code", _runtime(safety={"code": "OTHER"}), None),
+    ("Runtime: empty code", _runtime(safety={"code": ""}, site_worker_code="RUNTIME_DENIED:"), None),
+    ("Runtime: other schema", _runtime(safety={"schema": "v0"}), None),
+    ("Runtime: other Job", _runtime(safety={"job_id": "job-other"}), None),
+    ("Runtime: other Site", _runtime(safety={"site": 1}), None),
+    ("Runtime: other operation", _runtime(safety={"operation": "read"}), None),
+    ("Runtime: touched", _runtime(safety={"hardware_touched": True}), None),
+    ("Runtime: SAFE_OFF claim", _runtime(safety={"safe_off": True}), None),
+    ("Runtime: may never claim a verified SAFE_OFF", _runtime(safety={
+        "class": "FAILED_SAFE_OFF_VERIFIED", "hardware_touched": True, "safe_off": True}), None),
+    ("Worker statement with the Runtime's stage", {
+        **_mutated("PRE_HARDWARE_DENIED", "safety.stage", "before_session"),
+        "site_worker_stage": "before_session"}, None),
 ]
 
 
