@@ -1088,6 +1088,17 @@ def _provision_os_dependencies(*, runner=None,
     return {"action": action, **_os_dependency_evidence(runner)}
 
 
+class DeploymentLockBusy(DeploymentError):
+    """Another transaction holds deployment.lock. Raised before the journal is
+    read and before any write of the refused transaction."""
+
+
+# One line on stdout plus exit 3: this transaction was refused before any
+# mutation. The same form as the Kit refusal (ppu-bootstrap-kit.py).
+PREINSTALL_REFUSAL_PREFIX = "PLASMA_PREINSTALL_REFUSAL="
+EXIT_PREINSTALL_REFUSED = 3
+
+
 class DeploymentCoordinator:
     def __init__(
         self,
@@ -1707,7 +1718,7 @@ class DeploymentCoordinator:
             try:
                 fcntl.flock(lock_stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as exc:
-                raise DeploymentError("another PPU deployment transaction is active") from exc
+                raise DeploymentLockBusy("another PPU deployment transaction is active") from exc
             try:
                 self._admit_previous_transaction(recover_assets=recover_assets, resume_os=resume_os)
                 yield
@@ -4344,6 +4355,12 @@ def _main_locked(args: argparse.Namespace, paths: DeploymentPaths) -> int:
                 runtime_control_socket=args.runtime_control_socket,
                 mock_windows_instance=args.mock_windows_instance,
             ).execute_bundle_v3_install(request)
+        except DeploymentLockBusy as exc:
+            print(PREINSTALL_REFUSAL_PREFIX + json.dumps({
+                "component": "deployment-coordinator", "code": "DEPLOYMENT_LOCK_BUSY",
+                "mutation": False, "api_transaction_id": args.api_transaction_id}, sort_keys=True))
+            print(f"ppu-bootstrap-deployment: B3 install not started: {exc}", file=sys.stderr)
+            return EXIT_PREINSTALL_REFUSED
         except DeploymentError as exc:
             print("ppu-bootstrap-deployment: B3 install denied: " + str(exc), file=sys.stderr)
             return 2

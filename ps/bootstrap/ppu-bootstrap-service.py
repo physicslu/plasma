@@ -119,6 +119,7 @@ class DeploymentNotExecuted(RuntimeError):
 
 KIT_PREINSTALL_REFUSED_EXIT = 3
 KIT_PREINSTALL_REFUSED_CODE = "kit_preinstall_refused"
+B3_NOT_STARTED_CODE = "b3_install_not_started"
 
 
 class BootstrapServiceError(RuntimeError):
@@ -1477,6 +1478,24 @@ def _trusted_b3_install_policy(paths: ServicePaths) -> dict[str, Any]:
     return policy
 
 
+class B3NotStarted(BootstrapServiceError):
+    """The Coordinator itself stated that it refused this exact transaction
+    before any mutation."""
+
+
+def _b3_not_started(output: str, api_transaction_id: str) -> bool:
+    """Exactly one refusal line, for this transaction. A missing journal record
+    is never the proof: a process that disappeared leaves none either."""
+    prefix = "PLASMA_PREINSTALL_REFUSAL="
+    lines = [line for line in output.splitlines() if line.startswith(prefix)]
+    try:
+        return len(lines) == 1 and json.loads(lines[0][len(prefix):]) == {
+            "component": "deployment-coordinator", "code": "DEPLOYMENT_LOCK_BUSY",
+            "mutation": False, "api_transaction_id": api_transaction_id}
+    except ValueError:
+        return False
+
+
 def run_bundle_install_subprocess(
     paths: ServicePaths,
     upload_id: str,
@@ -1532,6 +1551,8 @@ def run_bundle_install_subprocess(
         # Root bundle-load has its own bounded timeout inside the Coordinator.
         timeout=900 if request["fpga_load"] else 120,
     )
+    if completed.returncode == KIT_PREINSTALL_REFUSED_EXIT and _b3_not_started(completed.stdout, identity):
+        raise B3NotStarted("DEPLOYMENT_LOCK_BUSY")
     if completed.returncode != 0:
         # Do not include external process output or raw secrets in API errors.
         raise BootstrapServiceError("B3_DEVICE_INSTALL_SUBPROCESS_FAILED")
@@ -2513,6 +2534,13 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
         _atomic_json(self.bootstrap_paths.deployment_record, record)
         previous_id = previous_coordinator["transaction_id"] if previous_coordinator else None
 
+        def stored() -> tuple[str | None, str | None]:
+            paths = self.bootstrap_paths
+            return (_file_sha256(paths.coordinator_journal),
+                    _file_sha256(paths.product_root / "assets/active.json"))
+
+        before = stored()
+
         def worker() -> None:
             record["state"] = "running"
             record["updated_at_epoch_s"] = time.time()
@@ -2544,6 +2572,11 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
                     storage = known.pop("storage", None)
                     record["result"] = {"result": "FAIL", "coordinator_receipt": known,
                                         **({"storage": storage} if storage else {})}
+                elif isinstance(exc, B3NotStarted) and stored() == before:
+                    record["state"] = "failed"
+                    record["error_code"] = B3_NOT_STARTED_CODE
+                    record["error"] = str(exc)
+                    record["result"] = None
                 else:
                     record["state"] = "recovery_required"
                     record["error_code"] = "b3_install_outcome_unreconciled"
