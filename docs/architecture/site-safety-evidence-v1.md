@@ -20,7 +20,7 @@ as a (confirmable) exit — fixed separately in `pl/hil/fpga_image_guard.py`.
 
 ## Statement (`plasma.ppu.site-safety.v1`)
 
-Issued only by `ppu_site_worker.SiteWorkerCore.run` (`_safety`) and returned
+Issued by `ppu_site_worker.SiteWorkerCore.run` (`_safety`) and returned
 with the refusal (`{"ok": false, "error": <code>, "safety": {...}}`):
 
 | field | value |
@@ -49,6 +49,21 @@ below and puts it into the same context fields of the `cancelled` / `timeout`
 error. The state of the Job does not change. SAFE_OFF says nothing about the
 power or the content of the DUT.
 
+### Statement of the Runtime: `before_session` (#2107)
+
+The Runtime can refuse a Job before it asks the Worker for a Session, for
+example `OPF_FLASH_DENIED:OPF_FPGA_IDENTITY_UNVERIFIED`. It knows that nothing
+was touched (`hardware_untouched`) and releases the Reservation on that proof.
+`plasma_server.site_worker` puts the same proof into the error of the Job:
+`stage` is `before_session`, `class` is `PRE_HARDWARE_DENIED`, `code` is the
+error message, `site_worker_code` is `RUNTIME_DENIED:` + `code`. There is no
+`session_id`, because there was no Session.
+
+It is issued only if the first and only attempt ended by itself and no Worker
+call except `status` was made. A cancel, a time limit, a second attempt, a
+refused or unanswered Session request and a failed safe shutdown carry no such
+statement. It speaks about this Job only, not about the voltage at the pins.
+
 ## Judgment (one shared function)
 
 `plasma_opf.site_safety.site_safety_class` is the one judgment (U9, 2026-11-23);
@@ -59,7 +74,8 @@ contract table through both callers:
 
 * `outcome_unknown` is exactly `false`;
 * schema, class and a non-empty `code` with `site_worker_code == prefix(class) + code`;
-* `site_worker_stage == stage == "run"`;
+* `site_worker_stage == stage == "run"`, or both `"before_session"` with class
+  `PRE_HARDWARE_DENIED` and the prefix `RUNTIME_DENIED:`;
 * statement and context name this Job, Site (int) and operation;
 * `PRE_HARDWARE_DENIED`: `hardware_touched is false`, `safe_off is null`;
   `FAILED_SAFE_OFF_VERIFIED`: `hardware_touched is true`, `safe_off is true`.
