@@ -50,6 +50,8 @@ CANONICAL_BATCH_STOP_RE = re.compile(r"^/api/programming/batches/([0-9a-f]{32})/
 CANONICAL_BATCH_CONTINUE_RE = re.compile(r"^/api/programming/batches/([0-9a-f]{32})/continue$")
 CANONICAL_BATCH_CYCLES_RE = re.compile(r"^/api/programming/batches/([0-9a-f]{32})/cycles$")
 CANONICAL_STARTS = "/api/programming/starts"
+#: The open OUTCOME_UNKNOWN Runs of every PPU, or one with its PPU's record (#1857).
+CANONICAL_UNKNOWN_RE = re.compile(r"^/api/programming/unknown-runs(?:/([0-9a-f]{32}))?$")
 CANONICAL_ORDERS = "/api/programming/work-orders"
 CANONICAL_ORDER_RE = re.compile(rf"^{CANONICAL_ORDERS}/({ORDER_ID})(?:/(close|handler-events|site-cleared))?$")
 CANONICAL_START_RE = re.compile(r"^/api/programming/starts/([0-9a-f]{32})$")
@@ -993,6 +995,13 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
                 day, offset, limit = "", -1, 0
             self._programming_call(lambda: (HTTPStatus.OK,
                 self._batches().controller_history(day, offset, limit, self.caller)))
+            return
+        unknown_match = CANONICAL_UNKNOWN_RE.fullmatch(parsed.path)
+        if unknown_match is not None:
+            wanted_run = unknown_match.group(1)
+            self._programming_call(lambda: (HTTPStatus.OK,
+                self._batches().workflow.unknown_run(wanted_run) if wanted_run
+                else self._batches().workflow.unknown_runs()))
             return
         order_match = CANONICAL_ORDER_RE.fullmatch(parsed.path)
         if parsed.path == CANONICAL_ORDERS or (order_match and not order_match.group(2)):

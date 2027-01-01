@@ -313,7 +313,7 @@ def kept_data(name: str, data: Mapping[str, Any]) -> dict[str, Any]:
     if name == "BATCH.ACCEPTED":
         return {"batch": _pick(data.get("new") or {}, KEPT_BATCH)}
     if name == "RUN.UNKNOWN_ACKNOWLEDGED":
-        return {**_pick(data, ("entity", "key")), "set": _pick(change, ("acknowledged",))}
+        return {**_pick(data, ("entity", "key", "ppu_record")), "set": _pick(change, ("acknowledged",))}
     return _pick(data, KEPT_FAILURE) if _shows_failure(name, data) else {}
 
 

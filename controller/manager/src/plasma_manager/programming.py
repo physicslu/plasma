@@ -56,6 +56,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Callable, Collection, Iterable, Mapping
 from urllib.parse import quote
 
@@ -469,6 +470,9 @@ class _Run:
     evidence_invalid: str | None = None
     #: The exact Receipt that ended this Job, until it is logged (memory only).
     exact_receipt: dict[str, Any] | None = None
+    #: What the PPU recorded for this UNKNOWN Job, as last read (memory only;
+    #: the acknowledgement logs it). It never changes the outcome.
+    ppu_record: dict[str, Any] | None = None
 
     @property
     def lane_held(self) -> bool:
@@ -624,6 +628,51 @@ def _site_worker_failure(run: _Run, plan: _Plan, job: Mapping[str, Any],
                and worker.get("result") == "FAIL"
                and type(worker.get("safe_off")) is bool)
     return dict(worker) if trusted else {}
+
+
+def _ppu_record(state: str, reason: str | None = None, **facts: Any) -> dict[str, Any]:
+    """RECORDED (this exact Job, proven), NO_PROOF or NOT_READ."""
+    return {"state": state, "reason": reason, "job_state": None, "safe_off_state": None,
+            "receipt_sha256": None, "read_at": _now(), **facts}
+
+
+def _judge_unknown_receipt(run: _Run, job: object) -> dict[str, Any]:
+    """What one PPU Receipt says about this UNKNOWN Run, for the operator.
+
+    Judged only with what the Manager still holds after a restart. Anything
+    that is not exactly this Run's one ended attempt proves nothing.
+    """
+    if not isinstance(job, dict):
+        return _ppu_record("NO_PROOF", "RECEIPT_NOT_CONFIRMED")
+    digest = production_log.record_digest(job)
+    binding = run.plan.get("job_binding") or {}
+    binding_sha = run.plan.get("job_binding_sha256")
+    operation, job_id = run.plan.get("operation"), (run.job or {}).get("job_id")
+    result = job.get("result") if isinstance(job.get("result"), dict) else {}
+    echo = job.get("job_binding") if isinstance(job.get("job_binding"), dict) else {}
+    original = job.get("original_job_binding")
+    if not (type(job_id) is str and job.get("job_id") == job_id and result.get("job_id") == job_id
+            and job.get("state") in JOB_TERMINAL and result.get("state") == job["state"]
+            and job.get("site_id") == run.site and result.get("site_id") == run.site
+            and job.get("operation") == operation
+            and type(result.get("attempts")) is int and result["attempts"] == 1
+            and binding_sha is not None and echo.get("job_binding_sha256") == binding_sha
+            and echo.get("ppu_id") == binding.get("ppu_id") and isinstance(original, dict)
+            and bundle_v3.sha256_hex(bundle_v3.canonical_json(original)) == binding_sha):
+        return _ppu_record("NO_PROOF", "RECEIPT_NOT_CONFIRMED", receipt_sha256=digest)
+    details = result.get("details") if isinstance(result.get("details"), dict) else {}
+    evidence = details.get(operation) if isinstance(details.get(operation), dict) else {}
+    plan: Any = SimpleNamespace(operation=operation)
+    failure = {} if evidence else _site_worker_failure(run, plan, job, result)
+    safety = (None if evidence or failure
+              else _job_site_safety(run, plan, job, result, True))
+    verified = ((failure or evidence).get("safe_off") is True
+                or safety == FAILED_SAFE_OFF_VERIFIED)
+    return _ppu_record(
+        "RECORDED", job_state=job["state"], receipt_sha256=digest,
+        safe_off_state=(SAFE_OFF_VERIFIED if verified
+                        else SAFE_OFF_NOT_TOUCHED if safety == PRE_HARDWARE_DENIED
+                        else SAFE_OFF_NOT_VERIFIED))
 
 
 def serves(route: bundle_v3.ProgrammingRoute, ppu_class: str) -> bool:
@@ -2446,6 +2495,66 @@ class BundleProgrammingWorkflow:
                 raise ProgrammingError(404, "programming_run_not_found", "programming run was not found")
             return {"ok": True, "run": run.as_dict()}
 
+    def unknown_runs(self) -> dict[str, Any]:
+        """Every open UNKNOWN Run, from memory: no PPU is asked. Read-only."""
+        with self._lock:
+            rows = [self._unknown_row(run) for run in sorted(
+                self._runs.values(), key=lambda run: (run.created_at, run.alias, run.site))
+                if run.outcome == "OUTCOME_UNKNOWN" and not run.acknowledged]
+        classes: dict[str, str] = {}
+        for row in rows:
+            alias = row["ppu_alias"]
+            if alias not in classes:
+                try:
+                    classes[alias] = self.ppu_class(alias)
+                except ProgrammingError:
+                    classes[alias] = PPU_CLASS_UNKNOWN
+            row["ppu_class"] = classes[alias]
+        return {"ok": True, "unknown_runs": rows}
+
+    @staticmethod
+    def _unknown_row(run: _Run) -> dict[str, Any]:
+        return {"run_id": run.run_id, "ppu_alias": run.alias, "site_id": run.site,
+                "job_id": (run.job or {}).get("job_id"), "reason": run.reason,
+                "created_at": run.created_at, "updated_at": run.updated_at,
+                "batch_id": run.plan.get("execution_owner_id"), "ppu_record": run.ppu_record}
+
+    def unknown_run(self, run_id: str) -> dict[str, Any]:
+        """One open UNKNOWN Run with what its PPU recorded (#1857).
+
+        Reads the exact Receipt, once it is proven never again. The Run stays
+        OUTCOME_UNKNOWN: nothing is acknowledged, resubmitted or logged here.
+        """
+        with self._lock:
+            run = self._runs.get(run_id)
+            if run is None or run.outcome != "OUTCOME_UNKNOWN" or run.acknowledged:
+                raise ProgrammingError(404, "programming_run_not_found",
+                                       "open OUTCOME_UNKNOWN run was not found")
+            known, job_id = run.ppu_record, (run.job or {}).get("job_id")
+        if known is None or known["state"] != "RECORDED":
+            found = self._read_unknown_receipt(run, job_id)
+            with self._lock:
+                if not run.acknowledged:  # never other than what was logged
+                    run.ppu_record = found
+        with self._lock:
+            return {"ok": True, "unknown_run": self._unknown_row(run)}
+
+    def _read_unknown_receipt(self, run: _Run, job_id: str | None) -> dict[str, Any]:
+        if job_id is None:
+            return _ppu_record("NO_PROOF", "NO_JOB_ID")
+        try:
+            client = self.gateway_client_factory(
+                self._record(run.alias).endpoint, self.request_timeout_s)
+            job = self._gateway_get_direct(
+                client, "/api/jobs/" + quote(job_id, safe="") + "/receipt").get("job")
+        except _StepFailure as exc:
+            if exc.reason == "GATEWAY_READ_HTTP_404":
+                return _ppu_record("NO_PROOF", "RECEIPT_MISSING")
+            return _ppu_record("NOT_READ", "PPU_NOT_READ")
+        except Exception:  # noqa: BLE001 - the operator can still acknowledge
+            return _ppu_record("NOT_READ", "PPU_NOT_READ")
+        return _judge_unknown_receipt(run, job)
+
     def acknowledge(self, alias: str, run_id: str, body: Mapping[str, Any]) -> dict[str, Any]:
         if not isinstance(body, Mapping) or set(body) != {"acknowledge"} or body["acknowledge"] != ACK_TOKEN:
             raise ProgrammingError(400, "invalid_request",
@@ -2461,7 +2570,8 @@ class BundleProgrammingWorkflow:
             run.updated_at = _now()
             self._emit_locked([self._run_event(
                 run, "RUN.UNKNOWN_ACKNOWLEDGED", "OUTCOME_UNKNOWN acknowledged",
-                fields=("acknowledged",))], barrier=True)
+                fields=("acknowledged",),
+                ppu_record=run.ppu_record or _ppu_record("NOT_READ", "PPU_NOT_READ"))], barrier=True)
             self._emit_locked(self._retain_locked())
             return {"ok": True, "run": run.as_dict()}
 

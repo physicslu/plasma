@@ -63,7 +63,7 @@ test("only the listed routes and methods are relayed, and they are the Manager's
   for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE"]) {
     for (const resource of ["", "fleet", "devices/search", "registry", "mock-fleet", "mock-fleet/stop", "events",
       "health/live", "catalog/management", "ppus/p/gateway/api/status", `registry/p/bootstrap/programming/runs/${HEX}/acknowledge`,
-      "programming/history", "programming/profiles", "programming/production-log/files", "programming/starts",
+      "programming/history", "programming/unknown-runs", "programming/profiles", "programming/production-log/files", "programming/starts",
       `programming/starts/${HEX}`, `programming/starts/${HEX}/void`, "programming/batches", `programming/batches/${HEX}`,
       `programming/batches/${HEX}/cycles`, `programming/batches/${HEX}/stop`, `programming/batches/${HEX}/continue`,
       `programming/batches/${HEX.slice(1)}`, `programming/batches/${HEX}/`, `programming/batches/${HEX}%2fcontinue`,

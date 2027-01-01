@@ -246,6 +246,8 @@ export async function mockManager(page: Page, options: {
   stopLost?: boolean;
   /** Fault injection on the reconciliation answer: an HTTP status, or an edited view. */
   reconcile?: (view: Record<string, unknown>) => Record<string, unknown> | number;
+  /** What the PPU recorded for an UNKNOWN run of this Site (#1857); default: not read. */
+  unknownRecord?: (alias: string, siteId: number) => Record<string, unknown> | undefined;
   /** HTTP status of the Batch start ID issue (default 200). */
   issueStatus?: number;
   /**
@@ -827,7 +829,8 @@ export async function mockManager(page: Page, options: {
         plan_id: item.planId, run_id: item.runId, job_id: run.job.job_id,
         job_binding_sha256: plans.get(item.planId)!.payload.job_binding_sha256,
         state: run.outcome ? "finished" : "running", outcome: run.outcome, reason: run.reason,
-        safe_off: run.receipt?.safe_off ?? null, retry: item.retry };
+        safe_off: run.receipt?.safe_off ?? null, retry: item.retry,
+        ...(runs.get(item.runId)!.acknowledged ? { acknowledged: true } : {}) };
     });
     const progressOf = (unit: MockUnit) => {
       const latest = unit.attempts[unit.attempts.length - 1];
@@ -1046,6 +1049,26 @@ export async function mockManager(page: Page, options: {
     managerLog("WARN", "USR", "RUN.UNKNOWN_ACKNOWLEDGED", `RUN ${runId} PPU ${state.alias} SITE ${plans.get(state.planId)!.siteId} OUTCOME_UNKNOWN acknowledged`,
       { run_id: runId, ppu_alias: state.alias });
     await r.fulfill(json({ ok: true, run: runRecord(runId) }));
+  });
+
+  // The open UNKNOWN runs of every Batch (#1857): the list asks no PPU, one run does.
+  await page.route(/\/api\/manager\/programming\/unknown-runs(?:\/[0-9a-f]{32})?$/, async (r: Route) => {
+    const wanted = /([0-9a-f]{32})$/.exec(new URL(r.request().url()).pathname)?.[1];
+    const open = [...batches.keys()].flatMap(batchId => (batchRecord(batchId).units as Array<{
+      ppu_alias: string; site_id: number; outcome: string | null; reason: string | null;
+      attempts: Array<{ run_id: string; job_id: string; acknowledged?: boolean }>;
+    }>).filter(unit => unit.outcome === "OUTCOME_UNKNOWN" && !unit.attempts.at(-1)!.acknowledged).map(unit => ({
+      run_id: unit.attempts.at(-1)!.run_id, ppu_alias: unit.ppu_alias, site_id: unit.site_id,
+      ppu_class: ppus.find(ppu => ppu.alias === unit.ppu_alias)?.ppuClass ?? "physical",
+      job_id: unit.attempts.at(-1)!.job_id, reason: unit.reason, batch_id: batchId,
+      created_at: "2026-11-16T12:00:00+00:00", updated_at: "2026-11-16T12:00:16+00:00",
+      ppu_record: null as Record<string, unknown> | null,
+    })));
+    if (!wanted) return r.fulfill(json({ ok: true, unknown_runs: open }));
+    const run = open.find(item => item.run_id === wanted);
+    if (!run) return r.fulfill(json({ ok: false, error: { code: "programming_run_not_found", message: "not found" } }, 404));
+    const record = options.unknownRecord?.(run.ppu_alias, run.site_id) ?? { state: "NOT_READ", reason: "PPU_NOT_READ" };
+    await r.fulfill(json({ ok: true, unknown_run: { ...run, ppu_record: record } }));
   });
 
   // ---- Start Outcome Reconciliation (same contract as plasma_manager.programming).

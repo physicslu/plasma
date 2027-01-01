@@ -62,6 +62,8 @@ _PROGRAMMING_ROUTES = (
     ("/api/mock-fleet/start", "POST", "Start the built-in Mock fleet"),
     ("/api/mock-fleet/stop", "POST", "Stop an idle built-in Mock fleet"),
     ("/api/programming/history", "GET", "Daily Controller production history"),
+    ("/api/programming/unknown-runs", "GET", "Open OUTCOME_UNKNOWN runs"),
+    ("/api/programming/unknown-runs/{run_id}", "GET", "One open OUTCOME_UNKNOWN run and its PPU record"),
     ("/api/programming/batches", "POST", "Start managed programming batch"),
     ("/api/programming/batches/{batch_id}", "GET", "Batch status"),
     ("/api/programming/batches/{batch_id}/cycles", "GET", "Batch cycle history"),

@@ -295,6 +295,41 @@ export async function acknowledgeProgrammingRun(alias: string, runId: string): P
   return payload.run;
 }
 
+/** What the PPU recorded for a Job whose result the Manager lost. It never changes that result. */
+export type UnknownRunRecord = {
+  state: "RECORDED" | "NO_PROOF" | "NOT_READ";
+  reason: string | null;
+  job_state: string | null;
+  safe_off_state: SafeOffState | null;
+  receipt_sha256: string | null;
+  read_at: string;
+};
+
+/** One unacknowledged OUTCOME_UNKNOWN run: it blocks its Site (#1857). */
+export type UnknownRun = {
+  run_id: string;
+  ppu_alias: string;
+  /** In the list only. */
+  ppu_class?: "physical" | "mock" | "unknown";
+  site_id: number;
+  job_id: string | null;
+  reason: string | null;
+  created_at: string;
+  updated_at: string;
+  batch_id: string | null;
+  ppu_record: UnknownRunRecord | null;
+};
+
+/** Read-only, from the Manager's memory: no PPU is asked. */
+export async function getUnknownRuns(): Promise<UnknownRun[]> {
+  return (await request<{ ok: true; unknown_runs: UnknownRun[] }>(`${PROGRAMMING}/unknown-runs`)).unknown_runs;
+}
+
+/** Read-only: one of them, after the Manager read its exact Receipt on the PPU. */
+export async function getUnknownRun(runId: string): Promise<UnknownRun> {
+  return (await request<{ ok: true; unknown_run: UnknownRun }>(`${PROGRAMMING}/unknown-runs/${runId}`)).unknown_run;
+}
+
 /** Same-origin download of a PASS Read Memory run (Console -> BFF -> Manager). */
 export function readOutputUrl(alias: string, runId: string): string {
   return `${base(alias)}/runs/${runId}/output`;
@@ -383,6 +418,8 @@ export type ProgrammingBatchAttempt = {
   reason: string | null;
   safe_off: boolean | null;
   safe_off_state?: SafeOffState | null;
+  /** OUTCOME_UNKNOWN only: an operator acknowledged it. */
+  acknowledged?: boolean;
   /** Why a FAIL was or was not followed by another attempt. */
   retry: { eligible: boolean; reason: string; decision: "RETRY" | "NO_RETRY" } | null;
 };

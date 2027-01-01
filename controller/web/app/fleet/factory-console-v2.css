@@ -71,6 +71,10 @@
   color: #475569;
 }
 .factoryConsoleNotice b { color: #b91c1c; }
+.unknownRuns ul { margin: 0; padding: 0; max-height: 260px; overflow-y: auto; list-style: none; display: grid; gap: 6px; }
+.unknownRuns li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.unknownRuns li span { overflow-wrap: anywhere; }
+.unknownRuns li button { flex: none; }
 
 /* Production Site Selection */
 .productionSiteSelection.is-collapsed .operatorPanelBody { display: none; }

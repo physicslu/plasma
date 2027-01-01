@@ -241,7 +241,7 @@ written.
 | `RUN.RESULT`, not PASS | `set`, whole: outcome, reason, steps, Job and the full Receipt; `ppu_job`: the PPU's exact Job when no `RUN.EVIDENCE` holds it (the PPU did not confirm the Job Binding or plan). It is never a base for an ACK |
 | `RUN.EVIDENCE`, not PASS or with a failed attempt in the PPU's `attempt_history` | `evidence` and `evidence_sha256`, whole |
 | `RUN.SUBMIT_UNANSWERED`, `RUN.EVIDENCE_INVALID`, `BATCH.RESOURCE_ACTIVATION` that did not pass | the detail, whole |
-| `RUN.UNKNOWN_ACKNOWLEDGED` | the Run and its acknowledgement |
+| `RUN.UNKNOWN_ACKNOWLEDGED` | the Run, its acknowledgement and `ppu_record`: what the PPU had recorded for the Job, as last read (#1857) |
 | `LOG.OPEN` | `schema`, `previous_file`, `previous_complete` (see Reclaim) |
 
 - **A failure keeps everything the Manager had** (FAIL, OUTCOME_UNKNOWN,
