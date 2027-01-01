@@ -62,6 +62,134 @@
      "sha256": "b12820b82c59b153667184421582d96a0fe13729fdf08f94813a57fabde269ae"
     }
    ]
+  },
+  {
+   "configuration_id": "st-stm32f103c8t6-z2-site1-direct-swd-wait-fix-20261230",
+   "verification_type": "PPU_SITE",
+   "result": "PASSED",
+   "identity": {
+    "manufacturer": "STMicroelectronics",
+    "icpn": "STM32F103C8T6",
+    "package": "LQFP",
+    "pin_count": "48"
+   },
+   "ppu_site": {
+    "model": "PYNQ-Z2 prototype",
+    "hardware_revision": "NOT_RECORDED",
+    "ppu_id": "z2",
+    "device_id": "ppu-device-7ed4b30913a9bf6101da5a7a",
+    "site_id": 1
+   },
+   "connection_mode": "DIRECT_WIRE",
+   "socket": null,
+   "engine": {
+    "provider_id": "plasma-openocd",
+    "provider_version": "0.12.0+dev",
+    "target_config": "target/stm32f1x.cfg",
+    "engine_id": "0.12.0+dev-5088db4c9154-1699c7d9214fcc33",
+    "openocd_binary_sha256": "e33bbd59f72615323fecb08b172a0fbce08e2718abaeb6be7d9b6f1f6782c483",
+    "runtime_release": "0.2.1-a31935fc5b07",
+    "runtime_sha": "a31935fc5b07fdf4dd28178e284e91c5ffceac5b",
+    "fpga_image_id": "z2-swd-opp-v1-dc7f53b9d82c",
+    "abi": "plasma_swd:5"
+   },
+   "physical_scope": [
+    "erase",
+    "program",
+    "verify",
+    "full_readback",
+    "safe_off"
+   ],
+   "electrical_measurement": "NOT_TESTED",
+   "physical_wiring_revision": "NOT_RECORDED",
+   "provenance": {
+    "manager_alias": "z2",
+    "engine_selection": "docs/evidence/swd-wait-l3-stm32f103c8t6-2026-12-30/engine-selection-verify.json",
+    "engine_selection_sha256": "0b7d3d62d859d94affd49d6399f06eaeed7abc998f09a653fd164dde90a642d4",
+    "batch": "docs/evidence/swd-wait-l3-stm32f103c8t6-2026-12-30/program-batch.json",
+    "batch_sha256": "b9d6544a5693722ace05117c5e6dd7a6b6154ab50236d499a1c34f0260a71cd1",
+    "fpga_state": "docs/evidence/swd-wait-l3-stm32f103c8t6-2026-12-30/fpga-state.json",
+    "fpga_state_sha256": "615f57e320f618d8a6c5ed7c7607785b8a949ac7750ad0feb630b32cc75d41b7",
+    "hil_report": "docs/development/l3-stm32f103c8t6-swd-wait-20261230.md"
+   },
+   "limitations": [
+    "One Site 1 direct-wire E/P/V Job at 2 MHz in Batch d8111b3f0fa9e7e1e2736042f537b8a3; the other Site ran its own Job in the same Batch.",
+    "The full 65,536-byte readback equals the image. No separate Read job was run.",
+    "The FPGA Image is proved by the PPU status before and after the Batch, not by a Receipt field.",
+    "That only one session used the PPU is a statement of the test report; code cannot prove it.",
+    "No Socket or Adapter fixture was built or qualified.",
+    "L3 is a historical configuration HIL result, not permission to execute on any current PPU/Site."
+   ],
+   "evidence": [
+    {
+     "path": "docs/evidence/swd-wait-l3-stm32f103c8t6-2026-12-30/manager-run-site1.json",
+     "sha256": "8a7ad05dc966c05cce25e9447b5d3498f83dbf0080d25726229a41661539b84c"
+    }
+   ]
+  },
+  {
+   "configuration_id": "st-stm32f103c8t6-z2-site2-direct-swd-wait-fix-20261230",
+   "verification_type": "PPU_SITE",
+   "result": "PASSED",
+   "identity": {
+    "manufacturer": "STMicroelectronics",
+    "icpn": "STM32F103C8T6",
+    "package": "LQFP",
+    "pin_count": "48"
+   },
+   "ppu_site": {
+    "model": "PYNQ-Z2 prototype",
+    "hardware_revision": "NOT_RECORDED",
+    "ppu_id": "z2",
+    "device_id": "ppu-device-7ed4b30913a9bf6101da5a7a",
+    "site_id": 2
+   },
+   "connection_mode": "DIRECT_WIRE",
+   "socket": null,
+   "engine": {
+    "provider_id": "plasma-openocd",
+    "provider_version": "0.12.0+dev",
+    "target_config": "target/stm32f1x.cfg",
+    "engine_id": "0.12.0+dev-5088db4c9154-1699c7d9214fcc33",
+    "openocd_binary_sha256": "e33bbd59f72615323fecb08b172a0fbce08e2718abaeb6be7d9b6f1f6782c483",
+    "runtime_release": "0.2.1-a31935fc5b07",
+    "runtime_sha": "a31935fc5b07fdf4dd28178e284e91c5ffceac5b",
+    "fpga_image_id": "z2-swd-opp-v1-dc7f53b9d82c",
+    "abi": "plasma_swd:5"
+   },
+   "physical_scope": [
+    "erase",
+    "program",
+    "verify",
+    "full_readback",
+    "safe_off"
+   ],
+   "electrical_measurement": "NOT_TESTED",
+   "physical_wiring_revision": "NOT_RECORDED",
+   "provenance": {
+    "manager_alias": "z2",
+    "engine_selection": "docs/evidence/swd-wait-l3-stm32f103c8t6-2026-12-30/engine-selection-verify.json",
+    "engine_selection_sha256": "0b7d3d62d859d94affd49d6399f06eaeed7abc998f09a653fd164dde90a642d4",
+    "batch": "docs/evidence/swd-wait-l3-stm32f103c8t6-2026-12-30/program-batch.json",
+    "batch_sha256": "b9d6544a5693722ace05117c5e6dd7a6b6154ab50236d499a1c34f0260a71cd1",
+    "fpga_state": "docs/evidence/swd-wait-l3-stm32f103c8t6-2026-12-30/fpga-state.json",
+    "fpga_state_sha256": "615f57e320f618d8a6c5ed7c7607785b8a949ac7750ad0feb630b32cc75d41b7",
+    "hil_report": "docs/development/l3-stm32f103c8t6-swd-wait-20261230.md"
+   },
+   "limitations": [
+    "One Site 2 direct-wire E/P/V Job at 2 MHz in Batch d8111b3f0fa9e7e1e2736042f537b8a3; the other Site ran its own Job in the same Batch.",
+    "The full 65,536-byte readback equals the image. No separate Read job was run.",
+    "The FPGA Image is proved by the PPU status before and after the Batch, not by a Receipt field.",
+    "That only one session used the PPU is a statement of the test report; code cannot prove it.",
+    "No Socket or Adapter fixture was built or qualified.",
+    "L3 is a historical configuration HIL result, not permission to execute on any current PPU/Site."
+   ],
+   "evidence": [
+    {
+     "path": "docs/evidence/swd-wait-l3-stm32f103c8t6-2026-12-30/manager-run-site2.json",
+     "sha256": "eb4bb1b937527df89e9c423541747c71dc2fb29d3f690cca8294f04e9072bbed"
+    }
+   ]
   }
  ]
 }

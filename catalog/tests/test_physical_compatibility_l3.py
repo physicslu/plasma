@@ -159,10 +159,18 @@ def test_direct_wire_physical_receipt_cannot_be_relabelled_socket_ready():
         PhysicalCompatibilityRegistry([record], root=Path(__file__).resolve().parents[2])
 
 
+# Append only: a new combination adds an ID at the end, the ones before never change.
+BLUE_PILL_L3 = [
+    "st-stm32f103c8t6-z2-site2-direct-swd-unified-20261130-v2",
+    "st-stm32f103c8t6-z2-site1-direct-swd-wait-fix-20261230",
+    "st-stm32f103c8t6-z2-site2-direct-swd-wait-fix-20261230",
+]
+
+
 def test_default_l3_receipts_are_hashed_and_replay_checked():
     physical = get_default_physical_compatibility_registry()
     records = physical.verified_for("STMicroelectronics", "STM32F103C8T6")
-    assert len(records) == 1
+    assert [r["configuration_id"] for r in records] == BLUE_PILL_L3
     record = records[0]
     assert record["verification_type"] == "PPU_SITE"
     assert record["connection_mode"] == "DIRECT_WIRE"
@@ -285,7 +293,7 @@ def test_l3_exact_family_allowlist_77_once_and_separate_hil_from_inference():
     blue_pill = product_qualification("STMicroelectronics", "STM32F103C8T6")
     assert blue_pill["ppu_readiness_source"] == "DIRECT_HIL"
     assert blue_pill["family_ready"] is None
-    assert len(blue_pill["verified_configurations"]) == 1
+    assert [c["configuration_id"] for c in blue_pill["verified_configurations"]] == BLUE_PILL_L3
     assert blue_pill["socket_ready"] is False
 
     for vendor, icpn in families.exact_keys:
