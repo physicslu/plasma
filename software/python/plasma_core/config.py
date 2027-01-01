@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, Mapping
 
 import yaml
 
@@ -11,6 +12,69 @@ from .errors import ErrorCode, PlasmaError
 
 
 IDENTITY_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+
+#: Deprecated (#2108): still accepted and checked, so an existing file stays valid,
+#: but without an effect on any Job or Receipt of a Controller. The three Site fields
+#: are only the defaults of the PPU's own TCP protocol, for a request that omits them.
+DEPRECATED_FIELDS = frozenset({
+    "server.receipt_pass_ttl_days", "sites[].operation_timeout_s", "sites[].max_retries",
+    "sites[].retry_backoff_s"})
+
+
+def _invalid(name: str, reason: str) -> PlasmaError:
+    """The one form of a refused value: which field, and why."""
+    return PlasmaError(ErrorCode.CONFIG_INVALID, f"{name} {reason}",
+                       context={"field": name, "reason": reason})
+
+
+def _whole(least: int, most: int | None = None) -> tuple[Callable[[Any], bool], str]:
+    return (lambda value: type(value) is int and least <= value
+            and (most is None or value <= most),
+            f"must be an integer of at least {least}" if most is None
+            else f"must be an integer from {least} to {most}")
+
+
+def _number(positive: bool) -> tuple[Callable[[Any], bool], str]:
+    return (lambda value: type(value) in (int, float) and math.isfinite(value)
+            and (value > 0 if positive else value >= 0),
+            "must be a positive and finite number" if positive
+            else "must be a finite number of at least 0")
+
+
+_TEXT = (lambda value: isinstance(value, str) and bool(value.strip()), "must be a non-empty text")
+_MAPPING = (lambda value: isinstance(value, dict), "must be a mapping")
+#: Field -> (rule, what it says). Port 0 is for tests that let the system choose.
+_SERVER_RULES: dict[str, tuple[Callable[[Any], bool], str]] = {
+    "host": _TEXT, "port": _whole(0, 65535), "max_supported_sites": _whole(1, 8),
+    "max_concurrent_jobs": _whole(1), "max_queue_depth_per_site": _whole(1),
+    "receipt_pass_ttl_days": _number(True), "receipt_abnormal_ttl_days": _number(True),
+    "receipt_max_count": _whole(1), "receipt_max_storage_bytes": _whole(1),
+    "receipt_maintenance_interval_s": _number(True), "server_log_max_days": _number(True),
+    "server_log_max_bytes": _whole(1), "max_metadata_bytes": _whole(1),
+    "max_map_bytes": _whole(1), "max_binary_bytes": _whole(1),
+}
+_SITE_RULES: dict[str, tuple[Callable[[Any], bool], str]] = {
+    "enabled": (lambda value: type(value) is bool, "must be true or false"),
+    "interface": (lambda value: value in ("mock", "openocd", "fpga"),
+                  "must be mock, openocd or fpga"),
+    "target": (lambda value: value is None or _TEXT[0](value), "must be a non-empty text or absent"),
+    "operation_timeout_s": _number(True), "max_retries": _whole(0),
+    "retry_backoff_s": _number(False),
+    "register_base": (lambda value: value is None or type(value) is int and value >= 0,
+                      "must be an address of at least 0 or absent"),
+    "mock": _MAPPING, "openocd": _MAPPING,
+}
+
+
+def _check(prefix: str, section: Any, rules: Mapping[str, tuple[Callable[[Any], bool], str]]) -> None:
+    for name, (valid, reason) in rules.items():
+        value = getattr(section, name)
+        try:
+            accepted = valid(value)
+        except TypeError:  # a value that cannot even be compared
+            accepted = False
+        if not accepted:
+            raise _invalid(f"{prefix}.{name}", f"{reason}, not {str(value)[:80]!r}")
 
 
 @dataclass(slots=True)
@@ -22,7 +86,7 @@ class ServerConfig:
     max_queue_depth_per_site: int = 16
     output_root: Path = Path("output")
     log_root: Path = Path("logs")
-    receipt_pass_ttl_days: float = 7  # accepted, unused: a PASS Receipt ends at its ACK
+    receipt_pass_ttl_days: float = 7  # DEPRECATED_FIELDS
     receipt_abnormal_ttl_days: float = 30
     receipt_max_count: int = 10000
     receipt_max_storage_bytes: int = 1024 * 1024 * 1024
@@ -44,9 +108,9 @@ class SiteConfig:
     # Legacy Mock simulation fixture only; never a real-hardware Job default.
     # A real Job must declare its exact ICPN independently of Site selection.
     target: str | None = None
-    operation_timeout_s: float = 30.0
-    max_retries: int = 0
-    retry_backoff_s: float = 0.05
+    operation_timeout_s: float = 30.0  # DEPRECATED_FIELDS
+    max_retries: int = 0  # DEPRECATED_FIELDS
+    retry_backoff_s: float = 0.05  # DEPRECATED_FIELDS
     register_base: int | None = None
     mock: dict[str, Any] = field(default_factory=dict)
     openocd: dict[str, Any] = field(default_factory=dict)
@@ -82,85 +146,65 @@ class PlasmaConfig:
             ("ppu.facility_id", self.ppu.facility_id),
         ):
             if not isinstance(value, str) or IDENTITY_PATTERN.fullmatch(value) is None:
-                raise PlasmaError(
-                    ErrorCode.CONFIG_INVALID,
-                    f"{field_name} must be 1-128 ASCII letters, digits, '.', '_' or '-', starting with a letter or digit",
-                )
+                raise _invalid(field_name, "must be 1-128 ASCII letters, digits, '.', '_' or '-', "
+                                           "starting with a letter or digit")
         for field_name, value in (
             ("ppu.model", self.ppu.model),
             ("ppu.display_name", self.ppu.display_name),
         ):
             if not isinstance(value, str) or not value.strip() or len(value) > 256:
-                raise PlasmaError(
-                    ErrorCode.CONFIG_INVALID,
-                    f"{field_name} must be 1-256 characters",
-                )
+                raise _invalid(field_name, "must be 1-256 characters")
 
+        _check("server", self.server, _SERVER_RULES)
         maximum = self.server.max_supported_sites
-        if not 1 <= maximum <= 8:
-            raise PlasmaError(
-                ErrorCode.CONFIG_INVALID,
-                "max_supported_sites must be between 1 and 8",
-            )
-        if not 1 <= self.server.max_concurrent_jobs <= maximum:
-            raise PlasmaError(
-                ErrorCode.CONFIG_INVALID,
-                "max_concurrent_jobs must be between 1 and max_supported_sites",
-            )
-        if self.server.max_queue_depth_per_site < 1:
-            raise PlasmaError(ErrorCode.CONFIG_INVALID, "max_queue_depth_per_site must be positive")
-        for name in ("receipt_pass_ttl_days", "receipt_abnormal_ttl_days",
-                     "receipt_max_count", "receipt_max_storage_bytes", "receipt_maintenance_interval_s",
-                     "server_log_max_days", "server_log_max_bytes"):
-            value = getattr(self.server, name)
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value < float("inf"):
-                raise PlasmaError(ErrorCode.CONFIG_INVALID, f"{name} must be positive and finite")
-        if any(type(getattr(self.server, key)) is not int for key in
-               ("receipt_max_count", "receipt_max_storage_bytes", "server_log_max_bytes")):
-            raise PlasmaError(ErrorCode.CONFIG_INVALID, "receipt count/storage limits must be integers")
-        ids = [site.id for site in self.sites]
-        if any(
-            isinstance(site_id, bool)
-            or not isinstance(site_id, int)
-            or site_id < 1
-            or site_id > maximum
-            for site_id in ids
-        ):
-            raise PlasmaError(
-                ErrorCode.CONFIG_INVALID,
-                f"site IDs must be integer values in range 1..{maximum}",
-            )
-        if len(ids) != len(set(ids)):
-            raise PlasmaError(ErrorCode.CONFIG_INVALID, "site IDs must be unique")
-        supported_interfaces = {"mock", "openocd", "fpga"}
-        for site in self.sites:
-            if site.interface not in supported_interfaces:
-                raise PlasmaError(
-                    ErrorCode.CONFIG_INVALID,
-                    f"unsupported interface '{site.interface}' on SITE{site.id}",
-                )
-            if site.operation_timeout_s <= 0 or site.max_retries < 0:
-                raise PlasmaError(ErrorCode.CONFIG_INVALID, f"invalid retry/timeout settings on SITE{site.id}")
+        if self.server.max_concurrent_jobs > maximum:
+            raise _invalid("server.max_concurrent_jobs",
+                           f"must not be larger than max_supported_sites ({maximum})")
+        for index, site in enumerate(self.sites):
+            if type(site.id) is not int or not 1 <= site.id <= maximum:
+                raise _invalid(f"sites[{index}].id", f"must be an integer from 1 to {maximum}")
+            if any(other.id == site.id for other in self.sites[:index]):
+                raise _invalid(f"sites[{index}].id", f"must be unique; {site.id} is used twice")
+            _check(f"sites[{index}]", site, _SITE_RULES)
 
 
-def _server_from_dict(raw: dict[str, Any], base_dir: Path) -> ServerConfig:
-    values = dict(raw)
+def _section(name: str, raw: Any, kind: type) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        raise _invalid(name, "must be a mapping")
+    unknown = sorted(str(key) for key in set(raw) - {item.name for item in fields(kind)})
+    if unknown:
+        raise _invalid(f"{name}.{unknown[0]}", "is not a known field")
+    return dict(raw)
+
+
+def _server_from_dict(raw: Any, base_dir: Path) -> ServerConfig:
+    values = _section("server", raw, ServerConfig)
     for key in ("output_root", "log_root"):
-        path = Path(values.get(key, key.removesuffix("_root")))
+        given = values.get(key, key.removesuffix("_root"))
+        if not _TEXT[0](given):
+            raise _invalid(f"server.{key}", "must be a folder name")
+        path = Path(given)
         values[key] = path if path.is_absolute() else (base_dir / path).resolve()
+    if type(values.get("port")) is int and values["port"] == 0:
+        raise _invalid("server.port", "must be an integer from 1 to 65535, not '0'")
     return ServerConfig(**values)
 
 
-def _site_from_dict(raw: dict[str, Any]) -> SiteConfig:
-    values = dict(raw)
+def _site_from_dict(name: str, raw: Any) -> SiteConfig:
+    values = _section(name, raw, SiteConfig)
+    if "id" not in values:
+        raise _invalid(f"{name}.id", "is missing")
     register_base = values.get("register_base")
     if isinstance(register_base, str):
-        values["register_base"] = int(register_base, 0)
+        try:
+            values["register_base"] = int(register_base, 0)
+        except ValueError as exc:
+            raise _invalid(f"{name}.register_base", "must be an address such as 0x43C00000") from exc
     return SiteConfig(**values)
 
 
-def _ppu_from_dict(raw: dict[str, Any]) -> PPUConfig:
-    return PPUConfig(**dict(raw))
+def _ppu_from_dict(raw: Any) -> PPUConfig:
+    return PPUConfig(**_section("ppu", raw, PPUConfig))
 
 
 def load_config(path: str | Path) -> PlasmaConfig:
@@ -183,16 +227,12 @@ def load_config(path: str | Path) -> PlasmaConfig:
             "configuration contains unknown root fields",
             context={"unknown_fields": sorted(str(field) for field in unknown_root_fields)},
         )
-    try:
-        server = _server_from_dict(raw.get("server", {}), config_path.parent.parent)
-        ppu = _ppu_from_dict(raw.get("ppu", {}))
-        sites = [_site_from_dict(item) for item in raw.get("sites", [])]
-    except (TypeError, ValueError) as exc:
-        raise PlasmaError(
-            ErrorCode.CONFIG_INVALID,
-            "configuration contains invalid fields",
-            original_exception=exc,
-        ) from exc
+    server = _server_from_dict(raw.get("server", {}), config_path.parent.parent)
+    ppu = _ppu_from_dict(raw.get("ppu", {}))
+    listed = raw.get("sites", [])
+    if not isinstance(listed, list):
+        raise _invalid("sites", "must be a list")
+    sites = [_site_from_dict(f"sites[{index}]", item) for index, item in enumerate(listed)]
     config = PlasmaConfig(server=server, sites=sites, ppu=ppu)
     config.validate()
     return config
