@@ -65,6 +65,10 @@ def test_a_real_success_and_a_real_failure_are_recognised(receipt):
     ("job_id", "job-20270101-000000-00000000"), ("site_id", 1), ("state", "running"),
     ("state", "failed"), ("operation", "read"), ("job_binding", None),
     ("job_binding.job_binding_sha256", "0" * 64), ("job_binding.ppu_id", "other"),
+    # The digest and the original Binding are right, only one echoed field differs (#1857).
+    ("job_binding.site_id", 7), ("job_binding.operation", "read"),
+    ("job_binding.operations", ["erase"]), ("job_binding.range", {"address": 1, "length": 1}),
+    ("job_binding.resource_set_sha256", "0" * 64), ("job_binding.image_asset_sha256", "0" * 64),
     ("original_job_binding", None), ("original_job_binding.site_id", 1), ("result", None),
     ("result.state", "failed"), ("result.attempts", 2), ("result.attempts", True),
     ("result.job_id", "x"), ("result.site_id", 1)])
