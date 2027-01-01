@@ -92,7 +92,7 @@ protection or break an agreement between two programs.
 | `B2_ADMISSION_TTL_S` | 1 h | A Bundle that the PPU has admitted can be activated only this long. Part of the authorization |
 | `UPLOAD_COMMITTED_GRACE_S` | same as above | A complete upload stays as long as it may still be used. Bound to the value above |
 | `UPLOAD_RECEIVING_RETENTION_S` | 24 h without a new part | An interrupted upload can go on; after that the storage is freed |
-| `ROOT_BUNDLE_LOAD_TIMEOUT_S` | 600 s | Longest loading of an FPGA Image; after it the PPU ends the loading itself |
+| `ROOT_BUNDLE_LOAD_TIMEOUT_S` | 600 s | Longest loading of an FPGA Image; after it the PPU ends the loading itself. The PPU ends the whole FPGA switch after 900 s; the Manager (`FPGA_SWITCH_RESULT_S`) waits 960 s for the result |
 
 Cleanup never removes an upload that a deployment record still names, and removes nothing when
 a record cannot be read. The same group holds input and memory limits, ABI versions, register
