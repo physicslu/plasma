@@ -8,6 +8,7 @@ import subprocess
 import sys
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -763,8 +764,50 @@ def test_product_builds_download_only_locked_bytes(monkeypatch, tmp_path: Path) 
         raise RuntimeError("no network in this test")
 
     monkeypatch.setattr(tool.subprocess, "run", refuse)
+    monkeypatch.setattr(tool.venv, "EnvBuilder", lambda **_: SimpleNamespace(create=lambda _path: None))
     with pytest.raises(RuntimeError, match="no network"):
         tool.build(ROOT / "software/python", tmp_path / "wheelhouse")
     assert len(calls) == 1 and "download" in calls[0] and "--require-hashes" in calls[0]
     assert calls[0][-2:] == ["-r", str(ROOT / "software/python/requirements/controller.lock")]
     assert not (tmp_path / "wheelhouse").exists()
+
+
+@pytest.mark.parametrize("failure", [None, "download", "--dry-run"])
+def test_the_resolver_never_uses_the_pip_of_the_system_python(monkeypatch, tmp_path: Path, failure) -> None:
+    """#2109: Ubuntu 24.04 marks its Python as externally managed (PEP 668),
+    and its pip 24.0 then refuses ``install``, also as a dry run."""
+    tool = runtime._wheelhouse_tool()
+    created, calls = [], []
+
+    def create(path):
+        assert Path(path).is_dir()
+        created.append(Path(path))
+
+    def pip(command, **kwargs):
+        assert command[1:3] == ["-m", "pip"] and kwargs["check"] is True
+        if command[0] == sys.executable and "install" in command:
+            raise subprocess.CalledProcessError(1, command, "externally-managed-environment")
+        calls.append(command)
+        if failure in command:
+            raise subprocess.CalledProcessError(1, command)
+
+    def builder(*, with_pip, system_site_packages):
+        assert with_pip is True and system_site_packages is False
+        return SimpleNamespace(create=create)
+
+    monkeypatch.setattr(tool.subprocess, "run", pip)
+    monkeypatch.setattr(tool.venv, "EnvBuilder", builder)
+    monkeypatch.setattr(tool, "lock_bytes", lambda *_args, **_kwargs: b"")
+    monkeypatch.setattr(tool, "_resolved_manifest", lambda *_args: {"schema": "test"})
+    inputs = tmp_path / "inputs"
+    if failure is None:
+        assert tool.resolve_inputs(ROOT / "software/python", inputs) == {"schema": "test"}
+        assert ["download" in c for c in calls] == [True, False, True, False]
+    else:
+        with pytest.raises(subprocess.CalledProcessError):
+            tool.resolve_inputs(ROOT / "software/python", inputs)
+        assert not inputs.exists()
+    [environment] = created
+    assert all(Path(command[0]).is_relative_to(environment) for command in calls)
+    assert not environment.exists()
+    assert not any("--break-system-packages" in command for command in calls)
