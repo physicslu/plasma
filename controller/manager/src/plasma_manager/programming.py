@@ -102,6 +102,9 @@ CONFIRM_TOKEN = "PROGRAM"
 ACK_TOKEN = "OUTCOME_UNKNOWN_RECONCILED"
 UPLOAD_CHUNK_BYTES = 256 * 1024
 PLAN_TTL_S = 30 * 60
+#: After the Job Timeout the PPU still ends the Programmer, proves SAFE_OFF and
+#: writes the Receipt. The Manager waits this much longer before it says UNKNOWN.
+JOB_RESULT_MARGIN_S = 120.0
 # A single PPU can own every lane of an admitted Batch. Keep this bound
 # shared with Batch admission, not a smaller global LRU that evicts live
 # Plans while other PPUs are preparing their own Jobs.
@@ -259,6 +262,15 @@ def _journal_start(record: Mapping[str, Any]) -> dict[str, Any]:
         item["ppu_alias"] = ""
         item["start_scope"] = MANAGER_SCOPE
     return item
+
+
+def check_job_timeout(value: object) -> int:
+    """The one rule for the Job Timeout, for a Config, a Project and a START."""
+    least, most = profile_v2.JOB_TIMEOUT_MIN_S, profile_v2.JOB_TIMEOUT_MAX_S
+    if type(value) is not int or not least <= value <= most:
+        raise ProgrammingError(422, "job_timeout_invalid",
+                               f"job_timeout_s must be an integer from {least} to {most} (seconds)")
+    return value
 
 
 @dataclass
@@ -631,7 +643,7 @@ class BundleProgrammingWorkflow:
         monotonic: Callable[[], float] = time.monotonic,
         spawn: Callable[[Callable[[], None]], None] | None = None,
         deployment_deadline_s: float = 300.0,
-        job_deadline_s: float = 300.0,
+        job_deadline_s: float | None = None,
         poll_interval_s: float = 1.0,
         job_poll_interval_s: float | None = 1.0,
         status_observer: Any | None = None,
@@ -1642,7 +1654,7 @@ class BundleProgrammingWorkflow:
         allowed = {"icpn", "site_id", "operation", "operations", "image_base64",
                    "image_filename", "bundle_base64", "address", "length",
                    "target_finalization", "profile", "route_id", "customer_route",
-                   "truncation_approval", "programmer"}
+                   "truncation_approval", "programmer", "job_timeout_s"}
         if not isinstance(body, Mapping) or not {"icpn", "site_id"} <= set(body) \
                 or len({"operation", "operations"} & set(body)) != 1 or set(body) - allowed:
             raise ProgrammingError(400, "invalid_request",
@@ -1702,6 +1714,7 @@ class BundleProgrammingWorkflow:
         if "truncation_approval" in body and (
                 type(approval) is not str or bundle_v3.HEX64.fullmatch(approval) is None):
             raise ProgrammingError(400, "invalid_request", "truncation_approval is invalid")
+        job_timeout = check_job_timeout(body.get("job_timeout_s", profile_v2.JOB_TIMEOUT_S))
         customer_route = None
         if "customer_route" in body:
             try:
@@ -1753,7 +1766,7 @@ class BundleProgrammingWorkflow:
                 "filename": body.get("image_filename"),
                 "address": address, "length": length, "target_finalization": finalization,
                 "profile": profile, "route_id": route_id, "customer_route": customer_route,
-                "truncation_approval": approval,
+                "truncation_approval": approval, "job_timeout_s": job_timeout,
                 # Only a Project names one (programming_projects); no request may.
                 "programmer": body.get("programmer")}
 
@@ -1859,11 +1872,11 @@ class BundleProgrammingWorkflow:
         asset = resources[4]
         if asset is not None and asset["format"] != "intel_hex" and "program" in required:
             needed = bundle_v3.least_programming_time_s(resources[0], asset["size"])
-            if needed > profile_v2.JOB_TIMEOUT_S:
+            if needed > parsed["job_timeout_s"]:
                 raise ProgrammingError(
                     422, "pacing_exceeds_job_time",
                     f"the programming pacing alone needs {needed:.0f} s for this Image, but one "
-                    f"Job has {profile_v2.JOB_TIMEOUT_S} s; nothing was started")
+                    f"Job has {parsed['job_timeout_s']} s; nothing was started")
         return _Prepared(spec, parsed, fingerprint, route, resources)
 
     def _batch_platform_proof(self, alias: str, evidence: Mapping[str, Any] | None):
@@ -2023,7 +2036,7 @@ class BundleProgrammingWorkflow:
                 "sha256": image_asset["sha256"], "size": image_asset["size"],
                 "load_address": image_asset["load_address"], "format": image_asset["format"]},
             "job_binding": binding, "job_binding_sha256": binding_sha,
-            "execution": execution,
+            "execution": execution, "job_timeout_s": parsed["job_timeout_s"],
             # The Batch-frozen user Profile revision (None: built-in Route Profile).
             "profile": None if parsed["profile"] is None else {
                 key: parsed["profile"][key] for key in (
@@ -2787,7 +2800,7 @@ class BundleProgrammingWorkflow:
         # Image travels once with the Job, never as a new Resource Bundle.
         payload: dict[str, Any] = {
             "site_id": run.site, "job_id": new_job_id(),
-            "timeout_s": float(profile_v2.JOB_TIMEOUT_S),
+            "timeout_s": float(plan.payload["job_timeout_s"]),
             "target": plan.route.icpn, "provider": plan.route.provider_id,
             "profile": plan.route.profile_id, "job_binding": plan.binding,
             "execution_intent": {key: plan.payload["execution"][key] for key in (
@@ -3064,8 +3077,9 @@ class BundleProgrammingWorkflow:
         a missing or unreadable Job proves neither that it runs nor that it
         does not, so the lookup goes on up to the same Job deadline.
         """
-        deadline = (self.monotonic() if unanswered is None else unanswered.started
-                    ) + self.job_deadline_s
+        limit = (run.plan["job_timeout_s"] + JOB_RESULT_MARGIN_S
+                 if self.job_deadline_s is None else self.job_deadline_s)
+        deadline = (self.monotonic() if unanswered is None else unanswered.started) + limit
         admitted_at = time.monotonic()
         endpoint = getattr(client, "endpoint", None)
         observer = self.status_observer if isinstance(endpoint, str) else None
@@ -3434,9 +3448,11 @@ class BundleProgrammingWorkflow:
                 "reported": (source.get("provider_settings")
                              if isinstance(source.get("provider_settings"), dict) else None),
                 "adapter_khz": source.get("adapter_khz"),
-                # What the program itself reported about its Flash writes (#2052).
-                **({"effective": dict(source["flash_write"])}
-                   if isinstance(source.get("flash_write"), dict) else {}),
+                # What the program itself reported about its Flash work (#2052).
+                **({"effective": effective} if (effective := {
+                    key: value for part in ("flash_write", "flash_waits")
+                    if isinstance(source.get(part), dict)
+                    for key, value in source[part].items()}) else {}),
             },
             "active_asset_set_sha256": echo.get("asset_set_sha256"),
             "active_generation": echo.get("generation"),

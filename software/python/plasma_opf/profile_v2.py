@@ -543,11 +543,12 @@ SINGLE_SESSION_PROCEDURES = (
 )
 
 
-_PROGRAMMING_KEYS = (("programming_pacing_us", "pacing_us"), ("busy_check_enable", "busy_check"))
+_PROGRAMMING_KEYS = (("programming_pacing_us", "pacing_us"), ("busy_check_enable", "busy_check"),
+                     *((name, key) for key, name in bundle_v3.FLASH_WAITS.items()))
 
 
 def effective_programming(document: Mapping[str, Any]) -> dict[str, Any] | None:
-    """Effective pacing and BSY check of a Profile, with its risks; None: not set."""
+    """Effective Flash settings of a Profile, with their risks; None: not set."""
     chosen = _chosen_programming(document)
     return bundle_v3.effective_programming_settings(chosen) if chosen else None
 
@@ -708,6 +709,10 @@ def apply_profile(route: bundle_v3.ProgrammingRoute,
         new_flash["transport_settings"] = transport
     programming = {key: settings[name] for name, key in _PROGRAMMING_KEYS if name in settings}
     if programming:
+        try:
+            bundle_v3.check_programming_settings(programming, route.provider_id)
+        except bundle_v3.BundleBuildError as exc:
+            raise ProfileV2Error(str(exc)) from exc
         new_flash["programming_settings"] = programming
     new_caps = dict(route.capabilities,
                     operations=[op for op in route_ops if op in region["operations"]],
@@ -728,9 +733,11 @@ def apply_profile(route: bundle_v3.ProgrammingRoute,
     return effective
 
 
-#: The time of one Job on the PPU, from its start to its end. The Manager sends it
-#: with every programming Job.
+#: The time of one Job on the PPU, from its start to its end: the default and the
+#: limits of the Job setting ``job_timeout_s``. The Manager sends it with every
+#: programming Job. One session on the PPU ends after 300 s, so no Job may have more.
 JOB_TIMEOUT_S = 180
+JOB_TIMEOUT_MIN_S, JOB_TIMEOUT_MAX_S = 10, 300
 
 #: Timing parameters that no Profile sets, as (native STM32F1, OpenOCD). A number
 #: is fixed in the code and only shown; MANAGED: the Provider decides it itself;
@@ -742,15 +749,7 @@ _FIXED_PARAMETERS: tuple[tuple[str, str, Any, Any], ...] = (
     ("wait_retry_interval", "us", 0, 0),
     ("wait_retry_limit", "retries", 64, 64),
     ("transaction_timeout", "ms", 10, 10),
-    ("program_unit_timeout", "ms", 100, _MANAGED),
-    ("page_erase_timeout", "ms", 200, _MANAGED),
     ("mass_erase_timeout", "ms", None, _MANAGED),
-    ("busy_polling_interval", "us", 0, _MANAGED),
-    ("erase_timeout", "ms", None, None),
-    ("program_timeout", "ms", None, None),
-    ("read_timeout", "ms", None, None),
-    ("verify_timeout", "ms", None, None),
-    ("job_timeout", "s", JOB_TIMEOUT_S, JOB_TIMEOUT_S),
     ("hardware_watchdog", "ms", None, None),
 )
 
@@ -760,16 +759,18 @@ def timing_parameters(route: bundle_v3.ProgrammingRoute) -> list[dict[str, Any]]
     settings = provider_settings_schema(route.provider_id)
     rows = [{"name": name, "state": "CONFIGURABLE" if name in settings else _MANAGED}
             for name in bundle_v3.PROVIDER_SETTINGS_SCHEMA]
+    # A Job setting of every Config, not a Provider setting.
+    job = {"name": "job_timeout", "state": "CONFIGURABLE", "value": JOB_TIMEOUT_S, "unit": "s",
+           "minimum": JOB_TIMEOUT_MIN_S, "maximum": JOB_TIMEOUT_MAX_S}
     if route.site_interface != "openocd":  # a Mock has no wires and no Flash
-        return [row for row in rows if row["name"] in settings]
+        return [*(row for row in rows if row["name"] in settings), job]
     column = 2 if "programming_pacing_us" in settings else 3
     for fixed in _FIXED_PARAMETERS:
         value = fixed[column]
         rows.append({"name": fixed[0], "state": _MANAGED} if value == _MANAGED else
                     {"name": fixed[0], "state": "NOT_IMPLEMENTED"} if value is None else
-                    {"name": fixed[0], "value": value, "unit": fixed[1],
-                     "state": "SYSTEM_MANAGED" if fixed[0] == "job_timeout" else "READ_ONLY"})
-    return rows
+                    {"name": fixed[0], "value": value, "unit": fixed[1], "state": "READ_ONLY"})
+    return [*rows, job]
 
 
 def profile_constraints(route: bundle_v3.ProgrammingRoute) -> dict[str, Any]:
@@ -778,8 +779,8 @@ def profile_constraints(route: bundle_v3.ProgrammingRoute) -> dict[str, Any]:
     _need(flash is not None, "ROUTE_PROFILE_EDIT_UNSUPPORTED")
     clock = (flash.get("transport_settings") or {}).get("clock_hz")
     programming = flash.get("programming_settings") or {}
-    route_values = {"swd_clock_hz": clock, "programming_pacing_us": programming.get("pacing_us"),
-                    "busy_check_enable": programming.get("busy_check")}
+    route_values = {"swd_clock_hz": clock,
+                    **{name: programming.get(key) for name, key in _PROGRAMMING_KEYS}}
     return {
         "base_route": {"route_id": route.route_id, "platform": route.target["platform"],
                        "site_interface": route.site_interface,

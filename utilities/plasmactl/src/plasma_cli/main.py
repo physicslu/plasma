@@ -27,7 +27,7 @@ Deployment profiles (executed by the existing platform backends):
 Programming (Manager Batch API only; never a direct PPU write):
   plasmactl program submit --target PPU:SITE[,SITE...] [--target ...] --icpn ICPN
       (--image BIN|HEX | --bundle ZIP | --operations erase --address A --length N)
-      --journal NEW_FILE [--retry-limit N] [--stop-after-failed-sites N] [--no-wait]
+      --journal NEW_FILE [--retry-limit N] [--job-timeout SECONDS] [--stop-after-failed-sites N] [--no-wait]
       [--accept-truncation PLAN_SHA256]   only after a TRUNCATION_REQUIRED result
   plasmactl program status|receipt|stop --batch-id ID
   plasmactl program reconcile (--journal FILE | --start-id ID)
@@ -220,6 +220,8 @@ def build_parser() -> argparse.ArgumentParser:
                              "by a Batch that ended TRUNCATION_REQUIRED for this same file")
     submit.add_argument("--retry-limit", type=int, default=0, choices=range(0, 6), metavar="0..5",
                         help="Manager retry of a definite FAIL only (default 0)")
+    submit.add_argument("--job-timeout", type=int, metavar="10..300",
+                        help="seconds one Job may take (default 180)")
     submit.add_argument("--stop-after-failed-sites", type=int, metavar="N",
                         help="Manager stop policy: submit nothing further after N FAILs")
     submit.add_argument("--repeat", type=int, default=1, metavar="1..10000",
@@ -424,6 +426,7 @@ def _program(args: argparse.Namespace) -> int:
             icpn=args.icpn, operations=programming.parse_operations(args.operations),
             targets=targets, image=args.image, bundle=args.bundle,
             address=args.address, length=args.length, retry_limit=args.retry_limit,
+            job_timeout=args.job_timeout,
             stop_after_failed_sites=args.stop_after_failed_sites,
             repeat=args.repeat, replace_ic=args.replace_ic == "yes",
             profile=args.profile, target_finalization=args.target_finalization,

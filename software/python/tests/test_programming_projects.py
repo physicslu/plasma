@@ -172,7 +172,8 @@ def test_the_official_config_is_shown_read_only_beside_its_profile(bench):
     physical = shown["z2-site2-stm32f103c8t6-operations"]
     assert physical["official"]["evidence"]["basis"] == "DIRECT_HIL"
     assert physical["job"] == {"fpga_package_sha256": OFFICIAL_SHA, "operations": FULL,
-                               "target_finalization": "NO_RESET", "retry_limit": 0}
+                               "target_finalization": "NO_RESET", "retry_limit": 0,
+                               "job_timeout_s": 180}
     assert shown["mock-site-simulated"]["official"]["evidence"]["basis"] == "SIMULATED"
 
 
@@ -592,6 +593,64 @@ def test_a_pacing_that_cannot_end_in_time_makes_no_project(bench):
     config = customer_config(bench, route_id="customer.native",
                              settings={"programming_pacing_us": 1_000_000})
     refused(lambda: save(bench, named(config)), "pacing_exceeds_job_time", 422)
+
+
+# ------------------------------------------------------- Job Timeout (#2052, V1.9 13)
+
+def sent_timeouts(bench):
+    return {post["timeout_s"] for job in bench.gateway.jobs.values() for post in job.posts}
+
+
+@pytest.mark.parametrize("seconds", [None, 10, 300])
+def test_the_job_timeout_goes_from_the_config_to_every_job(bench, monkeypatch, seconds):
+    config = customer_config(bench, **({} if seconds is None else {"job_timeout_s": seconds}))
+    assert config["job"]["job_timeout_s"] == (seconds or 180)
+    project = save(bench, named(config))
+    assert project["job"]["job_timeout_s"] == (seconds or 180)
+    batch = start(bench, monkeypatch, project_base64=project["file"])
+    assert batch["outcome"] == "PASS" and batch["job_timeout_s"] == (seconds or 180), batch
+    assert sent_timeouts(bench) == {float(seconds or 180)}
+
+
+def test_an_older_project_has_the_default_time_and_keeps_its_identity(bench, monkeypatch):
+    project = save(bench)
+    old = forge(project["file"], lambda document: document["job"].pop("job_timeout_s"))
+    seen = opened(bench, old)
+    assert seen["job"] == project["job"] and seen["job"]["job_timeout_s"] == 180
+    assert seen["bundle"] == project["bundle"] and seen["qualification"] == "OFFICIAL"
+    assert start(bench, monkeypatch, project_base64=old)["outcome"] == "PASS"
+    assert sent_timeouts(bench) == {180.0}
+
+
+@pytest.mark.parametrize("seconds", [9, 301, 180.0, "180", True, None])
+def test_a_wrong_job_timeout_is_refused_everywhere(bench, seconds):
+    refused(lambda: customer_config(bench, job_timeout_s=seconds), "job_timeout_invalid", 422)
+    forged = forge(save(bench)["file"], lambda document: document["job"].update(
+        job_timeout_s=seconds))
+    refused(lambda: opened(bench, forged), "job_timeout_invalid", 422)
+    with pytest.raises(ProgrammingError) as caught:
+        bench.batches.start_batch({
+            "icpn": ICPN, "operations": FULL, "image_base64": B64, "image_filename": "app.bin",
+            "targets": [one("z2", 2)], "job_timeout_s": seconds,
+            "start_id": bench.workflow.issue_batch_start({"kind": "batch"})["start"]["start_id"]})
+    assert caught.value.code == "job_timeout_invalid" and not bench.gateway.jobs
+
+
+def test_a_project_start_cannot_change_the_job_timeout(bench):
+    refused(lambda: start(bench, project_base64=save(bench)["file"], job_timeout_s=300),
+            "invalid_request", 400)
+
+
+def test_a_project_of_another_programmer_is_never_changed_silently(bench):
+    """It stays as it is, and the answer says what the user has to do."""
+    native_route(bench)
+    config = customer_config(bench, route_id="customer.native")
+    old = forge(save(bench, named(config))["file"], lambda document: document["programmer"].update(
+        executable_sha256="d08358f05b40146f599a7ca1a73afce248330945336db8e876260d5141b61a81"))
+    for call in (lambda: opened(bench, old), lambda: start(bench, project_base64=old),
+                 lambda: save(bench, {"project_base64": old})):
+        message = refused(call, "project_programmer_not_released", 409)
+        assert "save a new Project" in message and "it was not changed" in message
 
 
 def test_a_physical_config_without_an_image_saves_no_project(bench):

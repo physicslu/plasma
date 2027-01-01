@@ -1541,7 +1541,7 @@ def test_running_job_waits_for_shared_post_admission_sample_without_http(tmp_pat
     def forbidden(*args, **kwargs):
         raise AssertionError("Job consumer issued HTTP")
     client = SimpleNamespace(endpoint=endpoint, relay=forbidden)
-    run = SimpleNamespace(site=2)
+    run = SimpleNamespace(site=2, plan={"job_timeout_s": 180})
     assert workflow._poll_job(run, client, "accepted-job") == job
     assert reads == [1]
     assert run.job["job_id"] == "accepted-job"
@@ -1588,7 +1588,7 @@ def test_inflight_pre_admission_status_is_not_job_evidence(tmp_path):
         read = pool.submit(observer.observe_status, endpoint, in_flight_read)
         try:
             assert started.wait(5)
-            assert workflow._poll_job(SimpleNamespace(site=2), client, "accepted-job") == fresh_job
+            assert workflow._poll_job(SimpleNamespace(site=2, plan={"job_timeout_s": 180}), client, "accepted-job") == fresh_job
         finally:
             release.set()
             assert read.result(timeout=5) == stale
@@ -1625,7 +1625,7 @@ def test_a_new_observation_ends_the_job_wait_early(tmp_path):
         timer.start()
     started = time.monotonic()
     try:
-        assert workflow._poll_job(SimpleNamespace(site=2), SimpleNamespace(
+        assert workflow._poll_job(SimpleNamespace(site=2, plan={"job_timeout_s": 180}), SimpleNamespace(
             endpoint=endpoint, relay=forbidden), job_id)["state"] == "success"
         assert time.monotonic() - started < 10
     finally:
@@ -1676,7 +1676,7 @@ def test_a_job_waits_out_one_failed_status_read_but_a_lost_ppu_ends_unknown(tmp_
     thread.start()
     try:
         poll = lambda: workflow._poll_job(  # noqa: E731
-            SimpleNamespace(site=2), SimpleNamespace(endpoint=endpoint, relay=forbidden), job_id)
+            SimpleNamespace(site=2, plan={"job_timeout_s": 180}), SimpleNamespace(endpoint=endpoint, relay=forbidden), job_id)
         if fault == "lost":
             with pytest.raises(Exception, match="JOB_STATUS_UNKNOWN_DO_NOT_RESUBMIT"):
                 poll()
@@ -1718,7 +1718,7 @@ def test_eight_job_lanes_consume_one_periodic_ppu_producer(tmp_path):
     client = SimpleNamespace(endpoint=endpoint, relay=forbidden)
     def consume(site):
         ready.wait(2)
-        return workflow._poll_job(SimpleNamespace(site=site), client, f"job-{site}")
+        return workflow._poll_job(SimpleNamespace(site=site, plan={"job_timeout_s": 180}), client, f"job-{site}")
     with ThreadPoolExecutor(max_workers=8) as pool:
         futures = [pool.submit(consume, site) for site in range(1, 9)]
         ready.wait(2)

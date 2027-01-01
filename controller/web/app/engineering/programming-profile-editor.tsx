@@ -15,10 +15,12 @@ import {
   type ConfigJob,
   type CustomerRoute,
   type EffectiveProgramming,
+  type FlashWaits,
   type FpgaImageView,
   type ProfileDocument,
   type ProgrammingProfileReference,
   type ProgrammingProfileView,
+  type WaitRule,
 } from "./bundle-programming-api";
 import { BootstrapApiError } from "./ppu-bootstrap-api";
 import "./programming-profile-editor.css";
@@ -108,12 +110,27 @@ const RISK_TEXT: Record<string, [string, string]> = {
     "BSY check off and no Verify: a write that was not completed would still show PASS"],
   PACING_BELOW_MANUFACTURER_PROGRAM_TIME: ["BSY Check 關閉，且 Pacing 低於原廠最長燒錄時間：可能漏寫；只有 Verify 能發現",
     "BSY check off and the pacing is shorter than the manufacturer's longest program time: writes can be lost; only Verify finds that"],
+  PROGRAM_TIMEOUT_BELOW_MANUFACTURER_TIME: ["Program Unit Timeout 低於原廠最長燒錄時間：正常的 IC 也可能被判為 FAIL",
+    "The Program Unit Timeout is shorter than the manufacturer's longest program time: a good IC can end as FAIL"],
+  ERASE_TIMEOUT_BELOW_MANUFACTURER_TIME: ["Erase Unit Timeout 低於原廠最長抹除時間：正常的 IC 也可能被判為 FAIL",
+    "The Erase Unit Timeout is shorter than the manufacturer's longest erase time: a good IC can end as FAIL"],
 };
+
+const WAIT_FIELDS = [
+  ["program_unit_timeout_ms", "program_unit_timeout_ms", "Program Unit Timeout", "ms"],
+  ["erase_unit_timeout_ms", "erase_unit_timeout_ms", "Erase Unit Timeout", "ms"],
+  ["busy_polling_interval_us", "busy_poll_us", "Busy Polling Interval", "µs"],
+] as const;
 
 /** One text for the check that is off: the pacing decides which one applies. */
 function shownRisks(risks: string[]): string[] {
   return risks.includes("PACING_BELOW_MANUFACTURER_PROGRAM_TIME")
     ? risks.filter(risk => risk !== "BUSY_CHECK_OFF") : risks;
+}
+
+/** The time limits for one Flash unit, as the PPU applies them. */
+export function flashWaitsText(waits: FlashWaits): string {
+  return `Program ≤ ${waits.program_unit_timeout_ms} ms · Erase ≤ ${waits.erase_unit_timeout_ms} ms · Poll ${waits.busy_poll_us} µs`;
 }
 
 function programmingText(effective: EffectiveProgramming): string {
@@ -123,19 +140,30 @@ function programmingText(effective: EffectiveProgramming): string {
 /** The saved programming settings and their risks, for the START confirmation. */
 export function programmingRows({ effective }: { effective: EffectiveProgramming | null },
   operations: readonly string[] | null, locale: string): [string, string][] {
-  if (!effective || !operations?.includes("program")) return [];
-  const unproven = !effective.busy_check && !operations.includes("verify");
+  if (!effective || !operations?.some(item => item === "program" || item === "erase")) return [];
+  const program = operations.includes("program");
+  const risks = shownRisks(effective.risks).filter(risk => risk.startsWith("ERASE_") ? operations.includes("erase") : program);
+  const unproven = program && !effective.busy_check && !operations.includes("verify");
   const zh = locale === "zh-TW";
-  return [["Flash write", programmingText(effective)],
-    ...[...shownRisks(effective.risks), ...(unproven ? ["BUSY_CHECK_OFF_NO_VERIFY"] : [])].map((risk): [string, string] => [zh ? "風險" : "Risk", RISK_TEXT[risk]?.[zh ? 0 : 1] ?? risk])];
+  return [...(program ? [["Flash write", programmingText(effective)] as [string, string]] : []),
+    ["Flash waits", flashWaitsText(effective)],
+    ...[...risks, ...(unproven ? ["BUSY_CHECK_OFF_NO_VERIFY"] : [])].map((risk): [string, string] => [zh ? "風險" : "Risk", RISK_TEXT[risk]?.[zh ? 0 : 1] ?? risk])];
 }
 
 /** Unsaved editor values as a Job would run them; the Manager judges them again on Save. */
-function draftProgramming(settings: ProfileDocument["provider"]["settings"], longest: number | null): EffectiveProgramming {
+function draftProgramming(settings: ProfileDocument["provider"]["settings"], longest: number | null,
+  rules: Partial<Record<keyof ProfileDocument["provider"]["settings"], unknown>> = {}): EffectiveProgramming {
+  const wait = (name: (typeof WAIT_FIELDS)[number][0]) => settings[name] ?? (rules[name] as WaitRule | undefined)?.default ?? 0;
+  const short = (name: "program_unit_timeout_ms" | "erase_unit_timeout_ms") =>
+    wait(name) < ((rules[name] as WaitRule | undefined)?.manufacturer_reference?.longest_ms ?? 0);
   const pacing = settings.programming_pacing_us ?? 0;
   const check = (settings.busy_check_enable ?? true) || pacing === 0;
-  return { pacing_us: pacing, busy_check: check, risks: check ? [] : ["BUSY_CHECK_OFF",
-    ...(longest != null && pacing < longest ? ["PACING_BELOW_MANUFACTURER_PROGRAM_TIME"] : [])] };
+  return { pacing_us: pacing, busy_check: check, program_unit_timeout_ms: wait("program_unit_timeout_ms"),
+    erase_unit_timeout_ms: wait("erase_unit_timeout_ms"), busy_poll_us: wait("busy_polling_interval_us"),
+    risks: [...(check ? [] : ["BUSY_CHECK_OFF",
+      ...(longest != null && pacing < longest ? ["PACING_BELOW_MANUFACTURER_PROGRAM_TIME"] : [])]),
+    ...(short("program_unit_timeout_ms") ? ["PROGRAM_TIMEOUT_BELOW_MANUFACTURER_TIME"] : []),
+    ...(short("erase_unit_timeout_ms") ? ["ERASE_TIMEOUT_BELOW_MANUFACTURER_TIME"] : [])] };
 }
 
 export function ProgrammingProfileSelector({
@@ -402,7 +430,10 @@ function ProfileEditor({ draft, view, dirty, saving, disabled, onChange, onSave,
   const reference = pacingRule?.manufacturer_reference;
   const chosenPacing = document.provider.settings.programming_pacing_us;
   const [pacingText, setPacingText] = useState(chosenPacing == null ? "" : String(chosenPacing));
-  const effective = draftProgramming(document.provider.settings, reference?.program_time_us.max ?? null);
+  const [waitTexts, setWaitTexts] = useState<Record<string, string>>(() => Object.fromEntries(WAIT_FIELDS.map(
+    ([name]) => [name, document.provider.settings[name] == null ? "" : String(document.provider.settings[name])])));
+  const [timeoutText, setTimeoutText] = useState(draft.job.job_timeout_s == null ? "" : String(draft.job.job_timeout_s));
+  const effective = draftProgramming(document.provider.settings, reference?.program_time_us.max ?? null, constraints?.provider_settings);
 
   const [images, setImages] = useState<{ list: FpgaImageView[]; error: string | null }>({ list: [], error: null });
   useEffect(() => {
@@ -418,6 +449,7 @@ function ProfileEditor({ draft, view, dirty, saving, disabled, onChange, onSave,
   const setJob = (patch: Partial<ConfigJob>) => onChange({ ...draft, job: { ...draft.job, ...patch } });
 
   const jobTimeout = constraints?.parameters?.find(item => item.name === "job_timeout");
+  const jobSeconds = draft.job.job_timeout_s ?? jobTimeout?.value;
   // What the pacing alone needs when the whole chosen area is written.
   const pacingSeconds = effective.pacing_us * Math.ceil(region.size / (pacingRule?.write_bytes ?? 2)) / 1e6;
   const configured: Record<string, string> = {
@@ -425,6 +457,8 @@ function ProfileEditor({ draft, view, dirty, saving, disabled, onChange, onSave,
       ? `${document.provider.settings.swd_clock_hz / 1000} kHz` : L("Engine 預設", "Engine default"),
     programming_pacing_us: `${effective.pacing_us} us`,
     busy_check_enable: effective.busy_check ? "ON" : "OFF",
+    ...Object.fromEntries(WAIT_FIELDS.map(([name, key, , unit]) => [name, `${effective[key]} ${unit}`])),
+    job_timeout: jobSeconds == null ? "" : `${jobSeconds} s`,
   };
 
   // Client hints only: the Manager re-validates every rule on Save.
@@ -452,9 +486,23 @@ function ProfileEditor({ draft, view, dirty, saving, disabled, onChange, onSave,
       out.push(L(`Pacing 必須是 ${pacingRule.minimum}–${pacingRule.maximum} µs 的整數`,
         `The pacing must be a whole number from ${pacingRule.minimum} to ${pacingRule.maximum} µs`));
     }
+    const whole = (label: string, text: string, unit: string, rule: { minimum?: number; maximum?: number } | undefined) => {
+      const value = parseNumber(text);
+      if (rule?.minimum == null || rule.maximum == null || !text.trim()) return;
+      if (value == null || value < rule.minimum || value > rule.maximum) {
+        out.push(L(`${label} 必須是 ${rule.minimum}–${rule.maximum} ${unit} 的整數`,
+          `${label} must be a whole number from ${rule.minimum} to ${rule.maximum} ${unit}`));
+      }
+    };
+    for (const [name, , label, unit] of WAIT_FIELDS) whole(label, waitTexts[name], unit, constraints?.provider_settings[name]);
+    whole("Job Timeout", timeoutText, "s", jobTimeout);
+    if (constraints?.provider_settings.busy_polling_interval_us
+      && effective.busy_poll_us >= 1000 * Math.min(effective.program_unit_timeout_ms, effective.erase_unit_timeout_ms)) {
+      out.push(L("Busy Polling Interval 必須短於兩個 Unit Timeout", "The Busy Polling Interval must be shorter than both unit timeouts"));
+    }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft, flashWindow, clockRule, pacingRule, pacingText, locale]);
+  }, [draft, flashWindow, clockRule, pacingRule, pacingText, waitTexts, timeoutText, locale]);
 
   function update(change: (document: ProfileDocument) => ProfileDocument, name = draft.displayName) {
     onChange({ ...draft, displayName: name, document: change(JSON.parse(JSON.stringify(document)) as ProfileDocument) });
@@ -568,16 +616,31 @@ function ProfileEditor({ draft, view, dirty, saving, disabled, onChange, onSave,
                   onChange={event => setSetting("busy_check_enable", event.target.checked)} />
                 BSY Check
               </label>
-              <p data-effective-programming>{L("實際生效", "Effective")}: {programmingText(effective)}
+              {WAIT_FIELDS.map(([name, , label, unit]) => {
+                const rule = constraints?.provider_settings[name];
+                return rule && (
+                  <label key={name}>{label} ({unit})
+                    <input aria-label={label} inputMode="numeric" placeholder={String(rule.default)} value={waitTexts[name]} disabled={disabled}
+                      onChange={event => {
+                        setWaitTexts({ ...waitTexts, [name]: event.target.value });
+                        setSetting(name, parseNumber(event.target.value) ?? undefined);
+                      }} />
+                    <small>{rule.minimum}–{rule.maximum} {unit}{rule.manufacturer_reference
+                      ? L(`；原廠最長 ${rule.manufacturer_reference.longest_ms} ms（${rule.manufacturer_reference.source}）`,
+                        `; manufacturer's longest ${rule.manufacturer_reference.longest_ms} ms (${rule.manufacturer_reference.source})`) : ""}</small>
+                  </label>
+                );
+              })}
+              <p data-effective-programming>{L("實際生效", "Effective")}: {programmingText(effective)} · {flashWaitsText(effective)}
                 {effective.pacing_us === 0 && document.provider.settings.busy_check_enable === false
                   ? L("（Pacing 為 0 時一律啟用 BSY Check）", " (a pacing of 0 always turns the BSY check on)") : ""}</p>
               {shownRisks(effective.risks).map(risk => (
                 <p key={risk} className="programmingProfileDirty" role="note" data-programming-risk={risk}>{L(...(RISK_TEXT[risk] ?? [risk, risk]))}</p>
               ))}
-              {jobTimeout?.value != null && pacingSeconds > jobTimeout.value && (
+              {jobSeconds != null && pacingSeconds > jobSeconds && (
                 <p className="programmingProfileDirty" role="note" data-pacing-time>{L(
-                  `此 Pacing 寫滿所選區域至少需要 ${Math.ceil(pacingSeconds)} 秒，但一個 Job 只有 ${jobTimeout.value} 秒；較大的檔案會在 START 前被拒絕`,
-                  `At this pacing the whole chosen area needs at least ${Math.ceil(pacingSeconds)} s, but one Job has ${jobTimeout.value} s; a larger file is refused before START`)}</p>
+                  `此 Pacing 寫滿所選區域至少需要 ${Math.ceil(pacingSeconds)} 秒，但一個 Job 只有 ${jobSeconds} 秒；較大的檔案會在 START 前被拒絕`,
+                  `At this pacing the whole chosen area needs at least ${Math.ceil(pacingSeconds)} s, but one Job has ${jobSeconds} s; a larger file is refused before START`)}</p>
               )}
             </>}
             <p data-manufacturer-reference>{L("原廠燒錄時間（唯讀參考）", "Manufacturer program time (read-only reference)")}: {reference
@@ -596,7 +659,7 @@ function ProfileEditor({ draft, view, dirty, saving, disabled, onChange, onSave,
                 </table>
               </details>
             )}
-            <p>{L("唯讀", "Read-only")}: Target CFG {constraints?.read_only_settings.target_config}{jobTimeout?.value == null ? "" : ` · Job Timeout ${jobTimeout.value} ${jobTimeout.unit ?? ""}`}</p>
+            <p>{L("唯讀", "Read-only")}: Target CFG {constraints?.read_only_settings.target_config}</p>
           </div>
         )}
         {section === "completion" && (
@@ -655,6 +718,17 @@ function ProfileEditor({ draft, view, dirty, saving, disabled, onChange, onSave,
                 {Array.from({ length: MAX_RETRY_LIMIT + 1 }, (_, count) => <option key={count} value={count}>{count}</option>)}
               </select>
             </label>
+            {jobTimeout?.minimum != null && (
+              <label>Job Timeout (s)
+                <input aria-label="Config Job Timeout" inputMode="numeric" placeholder={String(jobTimeout.value)} value={timeoutText} disabled={disabled}
+                  onChange={event => {
+                    setTimeoutText(event.target.value);
+                    setJob({ job_timeout_s: parseNumber(event.target.value) ?? undefined });
+                  }} />
+                <small>{L(`${jobTimeout.minimum}–${jobTimeout.maximum} 秒；一個 Job 從開始到結束的時間上限`,
+                  `${jobTimeout.minimum}–${jobTimeout.maximum} s; the longest time for one Job from start to end`)}</small>
+              </label>
+            )}
             <small>{L("Job Retry 是明確 FAIL 後的新 Job；與 Job 內部的 SWD WAIT Retry 無關。", "Job Retry is a new Job after a definite FAIL. It is not the SWD WAIT retry inside a Job.")}</small>
           </div>
         )}

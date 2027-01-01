@@ -331,7 +331,7 @@ def test_nothing_is_written_after_an_error_or_a_timeout(tmp_path, chip, program_
 
 # What the program did before: it relied on the chip to hold the bus.
 READY = '''        if ((busy_check || (a + 2) % BLOCK == 0 || a + 2 == last) &&
-            flash_ready(100, "FLASH_PROGRAM_ERROR"))
+            flash_ready(program_ms, "FLASH_PROGRAM_ERROR"))
             return -1;
 '''
 LOOP_END = '''            sleep_us((long)(left * 1e3) + 1);
@@ -346,7 +346,7 @@ def test_the_model_catches_a_program_that_does_not_wait(tmp_path, chip, program_
     source = (C_ROOT / "stm32f1/plasma_stm32f1.c").read_text()
     assert source.count(READY) == source.count(LOOP_END) == 1
     (tmp_path / "old.c").write_text(source.replace(READY, "").replace(
-        LOOP_END, LOOP_END + '    if (flash_ready(100, "FLASH_PROGRAM_ERROR"))\n        return -1;\n'))
+        LOOP_END, LOOP_END + '    if (flash_ready(program_ms, "FLASH_PROGRAM_ERROR"))\n        return -1;\n'))
     old = build(tmp_path / "old", tmp_path / "old.c")
     chip.fault(f"lose-busy={nth}")
     adapter, _, _ = make_adapter(tmp_path, old, 5000)
@@ -516,6 +516,137 @@ def test_a_program_that_did_not_do_as_told_is_a_failure(tmp_path, chip, report):
         "FAIL", "PROGRAMMING_SETTINGS_NOT_OBSERVED", True), result
 
 
+# ------------------------------------- unit timeouts and polling (#2052, V1.9 08/09/11)
+
+WAITS = {"program_unit_timeout_ms": 100, "erase_unit_timeout_ms": 200, "busy_poll_us": 0}
+WAIT_SETTINGS = ("program_unit_timeout_ms", "erase_unit_timeout_ms", "busy_polling_interval_us")
+
+
+def waits(**values):
+    return {"programming_settings": values}
+
+
+def test_the_defaults_change_nothing_on_the_wire(tmp_path, chip, program_file):
+    """An older Bundle, the defaults written out, and main: the same accesses."""
+    adapter, argvs, _ = make_adapter(tmp_path, program_file)
+    traces = []
+    for profile in ({}, waits(**WAITS)):
+        chip.flash.write_bytes(OLD)
+        chip.log.unlink(missing_ok=True)
+        result = go(adapter, bind(d(1500), **profile))
+        assert result["result"] == "PASS" and result["flash_waits"] == WAITS, result
+        traces.append(chip.log.read_text())
+    assert traces[0] == traces[1]
+    assert not any(arg.startswith(("program_ms", "erase_ms", "poll_us")) for arg in argvs[0])
+
+
+@pytest.mark.parametrize("setting,value,fault,step", [
+    ("program_unit_timeout_ms", 1, "program-hangs=3", "program"),
+    ("program_unit_timeout_ms", 1000, "program-hangs=3", "program"),
+    ("erase_unit_timeout_ms", 1, "", "erase"),       # the model needs 20 ms for a page
+    ("erase_unit_timeout_ms", 2000, "erase-hangs", "erase")])
+@pytest.mark.parametrize("poll", [0, 500])
+def test_a_busy_chip_ends_at_the_chosen_time_and_safe(tmp_path, chip, program_file, setting, value,
+                                                      fault, step, poll):
+    chip.fault(fault)
+    adapter, _, _ = make_adapter(tmp_path, program_file)
+    result = go(adapter, bind(d(64), **waits(**{setting: value, "busy_poll_us": poll})))
+    assert (result["result"], result["code"], result["failed_step"], result["safe_off"]) == (
+        "FAIL", "FLASH_BUSY_TIMEOUT", step, True), result
+    assert result["flash_waits"] == {**WAITS, setting: value, "busy_poll_us": poll}
+    # The last wait: the limit, one polling interval and a few transfers.
+    reached = int(chip.did("busy")[-1][2], 16)
+    assert value * 1000 - 400 <= reached <= value * 1000 + poll + 400
+
+
+@pytest.mark.parametrize("ms,verdict", [(19, "FAIL"), (21, "PASS")])
+def test_the_erase_timeout_decides_around_the_time_of_the_chip(tmp_path, chip, program_file, ms,
+                                                               verdict):
+    adapter, _, _ = make_adapter(tmp_path, program_file)
+    assert go(adapter, bind(d(64), **waits(erase_unit_timeout_ms=ms)))["result"] == verdict
+
+
+def test_polling_reads_the_status_less_often_and_loses_nothing(tmp_path, chip, program_file):
+    adapter, _, _ = make_adapter(tmp_path, program_file)
+    reads = []
+    for poll in (0, 1000):
+        chip.flash.write_bytes(OLD)
+        chip.log.unlink(missing_ok=True)
+        result = go(adapter, bind(d(1500), **waits(busy_poll_us=poll)))
+        assert result["result"] == "PASS" and chip.memory[:1500] == d(1500), result
+        assert not chip.did("early", "lost")
+        reads.append(sum(int(line[1], 16) for line in chip.did("busy")))
+    assert reads[1] < reads[0] / 2
+
+
+@pytest.mark.parametrize("name,least,most", [
+    ("program_unit_timeout_ms", 1, 1000), ("erase_unit_timeout_ms", 1, 2000),
+    ("busy_polling_interval_us", 0, 1000)])
+def test_each_wait_has_the_same_limits_everywhere(tmp_path, chip, program_file, name, least, most):
+    from plasma_opf import profile_v2
+    key = next(k for k, setting in bundle_v3.FLASH_WAITS.items() if setting == name)
+    option = {"program_unit_timeout_ms": "program_ms", "erase_unit_timeout_ms": "erase_ms",
+              "busy_poll_us": "poll_us"}[key]
+    for value in (least, most):
+        route = with_settings(native_route(), **{name: value})
+        chosen = bundle_v3.resource_set_descriptor(route)["constraints"]["programming_settings"]
+        assert chosen == {key: value}
+        assert bind(b"x", programming_settings=chosen).profile.programming_settings == {
+            "pacing_us": 0, "busy_check": True, **WAITS, key: value}
+    for value in (least - 1, most + 1, float(most), str(most), True, None):
+        with pytest.raises(profile_v2.ProfileV2Error, match="PROVIDER_SETTING_INVALID"):
+            with_settings(native_route(), **{name: value})
+        with pytest.raises(bundle_v3.BundleBuildError, match="PROGRAMMING_SETTINGS_INVALID"):
+            bundle_v3.check_programming_settings({key: value}, "plasma-native-stm32f1")
+        with pytest.raises(worker.SiteWorkerDenied, match="PROFILE_PROGRAMMING_SETTINGS_INVALID"):
+            bind(b"x", programming_settings={key: value})
+    for value in (least - 1, most + 1, f"{most}.0", ""):
+        done = subprocess.run([program_file, "site=2", "khz=2000", "size=65536", f"{option}={value}"],
+                              capture_output=True, text=True)
+        assert done.returncode == 2 and "PLASMA_ERROR=ARGUMENT_INVALID" in done.stdout, done.stdout
+    assert chip.did("attach") == []
+
+
+@pytest.mark.parametrize("timeout", ["program_unit_timeout_ms", "erase_unit_timeout_ms"])
+def test_a_polling_interval_as_long_as_a_timeout_is_refused(tmp_path, chip, program_file, timeout):
+    from plasma_opf import profile_v2
+    with pytest.raises(profile_v2.ProfileV2Error, match="BUSY_POLLING_NOT_SHORTER_THAN_TIMEOUT"):
+        with_settings(native_route(), **{timeout: 1, "busy_polling_interval_us": 1000})
+    with_settings(native_route(), **{timeout: 1, "busy_polling_interval_us": 999})
+    with pytest.raises(worker.SiteWorkerDenied, match="PROFILE_PROGRAMMING_SETTINGS_INVALID"):
+        bind(b"x", programming_settings={timeout: 1, "busy_poll_us": 1000})
+    option = "program_ms" if timeout.startswith("program") else "erase_ms"
+    done = subprocess.run([program_file, "site=2", "khz=2000", "size=65536", f"{option}=1",
+                           "poll_us=1000"], capture_output=True, text=True)
+    assert done.returncode == 2 and chip.did("attach") == []
+
+
+@pytest.mark.parametrize("settings,risks", [
+    ({"erase_unit_timeout_ms": 39}, ["ERASE_TIMEOUT_BELOW_MANUFACTURER_TIME"]),
+    ({"erase_unit_timeout_ms": 40}, []), ({"program_unit_timeout_ms": 1}, [])])
+def test_a_timeout_below_the_manufacturer_time_is_a_warning(settings, risks):
+    """DS5319 Rev 20, Table 28: at most 40 ms for a page, 70 us for a half-word."""
+    from plasma_opf import profile_v2
+    route = with_settings(native_route(), **settings)
+    document = json.loads(profile_v2.builtin_profile(route).canonical_json)
+    assert profile_v2.effective_programming(document)["risks"] == risks
+
+
+def test_a_program_that_used_other_waits_is_a_failure(tmp_path, chip):
+    source = (C_ROOT / "stm32f1/plasma_stm32f1.c").read_text()
+    line = "erase_ms = (uint32_t)page;"
+    assert source.count(line) == 1
+    (tmp_path / "other.c").write_text(source.replace(line, "(void)page;"))
+    adapter, _, _ = make_adapter(tmp_path, build(tmp_path / "other", tmp_path / "other.c"))
+    bound = bind(d(64), **waits(erase_unit_timeout_ms=300))
+    for result in (go(adapter, bound), adapter.run(
+            2, "programming", operations=("erase",), cancel=threading.Event(),
+            flash_range=worker.FlashRange(bound.profile, "erase", BASE, PAGE),
+            deadline=time.monotonic() + 60)):
+        assert (result["result"], result["code"], result["safe_off"]) == (
+            "FAIL", "PROGRAMMING_SETTINGS_NOT_OBSERVED", True), result
+
+
 def test_openocd_never_ignores_the_settings(tmp_path):
     other, bound, sim = direct(tmp_path, FW_A)
     import dataclasses
@@ -546,7 +677,7 @@ def test_bundle_and_worker_agree_on_the_effective_settings(settings, effective, 
     chosen = bundle_v3.resource_set_descriptor(route)["constraints"]["programming_settings"]
     assert json.loads(profile_v2.profile_from_resource_set(
         bundle_v3.resource_set_descriptor(route)).canonical_json)["provider"]["settings"] == settings
-    values = dict(zip(("pacing_us", "busy_check"), effective))
+    values = {**dict(zip(("pacing_us", "busy_check"), effective)), **WAITS}
     assert bundle_v3.effective_programming_settings(chosen) == {**values, "risks": risks}
     assert bind(b"x", programming_settings=chosen).profile.programming_settings == values
 
@@ -567,15 +698,14 @@ def test_the_shown_timing_parameters_are_the_ones_in_the_code():
     official = bundle_v3.parse_route(json.loads(
         (ROOT / "data/opf/programming-routes/z2-site2-stm32f103c8t6-operations.json").read_text()))
     other = {row["name"]: row for row in profile_v2.profile_constraints(official)["parameters"]}
-    # The 17 parameters of the timing policy and the BSY check.
-    assert set(rows) == set(other) and len(rows) == 18
+    # The 14 parameters of Owner Decision V1.9; the BSY check is number 12.
+    assert set(rows) == set(other) and len(rows) == 14
     assert {name for name, row in rows.items() if row["state"] == "CONFIGURABLE"} == {
-        "swd_clock_hz", "programming_pacing_us", "busy_check_enable"}
-    assert {name for name, row in other.items() if row["state"] == "CONFIGURABLE"} == {"swd_clock_hz"}
-    managed = {"programming_pacing_us", "busy_check_enable", "program_unit_timeout",
-               "page_erase_timeout", "mass_erase_timeout", "busy_polling_interval"}
-    missing = {"erase_timeout", "program_timeout", "read_timeout", "verify_timeout",
-               "hardware_watchdog"}
+        "swd_clock_hz", "programming_pacing_us", "busy_check_enable", "job_timeout", *WAIT_SETTINGS}
+    assert {name for name, row in other.items() if row["state"] == "CONFIGURABLE"} == {
+        "swd_clock_hz", "job_timeout"}
+    managed = {"programming_pacing_us", "busy_check_enable", "mass_erase_timeout", *WAIT_SETTINGS}
+    missing = {"hardware_watchdog"}
     for shown, provider, absent in ((rows, set(), missing | {"mass_erase_timeout"}),
                                     (other, managed, missing)):
         states = {}
@@ -583,18 +713,26 @@ def test_the_shown_timing_parameters_are_the_ones_in_the_code():
             states.setdefault(row["state"], set()).add(name)
         assert states.get("PROVIDER_MANAGED", set()) == provider
         assert states["NOT_IMPLEMENTED"] == absent
-        assert states["SYSTEM_MANAGED"] == {"job_timeout"}
-        assert shown["job_timeout"]["value"] == profile_v2.JOB_TIMEOUT_S == 180
+        assert shown["job_timeout"] == {
+            "name": "job_timeout", "state": "CONFIGURABLE", "unit": "s", "value": 180,
+            "minimum": 10, "maximum": 300}
         # A value is shown exactly where the code fixes one.
         assert {name for name, row in shown.items() if "value" in row} == (
-            states["READ_ONLY"] | states["SYSTEM_MANAGED"])
+            states["READ_ONLY"] | {"job_timeout"})
     program = (C_ROOT / "stm32f1/plasma_stm32f1.c").read_text()
     core = (C_ROOT / "swd/plasma_swd_fifo_core.h").read_text()
     value = {name: row.get("value") for name, row in rows.items()}
     assert f"PLASMA_SWD_WAIT_RETRIES {value['wait_retry_limit']}u" in core
     assert f"PLASMA_SWD_IDLE_DEFAULT {value['idle_clocks']}u" in core
-    assert f'flash_ready({value["program_unit_timeout"]}, "FLASH_PROGRAM_ERROR")' in program
-    assert f'flash_ready({value["page_erase_timeout"]}, "FLASH_ERASE_ERROR")' in program
+    rules = bundle_v3.PROVIDER_SETTINGS_SCHEMA
+    defaults = [rules[name]["default"] for name in WAIT_SETTINGS]
+    assert defaults == list(WAITS.values()) == [100, 200, 0]
+    assert f"program_ms = {defaults[0]}, erase_ms = {defaults[1]}, poll_us;" in program
+    for name, limit in zip(WAIT_SETTINGS, ("PROGRAM_MAX_MS", "ERASE_MAX_MS", "POLL_MAX_US")):
+        assert f"#define {limit} {rules[name]['maximum']}u" in program
+    assert worker._FLASH_WAITS == {key: tuple(rules[name][k] for k in ("minimum", "maximum", "default"))
+                                   for key, name in bundle_v3.FLASH_WAITS.items()}
+    assert native.PROGRAMMING_SESSION_MAX_S == profile_v2.JOB_TIMEOUT_MAX_S
     # 1,000,000 cycles of the 100 MHz bus clock.
     assert value["transaction_timeout"] == 10 and "timeout_q <= 32'd1000000;" in (
         ROOT / "pl/rtl/swd/plasma_swd_site_axi_lite.sv").read_text()
@@ -604,7 +742,7 @@ def test_only_this_provider_offers_the_settings_and_old_resources_keep_their_ide
     from plasma_opf import profile_v2
     official = bundle_v3.parse_route(json.loads(
         (ROOT / "data/opf/programming-routes/z2-site2-stm32f103c8t6-operations.json").read_text()))
-    both = {"programming_pacing_us", "busy_check_enable"}
+    both = {"programming_pacing_us", "busy_check_enable", *WAIT_SETTINGS}
     assert not both & set(profile_v2.profile_constraints(official)["provider_settings"])
     assert both < set(profile_v2.profile_constraints(native_route())["provider_settings"])
     with pytest.raises(profile_v2.ProfileV2Error, match="PROVIDER_SETTING_UNSUPPORTED"):
@@ -941,6 +1079,49 @@ def test_a_chip_that_stays_busy_is_a_failed_job_and_the_site_stays_usable(chip, 
     chip.fault("")
     [(_, job)], _, _ = native_jobs(program_file, lambda r: ops_body(r, EPV, FW_A))
     assert job["state"] == "success" and chip.memory[:len(FW_A)] == FW_A
+
+
+def timed_out_job(program, chip, seconds, *, still_hangs=False, grace=60):
+    """(Job, seconds after its start) of a Programmer that hangs until it is killed."""
+    async def scenario():
+        with native_stack(program) as (stack, resource, openocd):
+            async with stack:
+                await entered(stack, openocd)
+                job_body = {**ops_body(resource, EPV, FW_A), "timeout_s": float(seconds)}
+                shared = {key: job_body.pop(key) for key in ("image_asset", "asset_base64")
+                          if key in job_body}
+                adapter = stack.core._provider_adapters[
+                    (worker.NATIVE_PROVIDER, "fpga", "plasma_swd:5")]
+                real, calls = adapter._popen, []
+
+                def popen(argv, **options):
+                    calls.append(argv)
+                    chip.fault("hang=200" if len(calls) == 1 else "hang=1" if still_hangs else "")
+                    return real(argv, **options)
+                adapter._popen = popen
+                began = time.monotonic()
+                status, answer = await stack.api("POST", "/api/jobs", {"jobs": [job_body], **shared})
+                assert status == 202, answer
+                job_id = answer["admissions"][0]["job_id"]
+                while time.monotonic() < began + seconds + grace:
+                    _, seen = await stack.api("GET", "/api/status")
+                    for item in seen.get("terminal_evidence", []):
+                        if item.get("job_id") == job_id:
+                            took = time.monotonic() - began
+                            _, receipt = await stack.api("GET", f"/api/jobs/{job_id}/receipt")
+                            return receipt.get("job", item), took
+                    await asyncio.sleep(0.05)
+                raise AssertionError("the Job did not end")
+    return run(scenario())
+
+
+@pytest.mark.parametrize("still_hangs", [False, True])
+def test_a_job_timeout_kills_the_program_and_says_only_what_is_proven(chip, program_file,
+                                                                      still_hangs):
+    job, took = timed_out_job(program_file, chip, 2, still_hangs=still_hangs)
+    # TIMEOUT only with the proof that a session after the kill saw SAFE_OFF.
+    assert job["state"] == ("error" if still_hangs else "timeout") and 2 <= took < 20, (job, took)
+    assert (find(job["result"], "safe_off") is True) is not still_hangs, job
 
 
 def test_a_sealed_site_is_proven_and_opened_by_the_program_that_sealed_it(chip, program_file):

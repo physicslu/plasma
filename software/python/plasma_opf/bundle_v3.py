@@ -64,7 +64,31 @@ PROVIDER_SETTINGS_SCHEMA: dict[str, dict[str, Any]] = {
     "busy_check_enable": {"type": "boolean", "default": True,
                           "providers": ["plasma-native-stm32f1"],
                           "route_field": "flash_profile.programming_settings.busy_check"},
+    # The longest wait for one unit, and the time between two reads of the status
+    # while the chip is busy (the first read never waits). Omitted: the defaults.
+    "program_unit_timeout_ms": {
+        "type": "integer", "unit": "ms", "minimum": 1, "maximum": 1000, "multiple_of": 1,
+        "default": 100, "providers": ["plasma-native-stm32f1"],
+        "manufacturer_reference": {
+            "longest_ms": 0.07, "conditions": "16-bit programming, TA -40 to +105 C",
+            "source": "ST DS5319 Rev 20, Table 28"},
+        "route_field": "flash_profile.programming_settings.program_unit_timeout_ms"},
+    "erase_unit_timeout_ms": {
+        "type": "integer", "unit": "ms", "minimum": 1, "maximum": 2000, "multiple_of": 1,
+        "default": 200, "providers": ["plasma-native-stm32f1"],
+        "manufacturer_reference": {
+            "longest_ms": 40, "conditions": "page (1 KB) erase, TA -40 to +105 C",
+            "source": "ST DS5319 Rev 20, Table 28"},
+        "route_field": "flash_profile.programming_settings.erase_unit_timeout_ms"},
+    "busy_polling_interval_us": {
+        "type": "integer", "unit": "us", "minimum": 0, "maximum": 1000, "multiple_of": 1,
+        "default": 0, "providers": ["plasma-native-stm32f1"],
+        "route_field": "flash_profile.programming_settings.busy_poll_us"},
 }
+#: Key in ``programming_settings`` -> its rule above.
+FLASH_WAITS = {"program_unit_timeout_ms": "program_unit_timeout_ms",
+               "erase_unit_timeout_ms": "erase_unit_timeout_ms",
+               "busy_poll_us": "busy_polling_interval_us"}
 MAX_PROGRAMMING_PROFILE_BYTES = 16384
 # Controlled compatibility map: (Flash Profile schema, Driver ABI) -> the Site
 # interface a Route requires (U10). The physical SWD Driver ABI keeps
@@ -198,13 +222,27 @@ ROUTE_OPERATIONS = frozenset({"erase", "program", "verify", "read"})
 
 
 def check_programming_settings(value: object, provider_id: object) -> None:
-    """Pacing and BSY check of a Route (#2052), as the user chose them."""
+    """Flash settings of a Route (#2052), as the user chose them."""
     rule = PROVIDER_SETTINGS_SCHEMA["programming_pacing_us"]
     _need(provider_id in rule["providers"], "PROGRAMMING_SETTINGS_UNSUPPORTED")
-    _need(type(value) is dict and bool(value) and set(value) <= {"pacing_us", "busy_check"}
+    _need(type(value) is dict and bool(value) and set(value) <= {"pacing_us", "busy_check", *FLASH_WAITS}
           and type(value.get("pacing_us", 0)) is int
           and rule["minimum"] <= value.get("pacing_us", 0) <= rule["maximum"]
           and type(value.get("busy_check", True)) is bool, "PROGRAMMING_SETTINGS_INVALID")
+    for key, name in FLASH_WAITS.items():
+        rule = PROVIDER_SETTINGS_SCHEMA[name]
+        _need(type(value.get(key, 0)) is int
+              and rule["minimum"] <= value.get(key, rule["default"]) <= rule["maximum"],
+              "PROGRAMMING_SETTINGS_INVALID")
+    waits = _flash_waits(value)
+    _need(waits["busy_poll_us"] < 1000 * min(
+        waits["program_unit_timeout_ms"], waits["erase_unit_timeout_ms"]),
+        "BUSY_POLLING_NOT_SHORTER_THAN_TIMEOUT")
+
+
+def _flash_waits(value: Mapping[str, Any]) -> dict[str, int]:
+    return {key: value.get(key, PROVIDER_SETTINGS_SCHEMA[name]["default"])
+            for key, name in FLASH_WAITS.items()}
 
 
 def effective_programming_settings(value: Mapping[str, Any]) -> dict[str, Any]:
@@ -216,7 +254,12 @@ def effective_programming_settings(value: Mapping[str, Any]) -> dict[str, Any]:
     risks = [] if check else ["BUSY_CHECK_OFF"]
     if not check and pacing < longest:
         risks.append("PACING_BELOW_MANUFACTURER_PROGRAM_TIME")
-    return {"pacing_us": pacing, "busy_check": check, "risks": risks}
+    waits = _flash_waits(value)
+    for key, risk in (("program_unit_timeout_ms", "PROGRAM_TIMEOUT_BELOW_MANUFACTURER_TIME"),
+                      ("erase_unit_timeout_ms", "ERASE_TIMEOUT_BELOW_MANUFACTURER_TIME")):
+        if waits[key] < PROVIDER_SETTINGS_SCHEMA[key]["manufacturer_reference"]["longest_ms"]:
+            risks.append(risk)
+    return {"pacing_us": pacing, "busy_check": check, **waits, "risks": risks}
 
 
 def least_programming_time_s(resource: Mapping[str, Any], image_bytes: int) -> float:
