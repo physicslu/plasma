@@ -15,6 +15,7 @@ import {
 } from "../engineering/programming-profile-editor";
 import type { CompletionPolicy, ProgrammingProfileView } from "../engineering/bundle-programming-api";
 import { OperatorPanel } from "../operator-ui/operator-panel";
+import { UnknownRuns } from "../operator-ui/unknown-runs";
 import type {
   EngineeringFacilityTarget,
   EngineeringPPUTarget,
@@ -264,10 +265,11 @@ function clearManagedStart(): void {
   try { window.sessionStorage.removeItem(MANAGED_START_STORAGE_KEY); } catch { /* optional */ }
 }
 
-/** A terminal PASS without valid Site evidence is still a held Start. */
+/** A terminal PASS without valid Site evidence is still a held Start; so is an UNKNOWN nobody acknowledged. */
 function needsStartHold(batch: ProgrammingBatch, snapshot: ServerBatchSnapshot): boolean {
-  return batch.outcome == null || batch.outcome === "OUTCOME_UNKNOWN"
-    || batch.units.some(unit => unit.outcome === "OUTCOME_UNKNOWN")
+  const unknown = batch.units.filter(unit => unit.outcome === "OUTCOME_UNKNOWN");
+  return batch.outcome == null || (batch.outcome === "OUTCOME_UNKNOWN" && !unknown.length)
+    || unknown.some(unit => unit.attempts.at(-1)?.acknowledged !== true)
     || (batch.outcome === "PASS" && snapshot.state !== "success");
 }
 
@@ -921,7 +923,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
     }
     if (managedStartHold) {
       return blocked("programming-unavailable", "START RECONCILIATION REQUIRED",
-        `Manager Start ${managedStartHold} is unresolved (OUTCOME_UNKNOWN). Inspect its journal before another Batch; nothing is resubmitted.`);
+        `Manager Start ${managedStartHold} is unresolved (OUTCOME_UNKNOWN). Acknowledge its blocked Sites, then reconcile it before another Batch; nothing is resubmitted.`);
     }
     if (managedBatchRecoveryId) {
       return blocked("programming-unavailable", "BATCH OBSERVATION REQUIRED",
@@ -1364,6 +1366,8 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
             </section>
           );
         })}
+
+        <UnknownRuns mockOnly={mockOnly} onAllAcknowledged={() => { if (managedStartHold) void reconcileHeldManagerStart(); }} />
 
         {!catalog && (
           <section className="factoryConsoleNotice" role="status">

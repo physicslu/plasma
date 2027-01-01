@@ -113,6 +113,24 @@ is never sent again and stays visible until the operator acknowledges it.
 | Another Site, without a Batch, or the unknown Job had none | yes, there is no such proof |
 | An FPGA Image switch | yes, it reaches the pins of every Site |
 
+**The list of open UNKNOWN Runs (#1857).** `GET /api/programming/unknown-runs`
+lists them for every PPU and whoever started the Batch, from the Manager's
+memory. `GET /api/programming/unknown-runs/{run_id}` also reads the exact
+Receipt of that Job (`GET /api/jobs/{job_id}/receipt`) and answers
+`ppu_record`:
+
+| `state` | Meaning |
+|---|---|
+| `RECORDED` | The Receipt is this Run's one ended attempt: Job ID, Site, operation, PPU, state, one attempt and the SHA-256 of the original Job Binding all match. `job_state`, `safe_off_state` (the judgment above) and `receipt_sha256` say what it holds. It is not read again |
+| `NO_PROOF` | No Receipt, or anything in it does not match |
+| `NOT_READ` | The PPU did not answer, or nobody looked |
+
+It is information for the operator. The Run stays `OUTCOME_UNKNOWN`: never
+PASS, never a good unit, no automatic acknowledgement and no second Job. The
+operator can acknowledge in every state; the acknowledgement event keeps
+`ppu_record`. The Receipt stays on the PPU: an UNKNOWN gets no evidence ACK.
+The Production page shows the list, with one button for each Site.
+
 ## A sealed Site (#1956, PR C)
 
 The Site Worker verifies a sealed Site by itself. The Runtime asks for it

@@ -263,6 +263,45 @@ test("UNKNOWN appearing after reload retains a Start hold after terminal Batch c
   expect(counters.batches).toHaveLength(1);
 });
 
+for (const client of ["this page after a reload", "another client"] as const) {
+  test(`UNKNOWN Sites of a Batch of ${client} are listed and released one by one (#1857)`, async ({ page }) => {
+    const counters = await mockManager(page, {
+      ppus: [Z2, LINE2],
+      script: () => ({ outcome: "OUTCOME_UNKNOWN", reason: "JOB_RESULT_UNKNOWN_DO_NOT_RESUBMIT" }),
+      unknownRecord: alias => alias === "z2"
+        ? { state: "RECORDED", reason: null, job_state: "success", safe_off_state: "VERIFIED", receipt_sha256: "a".repeat(64) }
+        : { state: "NO_PROOF", reason: "RECEIPT_MISSING", job_state: null, safe_off_state: null, receipt_sha256: null },
+    });
+    const { start } = await prepare(page, [["z2", [2]], ["line2", [2]]]);
+    await confirmProgrammingStart(start);
+    const list = page.getByTestId("unknown-runs");
+    await expect(list.getByRole("listitem")).toHaveCount(2, { timeout: 20_000 });
+    // A second client knows nothing about the Start: only the Manager does.
+    if (client === "another client") await page.evaluate(() => sessionStorage.clear());
+    await page.reload();
+    await expect(list.getByRole("listitem")).toHaveCount(2);
+    if (client !== "another client") {
+      await expect(page.getByTestId("managed-readiness")).toContainText("START RECONCILIATION REQUIRED");
+    }
+    await expect(list.getByRole("listitem").filter({ hasText: "z2 · SITE2" })).toContainText("The PPU recorded: success, SAFE_OFF proved");
+    await expect(list.getByRole("listitem").filter({ hasText: "line2 · SITE2" })).toContainText("No proof");
+    const before = counters.mutations.length;
+    expect(counters.acks).toBe(0);
+    await list.getByRole("button", { name: "Acknowledge z2 SITE2" }).click();
+    await expect(list.getByRole("listitem")).toHaveCount(1);
+    await expect(list).toContainText("line2 · SITE2");
+    expect(counters.acks).toBe(1);
+    await list.getByRole("button", { name: "Acknowledge line2 SITE2" }).click();
+    await expect(list).toHaveCount(0);
+    // The held Start of this page is released with the last acknowledgement.
+    await expect(page.getByTestId("reconcile-managed-start")).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => sessionStorage.getItem("plasma-managed-production-start-v1"))).toBeNull();
+    expect(counters.acks).toBe(2);
+    expect(counters.mutations.slice(before).filter(entry => !entry.endsWith("/acknowledge"))).toEqual([]);
+    expect(counters.batches).toHaveLength(1);
+  });
+}
+
 test("lost Batch POST response is held by Start ID and read-only reconciled, never resent", async ({ page }) => {
   const counters = await mockManager(page, { batchLost: true });
   const { start } = await prepare(page, [["z2", [2]]]);

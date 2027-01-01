@@ -59,6 +59,8 @@ const PROGRAMMING_POST_RESOURCES = [
 const PROFILE_RESOURCE = new RegExp(`^profiles/${RUN_ID}$`);
 const PROGRAMMING_GET_RESOURCES = [
   /^history$/,
+  // The open OUTCOME_UNKNOWN runs, and one with what its PPU recorded (#1857).
+  new RegExp(`^unknown-runs(?:/${RUN_ID})?$`),
   /^profiles$/,
   /^fpga-images$/,
   PROFILE_RESOURCE,

@@ -36,7 +36,9 @@ test("both modes use one source-file readiness rule and PMode retains unknown st
   assert.match(emode, /sourceFileReadiness\(source, file\)/);
   assert.match(pmode, /sourceFileReadiness\(programmingSource, managedFile\)/);
   assert.match(pmode, /function needsStartHold\(batch: ProgrammingBatch, snapshot: ServerBatchSnapshot\)/);
-  assert.match(pmode, /batch\.units\.some\(unit => unit\.outcome === "OUTCOME_UNKNOWN"\)/);
+  // Only an acknowledged UNKNOWN no longer holds the Start (#1857).
+  assert.match(pmode, /batch\.units\.filter\(unit => unit\.outcome === "OUTCOME_UNKNOWN"\)/);
+  assert.match(pmode, /unknown\.some\(unit => unit\.attempts\.at\(-1\)\?\.acknowledged !== true\)/);
   assert.match(pmode, /batch\.outcome === "PASS" && snapshot\.state !== "success"/);
   assert.match(pmode, /recordObservedStart\(current, snapshot\)/);
   assert.match(pmode, /recordObservedStart\(managerTruth, restored\)/);
