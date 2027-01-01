@@ -1154,9 +1154,17 @@ def stop_python_consumers(paths) -> None:
         if not re.fullmatch(r"plasma-package@[A-Za-z0-9_.\\:-]+\.service", name):
             raise Z2InstallerError("PYTHON_PACKAGE_UNIT_UNKNOWN")
         instances.append(name)
-    _systemctl("stop", *instances, "plasma-web.service", "plasma-server.service",
-               "plasma-runtime-activation.service", "plasma-package-control.service",
-               "plasma-site-worker.service")
+    units = []
+    for name in (*instances, "plasma-web.service", "plasma-server.service",
+                 "plasma-runtime-activation.service", *STAGE_C_SERVICES):
+        shown = subprocess.run(["systemctl", "show", name, "--property=LoadState,ActiveState"],
+                               capture_output=True, text=True, check=True).stdout
+        # systemd refuses to stop a unit without a file (exit status 5). Only that
+        # exact state is left out; the process check below stays the proof.
+        if set(shown.split()) != {"LoadState=not-found", "ActiveState=inactive"}:
+            units.append(name)
+    if units:
+        _systemctl("stop", *units)
     root = str(paths.product_root / "python") + "/"
     for process in Path("/proc").iterdir():
         if not process.name.isdecimal():
@@ -1298,12 +1306,17 @@ def _install_base_release(
             systemctl("daemon-reload")
         existing = {item.path.name for item in snapshots if item.existed}
         for service in STAGE_C_SERVICES:
-            if service in existing and (changed or shared_stage_change or not proven(service)
-                                        or paths.systemd_root / service in changed_paths
-                                        or (service == "plasma-site-worker.service"
-                                            and inputs.get("engine_changed") is not False)):
+            # Without its unit file before this update nothing else starts it: the
+            # Runtime, whose Wants= would, may stay untouched (#1990).
+            missing = previous is not None and service not in existing
+            if missing or service in existing and (
+                    changed or shared_stage_change or not proven(service)
+                    or paths.systemd_root / service in changed_paths
+                    or (service == "plasma-site-worker.service"
+                        and inputs.get("engine_changed") is not False)):
                 systemctl("restart", service)
-                restarted.append(service)
+                if not missing:
+                    restarted.append(service)
         if previous is None or restart_gateway:
             # An upgrade starts both in the single restart below; ``--now`` here
             # would first start a throwaway pair on a stopped Runtime (DPS-03 R3).
