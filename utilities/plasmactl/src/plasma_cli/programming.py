@@ -78,7 +78,8 @@ def parse_operations(text: str) -> list[str]:
 def build_request(*, icpn: str, operations: list[str], targets: tuple[Target, ...],
                   image: Path | None = None, bundle: Path | None = None,
                   address: int | None = None, length: int | None = None,
-                  retry_limit: int = 0, stop_after_failed_sites: int | None = None,
+                  retry_limit: int = 0, job_timeout: int | None = None,
+                  stop_after_failed_sites: int | None = None,
                   repeat: int = 1, replace_ic: bool = True, profile: str | None = None,
                   target_finalization: str | None = None, work_order: dict | None = None,
                   route_id: str | None = None,
@@ -100,6 +101,8 @@ def build_request(*, icpn: str, operations: list[str], targets: tuple[Target, ..
                   "repeat": 1, "retry_limit": retry_limit,
                   "stop_policy": ({"kind": "never"} if stop_after_failed_sites is None else
                                   {"kind": "failed_sites", "threshold": stop_after_failed_sites})}
+    if job_timeout is not None:
+        body["job_timeout_s"] = job_timeout
     if repeat > 1:
         # repeat=1 keeps the exact pre-Repeat request: one Cycle never pauses.
         body.update(repeat=repeat, replace_ic_before_next_cycle=bool(replace_ic))
@@ -218,7 +221,7 @@ def submit(url: str, body: dict, source: dict, journal_path: Path, *,
         "policy": {k: body[k] for k in ("repeat", "replace_ic_before_next_cycle",
                                         "retry_limit", "stop_policy", "profile",
                                         "target_finalization", "work_order", "route_id",
-                                        "truncation_approval") if k in body},
+                                        "truncation_approval", "job_timeout_s") if k in body},
         "start_post_count": 1, "start_id": None, "batch_post_count": 0,
         "submission": "NOT_SUBMITTED", "batch_id": None, "reason": None})
     try:

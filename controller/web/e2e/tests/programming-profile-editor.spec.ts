@@ -210,10 +210,9 @@ test("the user decides about pacing and the BSY check; the risk is shown before 
   await expect(editor.getByLabel("Timing parameters").locator('[data-parameter-state="READ_ONLY"]')).toHaveCount(1);
   const parameter = (name: string) => editor.getByLabel("Timing parameters").getByRole("row").filter({ hasText: name });
   await expect(parameter("programming_pacing_us")).toContainText("80 us");
-  await expect(parameter("job_timeout")).toContainText("SYSTEM_MANAGED");
+  await expect(parameter("job_timeout")).toContainText("CONFIGURABLE");
   await expect(parameter("job_timeout")).toContainText("180 s");
   await expect(parameter("hardware_watchdog")).toContainText("NOT_IMPLEMENTED");
-  await expect(editor.getByText("Job Timeout 180 s")).toBeVisible();
   await save.click();
   await expect(job.locator("[data-programming-profile-summary]")).toContainText("Pacing 80 µs · BSY OFF");
 
@@ -249,4 +248,55 @@ test("a Provider without these settings shows who decides them and offers no fie
   await expect(editor.getByLabel("Programming pacing us")).toHaveCount(0);
   await editor.getByText("All timing parameters").click();
   await expect(editor.locator('[data-parameter-state="PROVIDER_MANAGED"]')).toHaveCount(1);
+});
+
+test("the unit timeouts, the polling interval and the Job Timeout are chosen in the Config and sent", async ({ page }) => {
+  const counters = await mockManager(page, { programmingSettings: true });
+  const { workspace, job } = await openEMode(page);
+  await job.getByRole("button", { name: "New", exact: true }).click();
+  const editor = job.getByRole("region", { name: "Config Editor" });
+  const save = editor.locator('[data-profile-action="save"]');
+  await editor.getByLabel("Profile display name").fill("Timed");
+  await editor.getByRole("tab", { name: "Provider Settings" }).click();
+  const effective = editor.locator("[data-effective-programming]");
+  const risk = editor.locator('[data-programming-risk="ERASE_TIMEOUT_BELOW_MANUFACTURER_TIME"]');
+  const field = (name: string) => editor.getByLabel(name, { exact: true });
+  await expect(effective).toContainText("Program ≤ 100 ms · Erase ≤ 200 ms · Poll 0 µs");
+  for (const [name, wrong, right] of [["Program Unit Timeout", ["0", "1001", "1.5"], "50"],
+    ["Erase Unit Timeout", ["0", "2001", "x"], "39"], ["Busy Polling Interval", ["1001", "-1"], "500"]] as const) {
+    for (const value of wrong) {
+      await field(name).fill(value);
+      await expect(save).toBeDisabled();
+    }
+    await field(name).fill(right);
+    await expect(save).toBeEnabled();
+  }
+  await expect(effective).toContainText("Program ≤ 50 ms · Erase ≤ 39 ms · Poll 500 µs");
+  // Shorter than the manufacturer's longest time: a warning, not a refusal.
+  await expect(risk).toContainText("a good IC can end as FAIL");
+  await field("Erase Unit Timeout").fill("40");
+  await expect(risk).toHaveCount(0);
+  // The polling interval must be shorter than both timeouts.
+  await field("Program Unit Timeout").fill("1");
+  await field("Busy Polling Interval").fill("1000");
+  await expect(save).toBeDisabled();
+  await field("Program Unit Timeout").fill("50");
+  await field("Busy Polling Interval").fill("500");
+
+  await editor.getByRole("tab", { name: /Job (Settings|設定)/ }).click();
+  const timeout = field("Config Job Timeout");
+  await expect(timeout).toHaveAttribute("placeholder", "180");
+  for (const value of ["9", "301", "60.5"]) {
+    await timeout.fill(value);
+    await expect(save).toBeDisabled();
+  }
+  await timeout.fill("300");
+  await expect(save).toBeEnabled();
+  await save.click();
+  await workspace.getByLabel("Select SITE 2 for programming").check();
+  await job.getByLabel("Engineering Programming Image file").setInputFiles(firmwareFile);
+  await job.getByRole("button", { name: /START PROGRAMMING/ }).click();
+  await page.getByTestId("confirm-programming-start").click();
+  await expect.poll(() => counters.batches.length).toBe(1);
+  expect(counters.batches[0].body.job_timeout_s).toBe(300);
 });

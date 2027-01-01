@@ -91,6 +91,21 @@ static bool posted_ready; /* the posted AP result says: not busy, no error */
 static bool seen_ready;   /* the program has taken such an answer */
 static unsigned changes;  /* an answer from before the last change does not count */
 
+/* One line for each wait: how often FLASH_SR said "busy", and for how long. */
+static double busy_from, busy_last;
+static uint32_t busy_reads;
+
+static void busy_read(bool busy)
+{
+    if (busy) {
+        busy_from = busy_reads++ ? busy_from : t_us;
+        busy_last = t_us;
+    } else if (busy_reads) {
+        note("busy", busy_reads, (uint32_t)(busy_last - busy_from));
+        busy_reads = 0;
+    }
+}
+
 static void core_reset(void)
 {
     cr = 0x80, sr = 0, keys = 0;
@@ -118,7 +133,10 @@ static bool bus_read(uint32_t a, uint32_t *v)
     switch (a) {
     case 0xE0042000: n = 0x20036410; fault("id", &n); *v = (uint32_t)n; return true;
     case 0x1FFFF7E0: n = flash_size / 1024; fault("kib", &n); *v = 0xFFFF0000u | (uint32_t)n; return true;
-    case 0x4002200C: *v = sr | (t_us < flash_busy ? 1u : 0); return true;
+    case 0x4002200C:
+        *v = sr | (t_us < flash_busy ? 1u : 0);
+        busy_read(*v & 1u);
+        return true;
     case 0x40022010: *v = cr; return true;
     case 0x4002201C: *v = 0x03FFFFFCu | (fault("rdp", NULL) ? 2u : 0); return true;
     case 0x40022020: n = 0; fault("wrp", &n); *v = ~(uint32_t)n; return true;
@@ -461,6 +479,7 @@ int plasma_swd_ps_owner_set_half_period(uint32_t half)
 int plasma_swd_ps_owner_safe_off(char *err, size_t len)
 {
     const int rc = fault("no-safe-off", NULL) ? -1 : plasma_swd_fifo_recover_off(&fifo, NULL);
+    busy_read(false); /* a wait that the program gave up */
     note("safe-off", (uint32_t)rc, cr);
     note("time-us-and-transfers", (uint32_t)t_us, (uint32_t)transfers);
     snprintf(err, len, rc ? "SAFE_OFF_UNCERTAIN" : "SAFE_OFF_MODE_OFF_VERIFIED");

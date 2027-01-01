@@ -329,13 +329,14 @@ def test_erase_only_range_and_failed_sites_policy(manager, tmp_path, capsys):
     code = main(["program", "submit", "--manager-url", manager.url, "--icpn", "STM32F103C8T6",
                  "--target", "z2:1", "--operations", "erase", "--address", "0x08000000",
                  "--length", "1024", "--stop-after-failed-sites", "1", "--retry-limit", "2",
+                 "--job-timeout", "300",
                  "--journal", str(tmp_path / "j.json"), "--quiet"])
     assert code == 0
     _, body = manager.posts[1]
     assert body["address"] == 0x08000000 and body["length"] == 1024
     assert "image_base64" not in body and "bundle_base64" not in body
     assert body["stop_policy"] == {"kind": "failed_sites", "threshold": 1}
-    assert body["retry_limit"] == 2
+    assert body["retry_limit"] == 2 and body["job_timeout_s"] == 300
 
 
 def test_bundle_source_is_sent_as_bundle(manager, tmp_path, capsys):

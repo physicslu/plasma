@@ -91,6 +91,10 @@ def needs_image(operations: tuple[str, ...]) -> bool:
     return "program" in operations or "verify" in operations
 TARGET_CONFIG = re.compile(r"target/[A-Za-z0-9_][A-Za-z0-9._-]{0,63}(/[A-Za-z0-9_][A-Za-z0-9._-]{0,63}){0,3}\.cfg\Z")
 MAX_SESSION_S = 3600
+#: Waits for the Flash in a Bundle: (least, most, default). The same rules as
+#: PROVIDER_SETTINGS_SCHEMA in plasma_opf/bundle_v3.py; a test compares them.
+_FLASH_WAITS = {"program_unit_timeout_ms": (1, 1000, 100), "erase_unit_timeout_ms": (1, 2000, 200),
+                "busy_poll_us": (0, 1000, 0)}
 OWNER_PACKAGE = "package_action"
 OWNER_REST_JOB = "rest_job"
 
@@ -440,13 +444,20 @@ def parse_flash_profile(raw: object) -> FlashProfile:
     programming = raw.get("programming_settings")
     if "programming_settings" in raw:
         _require(type(programming) is dict and bool(programming)
-                 and set(programming) <= {"pacing_us", "busy_check"},
+                 and set(programming) <= {"pacing_us", "busy_check", *_FLASH_WAITS},
                  "PROFILE_PROGRAMMING_SETTINGS_INVALID")
         pacing, check = programming.get("pacing_us", 0), programming.get("busy_check", True)
         _require(type(pacing) is int and 0 <= pacing <= 1_000_000 and type(check) is bool,
                  "PROFILE_PROGRAMMING_SETTINGS_INVALID")
+        waits = {key: programming.get(key, default)
+                 for key, (_least, _most, default) in _FLASH_WAITS.items()}
+        _require(all(type(waits[key]) is int and least <= waits[key] <= most
+                     for key, (least, most, _default) in _FLASH_WAITS.items())
+                 and waits["busy_poll_us"] < 1000 * min(
+                     waits["program_unit_timeout_ms"], waits["erase_unit_timeout_ms"]),
+                 "PROFILE_PROGRAMMING_SETTINGS_INVALID")
         # The effective values: without a pacing the BSY check is always on.
-        programming = {"pacing_us": pacing, "busy_check": check or pacing == 0}
+        programming = {"pacing_us": pacing, "busy_check": check or pacing == 0, **waits}
     return FlashProfile(icpn, cfg, base, size, unit, clock_hz, programming)
 
 

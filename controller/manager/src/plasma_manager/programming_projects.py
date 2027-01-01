@@ -32,7 +32,7 @@ from . import fpga_images, programmer_identity, programmer_packages
 from .customer_routes import QUALIFICATION, CustomerRouteError, is_customer, parse_frozen
 from .fpga_images import FpgaImage, FpgaImageError, FpgaImages
 from .programmer_packages import ProgrammerPackageError, ProgrammerPackages
-from .programming import ProgrammingError, _strict_base64
+from .programming import ProgrammingError, _strict_base64, check_job_timeout
 from .registry import write_state
 
 OFFICIAL_DIRECTORY = "official"
@@ -42,6 +42,8 @@ PROJECT_MEMBER = "project.json"
 PROJECT_KEYS = {"schema", "icpn", "route", "profile", "job", "programmer", "bundle_sha256"}
 JOB_DIRECTORY = "programming-config-jobs"
 JOB_KEYS = {"fpga_package_sha256", "operations", "target_finalization", "retry_limit"}
+#: Absent in a Config or Project from before #2052 V1.9: the default.
+JOB_OPTIONAL = {"job_timeout_s"}
 MAX_RETRY_LIMIT = 5
 MAX_DOCUMENT_BYTES = 256 * 1024
 #: The limit of one Bundle, plus the document. The number of files is the user's.
@@ -210,8 +212,8 @@ class ProjectService:
         def need(condition: object, message: str) -> None:
             if not condition:
                 raise ProgrammingError(422, "config_job_invalid", message)
-        need(isinstance(job, Mapping) and set(job) == JOB_KEYS,
-             "job carries exactly " + ", ".join(sorted(JOB_KEYS)))
+        need(isinstance(job, Mapping) and JOB_KEYS <= set(job) <= JOB_KEYS | JOB_OPTIONAL,
+             "job carries " + ", ".join(sorted(JOB_KEYS)) + " and optionally job_timeout_s")
         try:
             operations = bundle_v3.normalize_operations(job["operations"])
         except bundle_v3.BundleBuildError as exc:
@@ -225,10 +227,12 @@ class ProjectService:
         retry = job["retry_limit"]
         need(type(retry) is int and 0 <= retry <= MAX_RETRY_LIMIT,
              f"retry_limit must be an integer from 0 to {MAX_RETRY_LIMIT}")
+        timeout = check_job_timeout(job.get("job_timeout_s", profile_v2.JOB_TIMEOUT_S))
         if job["fpga_package_sha256"] is not None:
             self._image(job["fpga_package_sha256"], route, own)
         return {"fpga_package_sha256": job["fpga_package_sha256"], "operations": operations,
-                "target_finalization": job["target_finalization"], "retry_limit": retry}
+                "target_finalization": job["target_finalization"], "retry_limit": retry,
+                "job_timeout_s": timeout}
 
     def _image(self, sha256: object, route: bundle_v3.ProgrammingRoute,
                own: FpgaImage | None = None) -> FpgaImage:
@@ -263,7 +267,8 @@ class ProjectService:
                               / f"{profile_id}-{revision}.json").read_bytes())
         except (OSError, ValueError, RecursionError):
             return None
-        return job if isinstance(job, dict) and set(job) == JOB_KEYS else None
+        return job if isinstance(job, dict) and JOB_KEYS <= set(job) <= (
+            JOB_KEYS | JOB_OPTIONAL) else None
 
     # ------------------------------------------------------------------ Projects
     def _build(self, route: bundle_v3.ProgrammingRoute, job: Mapping[str, Any], image: bytes,
@@ -493,11 +498,12 @@ class ProjectService:
         elif programmer not in [{"component": component, **identity}
                                 for identity in programmer_identity.TRUSTED.get(component, ())]:
             raise _refuse(409, "project_programmer_not_released",
-                          "the programming engine of this Project is not one that this "
-                          "Controller release trusts")
+                          "this Project was saved with another release of its Programmer "
+                          f"({component}); it was not changed. To use the Programmer of this "
+                          "Controller, open the Config, choose the firmware and save a new Project")
         request = {"icpn": route.icpn, "operations": job["operations"],
                    "target_finalization": job["target_finalization"],
-                   "retry_limit": job["retry_limit"],
+                   "retry_limit": job["retry_limit"], "job_timeout_s": job["job_timeout_s"],
                    "bundle_base64": base64.b64encode(archive).decode(), **keys,
                    **({} if profile is None else {"profile": profile}),
                    **({} if programmer is None else {"programmer": programmer})}

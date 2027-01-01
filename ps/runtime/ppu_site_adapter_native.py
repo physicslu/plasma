@@ -18,7 +18,8 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from ppu_site_adapter_abi5 import _FINAL_MARK, NO_RESET, Abi5OpenocdAdapter, hex_sections
+from ppu_site_adapter_abi5 import (_FINAL_MARK, NO_RESET, PROGRAMMING_SESSION_MAX_S,
+                                    Abi5OpenocdAdapter, hex_sections)
 from ppu_site_engine import NativeEngine
 from ppu_site_worker import (NATIVE_PROVIDER, PROGRAMMING, FlashImage, FlashRange,
                              TransportDenied)
@@ -26,12 +27,14 @@ from ppu_site_worker import (NATIVE_PROVIDER, PROGRAMMING, FlashImage, FlashRang
 #: No OpenOCD engine ships this name, so a PPU without this adapter refuses the
 #: Route (TARGET_CONFIG_NOT_FOUND) before it touches the Site.
 NATIVE_TARGET = "target/plasma_native_stm32f1.cfg"
-SESSION_MAX_S = 300
 _DID = re.compile(r"^(erased|wrote|read) (0x[0-9a-f]{8}) (\d+)(?: padding \d+)?$", re.MULTILINE)
 _ERROR = re.compile(r"^PLASMA_ERROR=([A-Z0-9_]{1,64})$", re.MULTILINE)
 _TARGET = re.compile(r"^PLASMA_TARGET idcode=(0x[0-9a-f]{8}) flash_kib=(\d+) ", re.MULTILINE)
 _PROGRAMMING = re.compile(
     r"^PLASMA_PROGRAMMING pacing_us=(\d+) busy_check=([01]) wait_extra=(\d+)$", re.MULTILINE)
+_WAITS = re.compile(
+    r"^PLASMA_FLASH_WAITS program_ms=(\d+) erase_ms=(\d+) poll_us=(\d+)$", re.MULTILINE)
+_WAIT_KEYS = ("program_unit_timeout_ms", "erase_unit_timeout_ms", "busy_poll_us")
 _STEP_OF = {"erase": "erased", "program": "wrote", "verify": "read", "read": "read"}
 
 
@@ -100,10 +103,12 @@ class NativeStm32f1Adapter(Abi5OpenocdAdapter):
             wanted_settings = profile.programming_settings or {"pacing_us": 0, "busy_check": True}
             if profile.programming_settings is not None:
                 argv += [f"pacing_us={wanted_settings['pacing_us']}",
-                         f"busy_check={int(wanted_settings['busy_check'])}"]
+                         f"busy_check={int(wanted_settings['busy_check'])}",
+                         *(f"{option}={wanted_settings[key]}" for option, key in zip(
+                             ("program_ms", "erase_ms", "poll_us"), _WAIT_KEYS))]
                 half_words = sum((start + len(part) + 1) // 2 - start // 2 for start, part in kept)
                 if ("program" in operations and half_words * wanted_settings["pacing_us"] / 1e6
-                        > min(deadline - time.monotonic(), SESSION_MAX_S)):
+                        > min(deadline - time.monotonic(), PROGRAMMING_SESSION_MAX_S)):
                     raise TransportDenied("PACING_EXCEEDS_JOB_TIME")  # nothing was touched
             if kept:
                 data.write_bytes(b"".join(part for _, part in kept))
@@ -134,7 +139,7 @@ class NativeStm32f1Adapter(Abi5OpenocdAdapter):
                 argv.append(f"final={finalization}")
 
             log, rc, safe_off = self._session(site, deadline=deadline, cancel=cancel, argv=argv,
-                                              max_duration_s=SESSION_MAX_S, stage_event=emit,
+                                              max_duration_s=PROGRAMMING_SESSION_MAX_S, stage_event=emit,
                                               expected_identity=expected_identity)
             timing = self._session_timing.pop(site, None)
             if timing is not None:
@@ -146,6 +151,9 @@ class NativeStm32f1Adapter(Abi5OpenocdAdapter):
             if ran:
                 base["flash_write"] = {"pacing_us": int(ran[0][0]), "busy_check": ran[0][1] == "1",
                                        "wait_extra_transfers": sum(int(row[2]) for row in ran)}
+            waits = _WAITS.search(log)
+            if waits:
+                base["flash_waits"] = dict(zip(_WAIT_KEYS, map(int, waits.groups())))
             marks = set(_FINAL_MARK.findall(log))
             final = {"requested": finalization, "observed_target_state": "NOT_OBSERVED",
                      "execution": ("NOT_REQUESTED" if finalization == NO_RESET
@@ -173,9 +181,12 @@ class NativeStm32f1Adapter(Abi5OpenocdAdapter):
             if seen != did:
                 return result("FAIL", code=f"{open_step.upper()}_RANGE_NOT_OBSERVED",
                               failed_step=open_step)
-            ran_with = base.get("flash_write", {})
-            if did["wrote"] and {k: ran_with.get(k) for k in wanted_settings} != wanted_settings:
-                return result("FAIL", code="PROGRAMMING_SETTINGS_NOT_OBSERVED", failed_step="program")
+            ran_with = {**base.get("flash_write", {}), **base.get("flash_waits", {})}
+            must_show = ({"pacing_us", "busy_check"} if did["wrote"] else set()) | (
+                set(_WAIT_KEYS) if profile.programming_settings is not None else set())
+            if any(ran_with.get(key) != wanted_settings[key] for key in must_show):
+                return result("FAIL", code="PROGRAMMING_SETTINGS_NOT_OBSERVED",
+                              failed_step="program" if did["wrote"] else operations[0])
             # The program compared already; its files are the independent proof.
             raw = readback.read_bytes()
             if len(raw) != sum(size for _, size in did["read"]):
