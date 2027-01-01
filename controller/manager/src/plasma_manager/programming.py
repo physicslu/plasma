@@ -648,7 +648,6 @@ def _judge_unknown_receipt(run: _Run, job: object) -> dict[str, Any]:
     if not isinstance(job, dict):
         return _ppu_record("NO_PROOF", "RECEIPT_NOT_CONFIRMED")
     digest = production_log.record_digest(job)
-    binding = run.plan.get("job_binding") or {}
     binding_sha = run.plan.get("job_binding_sha256")
     operation, job_id = run.plan.get("operation"), (run.job or {}).get("job_id")
     result = job.get("result") if isinstance(job.get("result"), dict) else {}
@@ -660,8 +659,12 @@ def _judge_unknown_receipt(run: _Run, job: object) -> dict[str, Any]:
             and job.get("operation") == operation
             and type(result.get("attempts")) is int and result["attempts"] == 1
             and binding_sha is not None and echo.get("job_binding_sha256") == binding_sha
-            and echo.get("ppu_id") == binding.get("ppu_id") and isinstance(original, dict)
-            and bundle_v3.sha256_hex(bundle_v3.canonical_json(original)) == binding_sha):
+            and isinstance(original, dict)
+            and bundle_v3.sha256_hex(bundle_v3.canonical_json(original)) == binding_sha
+            # The same echo fields as ``_verify``: a contradictory Receipt proves nothing.
+            and all(echo.get(key) == original.get(key) for key in (
+                "resource_set_sha256", "image_asset_sha256", "operation", "operations",
+                "range", "site_id", "ppu_id"))):
         return _ppu_record("NO_PROOF", "RECEIPT_NOT_CONFIRMED", receipt_sha256=digest)
     details = result.get("details") if isinstance(result.get("details"), dict) else {}
     evidence = details.get(operation) if isinstance(details.get(operation), dict) else {}
