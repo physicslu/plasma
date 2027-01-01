@@ -1131,13 +1131,13 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
     const request = project
       ? { alias: primary.ppu_alias, siteIds: primary.site_ids, targets, icpn, operations: managedChosen,
         source: programmingSource, file: null, project, route: customerRoute, stopPolicy,
-        retryLimit: retryValue ?? 0, repeat: repeatValue ?? 1, replaceIc,
+        retryLimit: retryValue ?? 0, jobTimeoutS: setup.job?.job_timeout_s, repeat: repeatValue ?? 1, replaceIc,
         ...(truncationApproval ? { truncationApproval } : {}) }
       : managedNeedsFile && imageFile
       ? {
         alias: primary.ppu_alias, siteIds: primary.site_ids, targets,
         icpn, operations: managedChosen, source: programmingSource, file: imageFile,
-        retryLimit: retryValue ?? 0, repeat: repeatValue ?? 1, replaceIc, ...profileFields,
+        retryLimit: retryValue ?? 0, jobTimeoutS: setup.job?.job_timeout_s, repeat: repeatValue ?? 1, replaceIc, ...profileFields,
         stopPolicy,
       }
       : {
@@ -1145,7 +1145,7 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
         icpn, operations: ["erase"] as const, source: programmingSource, file: null,
         range: profile ? { address: profile.region.address, length: profile.region.size }
           : { address: managedRoute.flash_base, length: managedRoute.flash_size },
-        retryLimit: retryValue ?? 0, repeat: repeatValue ?? 1, replaceIc, ...profileFields,
+        retryLimit: retryValue ?? 0, jobTimeoutS: setup.job?.job_timeout_s, repeat: repeatValue ?? 1, replaceIc, ...profileFields,
         stopPolicy,
       };
     managedStartLock.current = true;

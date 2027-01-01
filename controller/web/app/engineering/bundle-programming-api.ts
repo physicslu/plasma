@@ -203,7 +203,7 @@ export type ProgrammingRun = {
     result_note?: string;
     /** NOT_PERFORMED: Verify was not chosen, so nothing was read back; null: no evidence of it. */
     verification?: "PERFORMED" | "NOT_PERFORMED" | null;
-    provider_settings?: { effective?: { pacing_us?: number; busy_check?: boolean } & Record<string, unknown> }
+    provider_settings?: { effective?: Partial<Omit<EffectiveProgramming, "risks">> & Record<string, unknown> }
       & Record<string, unknown>;
     readback_sha256: string | null;
     bytes_verified: number | null;
@@ -536,6 +536,8 @@ export type BatchInput = (
   /** PR-D: optional canonical multi-PPU Target Set; absent for EMode. */
   targets?: readonly ProgrammingBatchTarget[];
   retryLimit: number;
+  /** Seconds one Job may take; the default of the Manager when absent. */
+  jobTimeoutS?: number;
   stopPolicy: StopPolicy;
   /** Cycles per Site (1..10000); 1 when absent. */
   repeat?: number;
@@ -574,6 +576,7 @@ export async function startProgrammingBatch(
     icpn: input.icpn,
     ...("operation" in input ? { operation: input.operation } : { operations: [...input.operations] }),
     retry_limit: input.retryLimit,
+    ...(input.jobTimeoutS == null ? {} : { job_timeout_s: input.jobTimeoutS }),
     // The Manager freezes this exact revision once for the whole Batch.
     ...(input.profile ? { profile: { ...input.profile } } : {}),
     // The Manager refuses the Batch when the file is not the confirmed one any more.
@@ -744,7 +747,8 @@ export type ProfileRegion = {
 export type ProfileDocument = {
   schema: "plasma.programming-profile.v2";
   identity: { profile_id: string; part_number: string; manufacturer_icpn: string };
-  provider: { id: string; settings: { swd_clock_hz?: number; programming_pacing_us?: number; busy_check_enable?: boolean } };
+  provider: { id: string; settings: { swd_clock_hz?: number; programming_pacing_us?: number; busy_check_enable?: boolean;
+    program_unit_timeout_ms?: number; erase_unit_timeout_ms?: number; busy_polling_interval_us?: number } };
   memory: { regions: ProfileRegion[] };
   workflows: Record<string, { steps: Array<Record<string, unknown>> }>;
   completion: { permitted: CompletionPolicy[] };
@@ -752,11 +756,21 @@ export type ProfileDocument = {
   electrical_evidence?: { manufacturer_baseline_id: string; sha256: string };
 };
 
-export type EffectiveProgramming = { pacing_us: number; busy_check: boolean; risks: string[] };
+/** The longest wait for one Flash unit, and the time between two status reads while it is busy. */
+export type FlashWaits = { program_unit_timeout_ms: number; erase_unit_timeout_ms: number; busy_poll_us: number };
+
+export type EffectiveProgramming = { pacing_us: number; busy_check: boolean; risks: string[] } & FlashWaits;
 
 export type ParameterState = "CONFIGURABLE" | "READ_ONLY" | "PROVIDER_MANAGED"
-  | "SYSTEM_MANAGED" | "NOT_IMPLEMENTED";
-export type ProfileParameter = { name: string; state: ParameterState; value?: number; unit?: string };
+  | "NOT_IMPLEMENTED";
+export type ProfileParameter = { name: string; state: ParameterState; value?: number; unit?: string;
+  minimum?: number; maximum?: number };
+
+/** A whole number a Provider lets the user choose, with the longest time of the IC manufacturer. */
+export type WaitRule = {
+  unit: string; minimum: number; maximum: number; default: number;
+  manufacturer_reference?: { longest_ms: number; conditions: string; source: string };
+};
 
 export type PacingRule = {
   type: "integer"; unit: string; minimum: number; maximum: number; default: number;
@@ -779,7 +793,9 @@ export type ProfileConstraints = {
     backends: Record<string, CapabilityState>;
   };
   // Other settings exist only for the Providers that declare them.
-  provider_settings: Record<string, unknown> & { programming_pacing_us?: PacingRule; swd_clock_hz?: {
+  provider_settings: Record<string, unknown> & { programming_pacing_us?: PacingRule;
+    program_unit_timeout_ms?: WaitRule; erase_unit_timeout_ms?: WaitRule; busy_polling_interval_us?: WaitRule;
+    swd_clock_hz?: {
     type: "integer"; unit: string; minimum: number; maximum: number; multiple_of: number;
     default: number | null; provider_range: { minimum: number; maximum: number };
     manufacturer_limit: number | null; route_value: number | null; editable: boolean;
@@ -813,6 +829,8 @@ export type ConfigJob = {
   target_finalization: CompletionPolicy;
   /** New Jobs after a definite FAIL; not the WAIT retry inside a Job. */
   retry_limit: number;
+  /** Seconds one Job may take; absent: the default of the Controller. */
+  job_timeout_s?: number;
 };
 
 export type ProgrammingProfileView = {

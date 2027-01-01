@@ -772,7 +772,7 @@ export default function ManagedProgrammingWorkspace() {
       ? { address: selectedProfile.region.address, length: selectedProfile.region.size }
       : { address: jobRoute.flash_base, length: jobRoute.flash_size };
     startLock.current = true;
-    const policy = { retryLimit: runRetryLimit, stopPolicy, repeat: repeatValue, replaceIc };
+    const policy = { retryLimit: runRetryLimit, jobTimeoutS: setup.job?.job_timeout_s, stopPolicy, repeat: repeatValue, replaceIc };
     const started = [...siteIds];
     const request: ManagedBatchRequest = project
       ? { alias: ppu.alias, siteIds: started, icpn, operations, source, file: null, project, ...policy, route: setup.route }
@@ -1222,7 +1222,7 @@ export default function ManagedProgrammingWorkspace() {
                 : t("pmode.start")}
               startDisabled={waiting.length ? !continuing.length : !readiness.ready || repeatValue == null}
               startConfirmation={waiting.length ? null : {
-                identity: JSON.stringify({ alias: ppu?.alias, siteIds, icpn, operations, source, repeat: repeatValue, retry: runRetryLimit, stop: stopPolicy, replaceIc, project: project?.view.project_id, profile: selectedProfile?.reference, route: setup.route?.route_sha256, finalization: runFinalization, eraseRange: jobRoute ? [jobRoute.flash_base, jobRoute.flash_size] : null }),
+                identity: JSON.stringify({ alias: ppu?.alias, siteIds, icpn, operations, source, repeat: repeatValue, retry: runRetryLimit, jobTimeout: setup.job?.job_timeout_s, stop: stopPolicy, replaceIc, project: project?.view.project_id, profile: selectedProfile?.reference, route: setup.route?.route_sha256, finalization: runFinalization, eraseRange: jobRoute ? [jobRoute.flash_base, jobRoute.flash_size] : null }),
                 file: needsImage ? file : null,
                 rows: [
                   [t("programming.targets"), `${ppu?.alias ?? "—"} · ${siteIds.length} Sites: ${siteIds.join(", ")}`],
