@@ -64,6 +64,8 @@ _PROGRAMMING_ROUTES = (
     ("/api/programming/history", "GET", "Daily Controller production history"),
     ("/api/programming/unknown-runs", "GET", "Open OUTCOME_UNKNOWN runs"),
     ("/api/programming/unknown-runs/{run_id}", "GET", "One open OUTCOME_UNKNOWN run and its PPU record"),
+    ("/api/programming/removed-ppu-acks", "GET", "Pending evidence ACKs of removed PPUs"),
+    ("/api/programming/removed-ppu-acks", "POST", "Close them without an ACK"),
     ("/api/programming/batches", "POST", "Start managed programming batch"),
     ("/api/programming/batches/{batch_id}", "GET", "Batch status"),
     ("/api/programming/batches/{batch_id}/cycles", "GET", "Batch cycle history"),

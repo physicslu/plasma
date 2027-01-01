@@ -120,6 +120,25 @@ test("a Project file is made or opened for a declared PPU with its capability; n
   assert.deepEqual(JSON.parse(forwarded[0].body), body);
 });
 
+test("only the capability of the same PPU closes the ACKs of a removed PPU, and the BFF names the actor (#1871)", async () => {
+  forwarded.length = 0;
+  const path = "removed-ppu-acks";
+  const body = { ppu_alias: ALIAS, reason: "broken", close: "PPU_REMOVED_FOR_GOOD" };
+  const own = `${path}?ppu_alias=${ALIAS}`;
+  assert.equal((await call("POST", own, { body })).status, 403);
+  assert.equal((await call("POST", path, { body, cookie: cookie() })).status, 400);
+  assert.equal((await call("POST", own, { body: { ...body, ppu_alias: "z3" }, cookie: cookie() })).status, 400);
+  assert.equal((await call("POST", own, { body: { ...body, actor: "me" }, cookie: cookie() })).status, 400);
+  assert.equal((await call("DELETE", own, { cookie: cookie() })).status, 404);
+  assert.equal(forwarded.length, 0);
+  assert.equal((await call("GET", path)).status, 200);
+  assert.equal((await call("POST", own, { body, cookie: cookie() })).status, 200);
+  assert.deepEqual(forwarded.map(item => item.url), Array(2).fill(`http://127.0.0.1:18081/api/programming/${path}`));
+  const { actor, ...rest } = JSON.parse(forwarded[1].body);
+  assert.deepEqual(rest, body);
+  assert.match(actor, /^maintenance-capability:/);
+});
+
 test("only the Profile resources accept PUT / DELETE", async () => {
   forwarded.length = 0;
   for (const [method, path] of [["PUT", "profiles"], ["DELETE", "profiles"], ["PUT", "batches/" + PROFILE],

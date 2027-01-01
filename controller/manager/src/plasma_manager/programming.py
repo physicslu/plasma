@@ -75,7 +75,7 @@ from .bootstrap import (
 )
 from .client import PPUHTTPError, PPUTransportError
 from .customer_routes import CustomerRouteError, CustomerRoutes, parse_frozen
-from .machine_auth import Machine, owned
+from .machine_auth import ACTOR_PREFIX, Machine, owned
 
 ROUTES_ENV = "PLASMA_PROGRAMMING_ROUTES_ROOT"
 ROUTES_RELATIVE = Path("data/opf/programming-routes")
@@ -127,6 +127,9 @@ MAX_RUNS_RETAINED = 64
 PERSISTED_PLAN_FIELDS = ("schema", "plan_id", "ppu_alias", "site_id", "operation",
                          "operations", "execution_owner_id", "job_binding_sha256",
                          "job_binding", "job_key")
+#: A person ended the pending ACK of a removed PPU (#1871): never an ACK.
+CLOSE_TOKEN = "PPU_REMOVED_FOR_GOOD"
+CLOSED_WITHOUT_ACK = "CLOSED_WITHOUT_ACK"
 JOB_TERMINAL = frozenset({"success", "failed", "error", "cancelled", "timeout", "aborted"})
 RUN_TERMINAL = frozenset({"PASS", "FAIL", "OUTCOME_UNKNOWN", "BLOCKED"})
 
@@ -3699,6 +3702,72 @@ class BundleProgrammingWorkflow:
                 raise
         if claimed:
             self._ack_terminal_evidence(run, client, claimed=True)
+
+    def open_items(self, alias: str) -> dict[str, int]:
+        """What removing this PPU leaves open (#1871)."""
+        with self._lock:
+            runs = [run for run in self._runs.values() if run.alias == alias]
+            return {"pending_acks": sum(map(self._ack_pending, runs)),
+                    "unknown_runs": sum(run.outcome == "OUTCOME_UNKNOWN" and not run.acknowledged
+                                        for run in runs)}
+
+    @staticmethod
+    def _ack_pending(run: _Run) -> bool:
+        return (isinstance(run.receipt, dict)
+                and run.receipt.get("evidence_ack_pending") is True)
+
+    def removed_ppu_acks(self) -> dict[str, Any]:
+        """The pending evidence ACKs of PPUs that are no longer registered. Read-only."""
+        with self._lock:
+            aliases = sorted({run.alias for run in self._runs.values() if self._ack_pending(run)})
+        return {"ok": True, "removed_ppus": [
+            {"ppu_alias": alias, **self.open_items(alias)} for alias in aliases
+            if self.registry.record_by_alias(alias) is None]}
+
+    def close_without_ack(self, body: Mapping[str, Any]) -> dict[str, Any]:
+        """A person ends the pending ACKs of a PPU that was removed for good.
+
+        ``CLOSED_WITHOUT_ACK`` is never an ACK: nothing is sent to a PPU, whose
+        Receipts stay open should it return. Result and evidence stay as they
+        are, and an UNKNOWN keeps needing its own acknowledgement.
+        """
+        fields = {"ppu_alias", "reason", "close"}
+        if (not isinstance(body, Mapping) or not fields <= set(body)
+                or set(body) - fields - {"actor"} or body["close"] != CLOSE_TOKEN):
+            raise ProgrammingError(400, "invalid_request",
+                                   f"this requires ppu_alias, reason and close={CLOSE_TOKEN}")
+        alias, reason, actor = body["ppu_alias"], body["reason"], body.get("actor", "manager-api")
+        if (type(alias) is not str or any(
+                type(text) is not str or not text.strip() or len(text) > limit
+                or not text.isprintable() for text, limit in ((reason, 200), (actor, 128)))
+                or actor.startswith(ACTOR_PREFIX)):
+            raise ProgrammingError(400, "invalid_request", "a readable reason is required")
+        with self._lock:
+            runs = [run for run in self._runs.values()
+                    if run.alias == alias and self._ack_pending(run)]
+            if not runs:
+                raise ProgrammingError(404, "pending_ack_not_found",
+                                       "no pending evidence ACK of this PPU was found")
+            if self.registry.record_by_alias(alias) is not None:
+                raise ProgrammingError(409, "ppu_still_registered",
+                                       "this PPU is registered; its evidence ACKs are still delivered")
+            if any(run.run_id in self._ack_inflight for run in runs):
+                raise ProgrammingError(409, "evidence_ack_in_flight",
+                                       "an evidence ACK of this PPU is being sent; try again")
+            events = []
+            for run in runs:
+                run.receipt.update(evidence_ack_pending=False, evidence_ack=CLOSED_WITHOUT_ACK)
+                run.updated_at = _now()
+                event = self._run_event(
+                    run, "RUN.CLOSED_WITHOUT_ACK", "PPU removed; evidence ACK never confirmed",
+                    severity="WARN", actor=actor, reason=reason.strip(),
+                    full_receipt_kept=run.evidence_ref is not None)
+                if "set" in event["data"]:
+                    event["data"]["set"] = {"evidence_ack": CLOSED_WITHOUT_ACK}
+                events.append(event)
+            self._emit_locked(events, barrier=True)
+            self._emit_locked(self._retain_locked())
+        return {"ok": True, "ppu_alias": alias, "closed": [run.run_id for run in runs]}
 
     def has_open_work(self, endpoint: str) -> bool:
         """Whether a Run of this PPU is unsettled, UNKNOWN or not yet ACKed.

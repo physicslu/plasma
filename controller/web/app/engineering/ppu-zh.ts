@@ -33,6 +33,18 @@ export const ppuZh: Record<string, string> = {
   "This removes Console inventory/Registration state only. It does not erase or reconfigure the physical PPU.": "只會移除 Console 的清單與註冊狀態，不會清除或重新設定實體 PPU。",
   "Removing...": "移除中…",
   "Confirm Remove": "確認移除",
+  "Remove anyway": "仍要移除",
+  "This PPU has not confirmed {acks} results, and {unknown} unknown results are not acknowledged. If it may come back, keep it until they are done.": "此 PPU 還有 {acks} 筆結果未確認，另有 {unknown} 筆未知結果尚未處理。如果 PPU 之後還會使用，請先保留，等處理完再移除。",
+  "The open results of this PPU cannot be read. If it may come back, do not remove it now.": "無法讀取此 PPU 未完成的結果。如果 PPU 之後還會使用，請先不要移除。",
+  "The open results of removed PPUs cannot be read: {reason}": "無法讀取已移除 PPU 的未完成結果：{reason}",
+  "Removed PPUs with open results": "已移除但仍有未完成結果的 PPU",
+  "These PPUs were removed before they confirmed every result. If one comes back, add it again under the same alias. Close the results only if it never comes back: results and history stay, and no confirmation is recorded.": "這些 PPU 在確認所有結果之前就被移除。如果 PPU 會回來，請用相同名稱重新新增。確定不會再回來時才結案：結果與歷史紀錄都會保留，也不會記錄為已確認。",
+  "{acks} results not confirmed · {unknown} unknown results not acknowledged": "{acks} 筆結果未確認 · {unknown} 筆未知結果未處理",
+  "Reason for {alias}": "{alias} 的結案原因",
+  "Reason": "原因",
+  "Closing...": "結案中…",
+  "Close without confirmation": "未經確認結案",
+  "Open results of {alias} closed without confirmation.": "已將 {alias} 的未完成結果結案（未經 PPU 確認）。",
 
   // Selected PPU
   "SELECTED PPU": "目前選擇的 PPU",

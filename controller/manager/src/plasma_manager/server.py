@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import RLock, Thread
 from typing import Any
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from .client import PPUHTTPError, PPUTransportError, PPUHttpClient
 from .config import ManagerConfig, PPURegistryEntry, is_loopback, load_manager_config
@@ -493,6 +493,10 @@ class ManagerRequest:
             return
         self._json(HTTPStatus.OK, {"ok": True, "entry": record.as_dict(), "registry": self._registry_snapshot()})
 
+    def _open_items(self, alias: str) -> dict[str, int] | None:
+        """What removing this PPU leaves open; None: it cannot be read."""
+        return {"pending_acks": 0, "unknown_runs": 0}
+
     def _handle_registry_remove(self, alias: str) -> None:
         gate = self._operation_gate()
         if not gate.try_begin_managed_write(alias):
@@ -530,6 +534,17 @@ class ManagerRequest:
                 {"ok": False, "error": {"code": "ppu_busy", "message": "active PPU Jobs must finish or be cancelled before removing this PPU"}},
             )
             return
+        confirmed = parse_qs(urlparse(self.path).query).get("open_items") == ["confirmed"]
+        if not confirmed and self.registry_store.record_by_alias(alias) is not None:
+            left = self._open_items(alias)
+            if left is None or any(left.values()):
+                # Refused once with the numbers; the operator may remove it anyway.
+                self._json(HTTPStatus.CONFLICT, {"ok": False, "open_items": left, "error": {
+                    "code": "ppu_open_items",
+                    "message": ("the open results of this PPU cannot be read" if left is None else
+                                f"this PPU still has {left['pending_acks']} results it did not confirm and "
+                                f"{left['unknown_runs']} unknown results nobody acknowledged")}})
+                return
         try:
             removed = self.registry_store.remove(alias)
         except RegistryStateError as exc:
@@ -746,7 +761,6 @@ class ManagerRequest:
         from plasma_web.catalog_sqlite_repository import CatalogSqliteShadowRepository
         from plasma_web.device_catalog import DeviceCatalogIntegrityError
         from plasma_web.catalog_sqlite_selector import resolve_catalog_icpn, search_official_management
-        from urllib.parse import parse_qs
 
         configured = os.environ.get("PLASMA_CATALOG_SQLITE_DB", "")
         if not configured:

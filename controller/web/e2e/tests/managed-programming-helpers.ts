@@ -333,6 +333,7 @@ export async function mockManager(page: Page, options: {
     return r.fulfill(json({ seq }));
   });
 
+  await page.route(/\/api\/manager\/programming\/removed-ppu-acks$/, r => r.fulfill(json({ ok: true, removed_ppus: [] })));
   await page.route("**/api/manager/ppu", r => r.fulfill(json({ ok: true, managed: true, configured: true, ppu_alias: ppus[0]?.alias ?? "z2" })));
   await page.route(/\/api\/manager\/registry$/, r => r.fulfill(options.registryStatus
     ? json({ ok: false, error: { code: "manager_unavailable", message: "Manager Registry unavailable" } }, options.registryStatus)
