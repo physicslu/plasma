@@ -6,6 +6,7 @@ import base64
 import json
 import mimetypes
 import os
+import sys
 import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -14,6 +15,7 @@ from typing import Any, Callable
 from urllib.parse import parse_qs, unquote, urlparse
 
 from plasma_client.client import PlasmaClient
+from plasma_core import idle_loops
 from plasma_core.assets import ProgrammingAsset
 from plasma_core.enums import JobState, Operation
 from plasma_core.errors import ErrorCode, PlasmaError
@@ -43,7 +45,7 @@ def _gateway_diagnostic(event: str, **fields: Any) -> None:
 
 
 def _run(coro: Any) -> Any:
-    return asyncio.run(coro)
+    return idle_loops.run(coro) if sys.platform == "win32" else asyncio.run(coro)
 
 
 def _parse_site_id(value: Any) -> int:

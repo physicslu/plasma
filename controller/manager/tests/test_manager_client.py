@@ -65,6 +65,12 @@ class ManagerPPUHttpClientTests(unittest.TestCase):
         cls.server.server_close()
         cls.thread.join()
 
+    def setUp(self):
+        # Reads on a Windows loopback address: see test_kept_connections.py.
+        direct = patch.object(client_module.kept_connections, "applies", return_value=False)
+        direct.start()
+        self.addCleanup(direct.stop)
+
     def test_ppu_transport_uses_explicit_direct_opener(self):
         with patch.object(
             client_module._DIRECT_HTTP,

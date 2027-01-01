@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
+import socket
+import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -27,6 +29,28 @@ from plasma_core.protocol import (
     encode_frame,
     read_frame,
 )
+
+
+async def _open_connection(
+    host: str, port: int, timeout_s: float,
+) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+    """Open one connection to the Plasma Server.
+
+    On Windows, asyncio binds a local port before the target is known. After many
+    short connections that port can still belong to an old connection to the same
+    target (TIME_WAIT); the connection then fails with WinError 52 (#1912). A plain
+    connect lets Windows choose a port that is free for this target.
+    """
+    if sys.platform != "win32":
+        return await asyncio.open_connection(host, port)
+    sock = await asyncio.get_running_loop().run_in_executor(
+        None, lambda: socket.create_connection((host, port), timeout_s))
+    try:
+        sock.setblocking(False)
+        return await asyncio.open_connection(sock=sock)
+    except BaseException:
+        sock.close()
+        raise
 
 
 class PlasmaClient:
@@ -58,7 +82,7 @@ class PlasmaClient:
         writer: asyncio.StreamWriter | None = None
         try:
             reader, writer = await asyncio.wait_for(
-                asyncio.open_connection(self.host, self.port),
+                _open_connection(self.host, self.port, self.connect_timeout_s),
                 timeout=self.connect_timeout_s,
             )
             writer.write(encode_frame(frame, self.limits))

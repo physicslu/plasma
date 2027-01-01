@@ -103,11 +103,15 @@ def run_bootstraps(instances: tuple[tuple[MockPPUSpec, str | None], ...]) -> Non
 def run_gateways(instances: tuple[tuple[MockPPUSpec, str | None], ...]) -> None:
     from plasma_web.gateway_phase3 import Phase3PlasmaWebHandler, main
 
+    from .kept_reads import KeptReadsMixin
+
+    bases = (KeptReadsMixin, Phase3PlasmaWebHandler) if os.name == "nt" else (Phase3PlasmaWebHandler,)
+
     def serve(spec: MockPPUSpec, instance: str | None) -> None:
         # Class-owned settings, output roots, clients and admission sockets
         # must never be reconfigured on the same handler class for peers.
         handler = type("MockGateway_" + spec.alias.replace("-", "_"),
-                       (Phase3PlasmaWebHandler,), {"_network_activation_lock": threading.RLock()})
+                       bases, {"_network_activation_lock": threading.RLock()})
         main(handler_class=handler, argv=gateway_command(spec, windows_instance=instance)[3:])
 
     run_threads([(spec.alias, lambda spec=spec, instance=instance: serve(spec, instance))

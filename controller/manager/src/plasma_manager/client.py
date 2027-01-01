@@ -10,6 +10,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit, urlunsplit
 from urllib.request import ProxyHandler, Request, build_opener
 
+from . import kept_connections
 from .shared_control import SharedControlError
 
 
@@ -32,6 +33,13 @@ def _malformed(path: str, exc: HTTPException) -> PPUHTTPError:
 # direct opener for every PPU request; proxying this control-plane path is not part of
 # the Plasma deployment contract.
 _DIRECT_HTTP = build_opener(ProxyHandler({}))
+
+
+def _open(request: Request, timeout_s: float) -> Any:
+    if kept_connections.applies(request):
+        return kept_connections.open_get(request, timeout_s)
+    return _DIRECT_HTTP.open(request, timeout=timeout_s)
+
 
 _CF_ACCESS_ORIGIN_ENV = "PLASMA_MANAGER_CF_ACCESS_ORIGIN"
 _CF_ACCESS_CLIENT_ID_ENV = "PLASMA_MANAGER_CF_ACCESS_CLIENT_ID"
@@ -130,8 +138,7 @@ class PPUHttpClient:
         )
         try:
             try:
-                response = _DIRECT_HTTP.open(
-                    request, timeout=self.timeout_s if timeout_s is None else timeout_s)
+                response = _open(request, self.timeout_s if timeout_s is None else timeout_s)
             except HTTPError as exc:
                 response = exc
             with response:
@@ -203,7 +210,7 @@ class PPUHttpClient:
         phase = "response_headers"
         try:
             try:
-                response = _DIRECT_HTTP.open(request, timeout=timeout_s)
+                response = _open(request, timeout_s)
             except HTTPError as exc:
                 response = exc
             with response:
