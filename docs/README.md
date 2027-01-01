@@ -39,6 +39,7 @@
 - **Current** — [Embedded / Z2 PS domain contract](development/plasma-embedded.md)
 - **Current** — [Manager / Gateway / backend domain contract](development/plasma-manager.md)
 - **Current** — [Handler integration](development/handler-integration.md)：給機台廠商的上下料握手說明（REST，僅限 Mock PPU）
+- **Current** — [Configuration reference](deployment/configuration-reference.md)：各模組的設定檔、欄位、範圍、生效時機，以及刻意不開放的數值
 - **Current** — [Modbus TCP adapter](deployment/modbus-adapter.md)：給 Owner 的網路隔離、防火牆與 Linux 服務設定（預設關閉）
 - **Current** — [Modbus TCP register map](development/modbus-register-map.md)：給 PLC 廠商的暫存器對照表與規則（僅限 Mock PPU，預設關閉）
 - **Current** · `Mock only` — [Virtual Factory](../tools/engineering/virtual-factory/README.md)：獨立的工廠模擬器，扮演 MES 與上下料機台，驗證 Work Order 與 Handler 流程（REST 與 Modbus TCP；含僅限本機的操作頁面與設備時間檢視；不屬於 Controller 套件）
