@@ -128,7 +128,7 @@ function shownRisks(risks: string[]): string[] {
     ? risks.filter(risk => risk !== "BUSY_CHECK_OFF") : risks;
 }
 
-/** The time limits for one Flash unit, as the Programmer applies them. */
+/** The time limits for one Flash unit, as the PPU applies them. */
 export function flashWaitsText(waits: FlashWaits): string {
   return `Program ≤ ${waits.program_unit_timeout_ms} ms · Erase ≤ ${waits.erase_unit_timeout_ms} ms · Poll ${waits.busy_poll_us} µs`;
 }

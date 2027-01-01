@@ -97,7 +97,7 @@ test("one Start: lock -> plan -> exactly one start -> observe; no retry of any w
 
 test("Start is double-click safe and the manual Prepare step is gone from EMode", () => {
   assert.match(emode, /if \(startLock\.current \|\| !readiness\.ready/);
-  assert.match(emode, /startLock\.current = true;\s*const policy = \{ retryLimit: runRetryLimit, stopPolicy, repeat: repeatValue, replaceIc \};\s*const started = \[\.\.\.siteIds\];\s*const request: ManagedBatchRequest =/);
+  assert.match(emode, /startLock\.current = true;\s*const policy = \{ retryLimit: runRetryLimit, jobTimeoutS: setup\.job\?\.job_timeout_s, stopPolicy, repeat: repeatValue, replaceIc \};\s*const started = \[\.\.\.siteIds\];\s*const request: ManagedBatchRequest =/);
   // Manual Repeat: START pressed while Sites wait is their Continue, nothing else.
   assert.match(emode, /if \(awaitingUnits\(batch\)\.length\) \{\s*await continueSites\(\);\s*return;\s*\}/);
   assert.doesNotMatch(emode, /Prepare Programming|Confirm programming|confirmedPlanId/);

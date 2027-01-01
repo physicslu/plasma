@@ -735,7 +735,7 @@ def apply_profile(route: bundle_v3.ProgrammingRoute,
 
 #: The time of one Job on the PPU, from its start to its end: the default and the
 #: limits of the Job setting ``job_timeout_s``. The Manager sends it with every
-#: programming Job. One Programmer session ends after 300 s, so no Job may have more.
+#: programming Job. One session on the PPU ends after 300 s, so no Job may have more.
 JOB_TIMEOUT_S = 180
 JOB_TIMEOUT_MIN_S, JOB_TIMEOUT_MAX_S = 10, 300
 
