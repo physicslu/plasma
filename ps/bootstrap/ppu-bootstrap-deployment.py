@@ -1099,6 +1099,11 @@ PREINSTALL_REFUSAL_PREFIX = "PLASMA_PREINSTALL_REFUSAL="
 EXIT_PREINSTALL_REFUSED = 3
 
 
+# The Bootstrap keeps its proof values for a later reconciliation only if the
+# engine it starts has this check (#2119).
+INSTALL_REQUIRES_LIVE_API_RECORD = True
+
+
 class DeploymentCoordinator:
     def __init__(
         self,
@@ -1708,9 +1713,22 @@ class DeploymentCoordinator:
         return bool(record and record["operation_state"] == "DEPLOYMENT"
                     and owner.get("force") is True and owner_alive(owner))
 
+    def _require_live_api_record(self, api_transaction_id: str) -> None:
+        """Under the lock, before any write: an engine that comes late must not
+        begin a transaction the Bootstrap has already ended (#2119)."""
+        try:
+            record = json.loads((self.paths.bootstrap_state_root / "deployment-api.json")
+                                .read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise DeploymentError("B3_API_TRANSACTION_UNREADABLE") from exc
+        if (not isinstance(record, dict) or record.get("transaction_id") != api_transaction_id
+                or record.get("state") not in {"queued", "running"}):
+            raise DeploymentError("B3_API_TRANSACTION_NOT_LIVE")
+
     @contextmanager
     def _deployment_lock(self, *, recover_assets: bool = False,
-                         resume_os: tuple[str, str] | None = None):
+                         resume_os: tuple[str, str] | None = None,
+                         live_api_transaction: str | None = None):
         """The *same* durable lock for PS Runtime and Engineering plans."""
         self.paths.bootstrap_state_root.mkdir(parents=True, exist_ok=True)
         with self.paths.lock.open("a+b") as lock_stream:
@@ -1720,6 +1738,8 @@ class DeploymentCoordinator:
             except BlockingIOError as exc:
                 raise DeploymentLockBusy("another PPU deployment transaction is active") from exc
             try:
+                if live_api_transaction is not None:
+                    self._require_live_api_record(live_api_transaction)
                 self._admit_previous_transaction(recover_assets=recover_assets, resume_os=resume_os)
                 yield
             finally:
@@ -1795,7 +1815,7 @@ class DeploymentCoordinator:
 
 
     def execute_bundle_v3_install(
-        self, request: BundleV3InstallRequest,
+        self, request: BundleV3InstallRequest, *, require_live_api_record: bool = False,
     ) -> Mapping[str, Any]:
         """Single locked B3 Install/Activate or explicit stage_only, no B4.
 
@@ -1829,7 +1849,8 @@ class DeploymentCoordinator:
         spec.loader.exec_module(contract)
         # Explicitly reuse the sole deployment lock and journal. Do not add
         # another lock, daemon, process supervisor or recovery mechanism.
-        with self._deployment_lock(recover_assets=request.mode == "activate"):
+        live = request.api_transaction_id if require_live_api_record else None
+        with self._deployment_lock(recover_assets=request.mode == "activate", live_api_transaction=live):
             install = getattr(self.installer, "install_verified_bundle_v3", None)
             if not callable(install):
                 raise DeploymentError("B3_DEVICE_INSTALLER_NOT_QUALIFIED")
@@ -4354,7 +4375,7 @@ def _main_locked(args: argparse.Namespace, paths: DeploymentPaths) -> int:
                 paths=paths, installer=installer,
                 runtime_control_socket=args.runtime_control_socket,
                 mock_windows_instance=args.mock_windows_instance,
-            ).execute_bundle_v3_install(request)
+            ).execute_bundle_v3_install(request, require_live_api_record=True)
         except DeploymentLockBusy as exc:
             print(PREINSTALL_REFUSAL_PREFIX + json.dumps({
                 "component": "deployment-coordinator", "code": "DEPLOYMENT_LOCK_BUSY",

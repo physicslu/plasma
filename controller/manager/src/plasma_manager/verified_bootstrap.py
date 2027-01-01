@@ -170,6 +170,13 @@ class VerifiedManagerBootstrapCoordinator(ManagerBootstrapCoordinator):
         the PPU re-verifies everything (receipt, release, services, its own G13
         admission record) and decides. No deployment is re-sent or retried.
         """
+        if isinstance(body, Mapping) and body.get("action") == "bundle.install.reconcile":
+            # #2119: nothing was activated, so there is no Runtime to probe.
+            if set(body) != {"action", "transaction_id", "explicit_request"} or body["explicit_request"] is not True:
+                raise ValueError("bundle reconciliation requires transaction_id and explicit_request=true")
+            _normalized, _record, client, _payload, device_id, token = self._authenticated(alias)
+            return client._json("POST", "/v1/deployment/reconcile", credential=token,
+                                device_id=device_id, body=dict(body), timeout_s=60.0)
         if (not isinstance(body, Mapping)
                 or set(body) != {"transaction_id", "expected", "explicit_request"}
                 or body.get("explicit_request") is not True

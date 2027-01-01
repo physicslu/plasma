@@ -2521,6 +2521,12 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
             raise BootstrapServiceError("B3_MODE_POLICY_DENIED")
         previous_coordinator = _admit_coordinator_journal(self.bootstrap_paths)
         transaction_id = uuid.uuid4().hex
+
+        def stored() -> tuple[str | None, str | None]:
+            paths = self.bootstrap_paths
+            return _file_sha256(paths.coordinator_journal), _active_set_sha256(paths)
+
+        before = stored()
         record = {
             "schema_version": 1, "transaction_id": transaction_id,
             "state": "queued", "upload_id": upload_id,
@@ -2531,15 +2537,12 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
             "admission_transaction_id": earlier["transaction_id"],
             "owner_authorization": owner,
         }
+        # What bundle.install.reconcile compares later. An engine without the
+        # late-start check makes these values no proof, so none are kept.
+        if getattr(deployment, "INSTALL_REQUIRES_LIVE_API_RECORD", False) is True:
+            record.update(previous_coordinator_sha256=before[0], previous_active_set_sha256=before[1])
         _atomic_json(self.bootstrap_paths.deployment_record, record)
         previous_id = previous_coordinator["transaction_id"] if previous_coordinator else None
-
-        def stored() -> tuple[str | None, str | None]:
-            paths = self.bootstrap_paths
-            return (_file_sha256(paths.coordinator_journal),
-                    _file_sha256(paths.product_root / "assets/active.json"))
-
-        before = stored()
 
         def worker() -> None:
             record["state"] = "running"
@@ -2911,7 +2914,12 @@ MAX_RECONCILE_LOOPBACK_BYTES = 64 * 1024
 _GATEWAY_HOST_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?\Z")
 _COORDINATOR_TX_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\Z")
 _RELEASE_ID_RE = re.compile(r"[0-9A-Za-z][0-9A-Za-z._-]{0,127}\Z")
-RECONCILE_CRASH_POINTS = ("reconcile.after_evidence_record", "reconcile.after_api_record")
+RECONCILE_CRASH_POINTS = ("reconcile.after_evidence_record", "reconcile.after_coordinator_journal",
+                          "reconcile.after_api_record")
+# #2119: the second action, for a Bundle installation that changed no asset.
+BUNDLE_RECONCILE_ACTION = "bundle.install.reconcile"
+BUNDLE_RECONCILE_ERROR_CODES = frozenset({"b3_install_outcome_unreconciled", "interrupted_service_restart"})
+BUNDLE_UNSTAGED_STATES = frozenset({"received", "verifying", "verified", "verify_failed"})
 
 
 class ReconciliationDenied(BootstrapServiceError):
@@ -2943,6 +2951,10 @@ def _file_sha256(path: Path) -> str | None:
         return None
     with os.fdopen(fd, "rb") as stream:
         return hashlib.sha256(stream.read(MAX_COORDINATOR_JOURNAL_BYTES + 1)).hexdigest()
+
+
+def _active_set_sha256(paths: ServicePaths) -> str | None:
+    return _file_sha256(paths.product_root / "assets/active.json")
 
 
 def _gateway_get(host: str, port: int, path: str, timeout_s: float = 5.0) -> tuple[int, Any]:
@@ -3003,14 +3015,15 @@ def _validated_reconcile_request(body: Mapping[str, Any]) -> dict[str, Any]:
     return {"transaction_id": tx, "expected": dict(expected), "loopback_response": response}
 
 
-def reconcile_runtime_activation(server: Any, body: Mapping[str, Any]) -> dict[str, Any]:
-    """Close ONE ``coordinator_result_unreconciled`` Runtime transaction.
+def reconcile_deployment(server: Any, body: Mapping[str, Any]) -> dict[str, Any]:
+    """Close ONE unresolved transaction: a Runtime activation or a Bundle installation.
 
-    Every check below must pass while both locks are held; otherwise a typed
+    Every check must pass while both locks are held; otherwise a typed
     ``ReconciliationDenied`` is raised and nothing is written.
     """
-    request = _validated_reconcile_request(body)
-    tx, expected = request["transaction_id"], request["expected"]
+    bundle = body.get("action") == BUNDLE_RECONCILE_ACTION
+    request = (_validated_bundle_reconcile_request if bundle else _validated_reconcile_request)(body)
+    tx = request["transaction_id"]
     paths: ServicePaths = server.bootstrap_paths
     engine = server.engine
     with server.mutation_lock:
@@ -3023,10 +3036,110 @@ def reconcile_runtime_activation(server: Any, body: Mapping[str, Any]) -> dict[s
             except BlockingIOError:
                 raise ReconciliationDenied("RECONCILE_COORDINATOR_ACTIVE") from None
             try:
-                return _reconcile_locked(server, paths, engine, tx, expected,
+                if bundle:
+                    return _reconcile_bundle_locked(server, paths, engine, tx)
+                return _reconcile_locked(server, paths, engine, tx, request["expected"],
                                          request["loopback_response"])
             finally:
                 fcntl.flock(lock_stream.fileno(), fcntl.LOCK_UN)
+
+
+def _validated_bundle_reconcile_request(body: Mapping[str, Any]) -> dict[str, Any]:
+    _deny(set(body) == {"action", "transaction_id", "explicit_request"},
+          "RECONCILE_REQUEST_FIELDS_DENIED")
+    _deny(body["explicit_request"] is True, "RECOVERY_ACTION_NOT_REQUESTED")
+    tx = body["transaction_id"]
+    _deny(type(tx) is str and UPLOAD_ID_RE.fullmatch(tx) is not None, "RECONCILE_TRANSACTION_INVALID")
+    return {"transaction_id": tx}
+
+
+def _reconcile_bundle_locked(server: Any, paths: ServicePaths, engine: Any, tx: str) -> dict[str, Any]:
+    """End a Bundle installation that provably changed no asset, as failed (#2119).
+
+    A: the engine never began: the journal and the Active Set are what they were
+    before the start, and an engine that comes late refuses itself under this
+    lock. B: the journal stops before ``staging``. All else, and any FPGA load,
+    stays fenced. The POST decides about IDLE; nothing is installed again.
+    """
+    record_sha = _file_sha256(paths.deployment_record)
+    try:
+        record = _deployment_api_record(paths)
+    except BootstrapServiceError as exc:
+        raise ReconciliationDenied("RECONCILE_API_RECORD_UNREADABLE") from exc
+    _deny(record is not None and record["transaction_id"] == tx, "RECONCILE_TRANSACTION_MISMATCH")
+    _deny(_record_kind(record) == "bundle" and record["state"] == "recovery_required"
+          and record.get("error_code") in BUNDLE_RECONCILE_ERROR_CODES,
+          "RECONCILE_STATE_NOT_ELIGIBLE", {"state": record["state"],
+                                           "error_code": record.get("error_code")})
+    _deny(record.get("fpga_load") is False, "RECONCILE_FPGA_LOAD_NOT_ELIGIBLE")
+    try:
+        journal = _read_coordinator_journal(paths)
+    except BootstrapServiceError as exc:
+        raise ReconciliationDenied("RECONCILE_COORDINATOR_JOURNAL_UNREADABLE") from exc
+    journal_sha, active_sha = _file_sha256(paths.coordinator_journal), _active_set_sha256(paths)
+    kept = {"previous_coordinator_sha256", "previous_active_set_sha256"} <= set(record)
+    _deny(not kept or active_sha == record["previous_active_set_sha256"], "RECONCILE_ACTIVE_SET_CHANGED")
+    begun = journal is not None and journal.get("api_transaction_id") == tx
+    if begun:
+        # ``verify_failed``: the engine, or an earlier call of this action,
+        # already ended it there.
+        _deny(journal.get("kind") == "bundle" and journal.get("state") in BUNDLE_UNSTAGED_STATES
+              and journal.get("artifact_sha256") == (record.get("owner_authorization") or {}).get("subject_sha256"),
+              "RECONCILE_COORDINATOR_PAST_VERIFICATION",
+              {"kind": journal.get("kind"), "state": journal.get("state")})
+    else:
+        _deny(kept, "RECONCILE_START_NOT_RECORDED")
+        _deny(journal_sha == record["previous_coordinator_sha256"], "RECONCILE_COORDINATOR_JOURNAL_CHANGED")
+    controller = engine.controller()
+    _deny(controller is not None, "CONTROLLER_NOT_ENROLLED")
+    now = time.time()
+    evidence, evidence_sha = _keep_reconciliation_evidence(server, paths, tx, record_sha, {
+        "schema": RECONCILE_SCHEMA, "decision": "CONFIRMED_NOT_STAGED" if begun else "CONFIRMED_NOT_STARTED",
+        "api_transaction_id": tx, "original_api_record": record, "original_api_record_sha256": record_sha,
+        "coordinator_journal_sha256": journal_sha, "coordinator": journal, "active_set_sha256": active_sha,
+        "controller_generation": controller["generation"], "reconciled_at_epoch_s": now,
+        "boot_id": engine.boot_id})
+    if begun and journal["state"] != "verify_failed":
+        _atomic_json(paths.coordinator_journal, {
+            **journal, "state": "verify_failed", "sequence": journal["sequence"] + 1,
+            "updated_at_epoch_s": now, "error_code": "interrupted_before_asset_mutation"})
+        server._reconcile_point("reconcile.after_coordinator_journal")
+    updated = {**record, "state": "failed", "updated_at_epoch_s": now,
+               "error_code": "b3_install_reconciled_not_started",
+               "error": "The installation ended before it changed any asset; nothing was sent again",
+               "result": None,
+               "reconciliation": {
+                   "schema": RECONCILE_SCHEMA, "decision": evidence["decision"],
+                   "evidence_record": f"{paths.reconciliation_root.name}/{tx}.json",
+                   "evidence_record_sha256": evidence_sha,
+                   "original_error_code": record["error_code"],
+                   "reconciled_at_epoch_s": evidence["reconciled_at_epoch_s"],
+                   "controller_generation": evidence["controller_generation"]}}
+    _atomic_json(paths.deployment_record, updated)
+    server._reconcile_point("reconcile.after_api_record")
+    sys.stderr.write(f"plasma-bootstrap BUNDLE_INSTALL_RECONCILED:{tx}:{evidence['decision']}\n")
+    return {"deployment": updated, "evidence_record_sha256": evidence_sha}
+
+
+def _keep_reconciliation_evidence(server: Any, paths: ServicePaths, tx: str, record_sha: str | None,
+                                  evidence_record: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
+    evidence_path = paths.reconciliation_root / f"{tx}.json"
+    paths.reconciliation_root.mkdir(mode=0o777 if sys.platform == "win32" else 0o700, exist_ok=True)
+    try:
+        existing = _read_private_json(evidence_path) if evidence_path.exists() else None
+    except BootstrapServiceError:
+        raise ReconciliationDenied("RECONCILE_EVIDENCE_RECORD_UNREADABLE") from None
+    if existing is not None:
+        # Only a crash after the evidence write may leave one; it must name the
+        # same untouched original record. Append-only: never overwritten.
+        _deny(existing.get("api_transaction_id") == tx
+              and existing.get("original_api_record_sha256") == record_sha,
+              "RECONCILE_EVIDENCE_RECORD_CONFLICT")
+        evidence_record = existing
+    else:
+        _atomic_json(evidence_path, evidence_record)
+    server._reconcile_point("reconcile.after_evidence_record")
+    return evidence_record, _file_sha256(evidence_path)
 
 
 def _reconcile_locked(server: Any, paths: ServicePaths, engine: Any, tx: str,
@@ -3149,23 +3262,8 @@ def _reconcile_locked(server: Any, paths: ServicePaths, engine: Any, tx: str,
         "reconciled_at_epoch_s": now,
         "boot_id": engine.boot_id,
     }
-    evidence_path = paths.reconciliation_root / f"{tx}.json"
-    paths.reconciliation_root.mkdir(mode=0o777 if sys.platform == "win32" else 0o700, exist_ok=True)
-    try:
-        existing = _read_private_json(evidence_path) if evidence_path.exists() else None
-    except BootstrapServiceError:
-        raise ReconciliationDenied("RECONCILE_EVIDENCE_RECORD_UNREADABLE") from None
-    if existing is not None:
-        # Only a crash after the evidence write may leave one; it must name the
-        # same untouched original record. Append-only: never overwritten.
-        _deny(existing.get("api_transaction_id") == tx
-              and existing.get("original_api_record_sha256") == record_sha,
-              "RECONCILE_EVIDENCE_RECORD_CONFLICT")
-        evidence_record = existing
-    else:
-        _atomic_json(evidence_path, evidence_record)
-    server._reconcile_point("reconcile.after_evidence_record")
-    evidence_sha = _file_sha256(evidence_path)
+    evidence_record, evidence_sha = _keep_reconciliation_evidence(
+        server, paths, tx, record_sha, evidence_record)
     engine.find_gateway_receipt(
         method="POST", target=RECONCILE_LOOPBACK_TARGET, status=200, body_sha256=response_sha,
         generation=generation, not_before_epoch_s=float(activated_at),
@@ -3609,7 +3707,7 @@ class BootstrapHandler(BaseHTTPRequestHandler):
                 return
             if path == "/v1/deployment/reconcile":
                 try:
-                    result = reconcile_runtime_activation(self.owner, body)
+                    result = reconcile_deployment(self.owner, body)
                 except ReconciliationDenied as exc:
                     self._json(HTTPStatus.CONFLICT, {
                         "ok": False, "error": "deployment_reconciliation_denied",
