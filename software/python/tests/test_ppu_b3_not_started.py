@@ -87,8 +87,8 @@ def change_engine(paths, old, new):
 
 DIE = "import os as _o, signal as _s; _o.kill(_o.getpid(), _s.SIGKILL)\n"
 POINTS = {
-    "before-lock": ('        with self._deployment_lock(recover_assets=request.mode == "activate"):\n',
-                    "        " + DIE + '        with self._deployment_lock(recover_assets=request.mode == "activate"):\n'),
+    "before-lock": ('        with self._deployment_lock(recover_assets=request.mode == "activate", live_api_transaction=live):\n',
+                    "        " + DIE + '        with self._deployment_lock(recover_assets=request.mode == "activate", live_api_transaction=live):\n'),
     "after-received": ('            self.journal.write(record, "received")\n            try:\n                self.journal.write(record, "verifying")\n                bundle = contract',
                        '            self.journal.write(record, "received")\n            ' + DIE + '            try:\n                self.journal.write(record, "verifying")\n                bundle = contract'),
     "staged-not-journaled": ('            self.journal.write(record, "bundle_installed")\n            fpga_load: dict',
