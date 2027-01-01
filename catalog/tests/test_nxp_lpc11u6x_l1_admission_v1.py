@@ -5,7 +5,7 @@ qualification. Never use archived P0/P1 priority as promotion authority.
 """
 from __future__ import annotations
 
-from catalog_admission_expectations import accepted_level_counts, manifest_count, nxp_l1_count
+from catalog_admission_expectations import accepted_level, accepted_level_counts, manifest_count, nxp_l1_count
 
 import csv
 import hashlib
@@ -135,21 +135,24 @@ class NxpLpc11U6xL1AdmissionTests(unittest.TestCase):
             self.assertIsNotNone(record)
             self.assertEqual(record.identity_state, "IDENTIFIED")
             q = product_qualification("NXP", icpn)
-            self.assertEqual(q["catalog_level"], 1)
-            self.assertEqual(q["catalog_level_state"], "PROGRAMMING_CANDIDATE")
-            self.assertNotEqual(q["state"], "SUPPORTED")
-            self.assertFalse(q["job_selectable"])
+            # The accepted Git result of this ICPN decides the level (#1808).
+            level = accepted_level("NXP", icpn)
+            self.assertGreaterEqual(level, 1)
+            self.assertEqual(q["catalog_level"], level)
+            self.assertEqual(q["job_selectable"], level >= 2)
             self.assertFalse(q["execution_authorized"])
             self.assertFalse(q["physical_programming_qualified"])
             obs = framework.observe(record)
-            self.assertEqual(obs["promotion_evidence_class"], EVIDENCE_CATALOG_MAPPED_ROUTE)
-            self.assertEqual(obs["promotion_blocker"], MAPPED_ROUTE_NOT_PROVIDER_QUALIFIED)
             self.assertTrue(obs["selector_visible"])
+            if level == 1:
+                self.assertEqual(q["catalog_level_state"], "PROGRAMMING_CANDIDATE")
+                self.assertNotEqual(q["state"], "SUPPORTED")
+                self.assertEqual(obs["promotion_evidence_class"], EVIDENCE_CATALOG_MAPPED_ROUTE)
+                self.assertEqual(obs["promotion_blocker"], MAPPED_ROUTE_NOT_PROVIDER_QUALIFIED)
             # Gateway-level search/Level filtering is also covered by the
             # existing NXP selector tests (which install the Web dependencies).
             results = self.catalog.search(icpn)
             self.assertEqual([r.identifier for r in results], [icpn])
-            self.assertFalse(q["job_selectable"])
         report = framework.report
         nxp = next(x for x in report["manufacturers"] if x["manufacturer"] == "NXP")
         levels = accepted_level_counts("NXP")

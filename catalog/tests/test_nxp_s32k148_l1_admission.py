@@ -1,4 +1,8 @@
-"""Exact source-backed Catalog L1 only; not an OpenOCD execution test."""
+"""Exact source-backed Catalog admission; not an OpenOCD execution test.
+
+The level is the accepted Git result of each ICPN: a level in the Product
+without that result fails, an accepted step to a higher level does not (#1808).
+"""
 import csv
 import hashlib
 import json
@@ -7,6 +11,7 @@ from pathlib import Path
 
 from plasma_web.device_catalog import get_default_device_catalog
 from catalog.qualification.openocd_provider_registry import get_default_openocd_provider_registry
+from catalog_admission_expectations import accepted_level
 from software.python.tests.product_catalog_fixture import product_qualification, product_snapshot
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -15,7 +20,7 @@ PIN = "5088db4c9154ca833c6d558381074b33672e127a"
 
 
 class TestNxpS32k148L1Admission(unittest.TestCase):
-    def test_exact_identity_route_and_l1_only(self):
+    def test_exact_identity_route_and_accepted_level(self):
         packet = json.loads((RESEARCH / "nxp-s32k148-19-l1-source-review-v1.json").read_bytes())
         self.assertEqual(packet["source_commit"], PIN)
         self.assertEqual(packet["target_cfg"], "tcl/target/s32k.cfg")
@@ -52,9 +57,11 @@ class TestNxpS32k148L1Admission(unittest.TestCase):
                 self.assertEqual(route[0]["source_commit"], PIN)
                 self.assertFalse(route[0]["executable"])
                 q = product_qualification("NXP", key)
-                self.assertEqual(q["catalog_level"], 1)
+                level = accepted_level("NXP", key)
+                self.assertGreaterEqual(level, 1)
+                self.assertEqual(q["catalog_level"], level)
                 self.assertTrue(q["selector_visible"])
-                self.assertFalse(q["job_selectable"])
+                self.assertEqual(q["job_selectable"], level >= 2)
                 self.assertFalse(q["execution_authorized"])
         for unknown in ("S32K148", "FS32K148HAT0MLQT_UNVERIFIED"):
             self.assertNotIn(("nxp", unknown.casefold()), product_snapshot().qualifications)

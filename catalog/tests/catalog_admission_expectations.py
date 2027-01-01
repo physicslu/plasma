@@ -22,6 +22,11 @@ def accepted_results():
     return _read_accepted_results(default_catalog_manifest_path(), get_default_device_catalog())
 
 
+def accepted_level(vendor, icpn):
+    """Level of one Exact ICPN in the accepted Git ledger, never from SQLite."""
+    return accepted_results()[(vendor.casefold(), icpn.casefold())][4]["catalog_level"]
+
+
 @lru_cache(maxsize=1)
 def _accepted_counts():
     accepted = accepted_results()
