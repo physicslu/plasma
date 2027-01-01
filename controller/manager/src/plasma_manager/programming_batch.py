@@ -144,7 +144,9 @@ PLAN_KEYS = frozenset({"icpn", "operations", "operation", "image_base64", "image
                        # Which Route programs the IC; absent: the official one.
                        "route_id",
                        # The one plan of dropped HEX bytes the operator accepted.
-                       "truncation_approval"})
+                       "truncation_approval",
+                       # The time of every Job of this Batch; absent: the default.
+                       "job_timeout_s"})
 #: Optional: the content of the customer Route the operator confirmed.
 ROUTE_SHA_KEY = "route_sha256"
 TARGET_KEY = "targets"
@@ -176,7 +178,7 @@ BATCH_FIXED = frozenset({"schema", "batch_id", "start_id", "targets", "operation
                          "operation", "source", "icpn", "target_finalization", "profile",
                          "ppu_class", "mock_runtime", "policy", "created_at", "started_at",
                          "units", "submitted_by", "work_order", "customer_route",
-                         "project", "quick_programming",
+                         "project", "quick_programming", "job_timeout_s",
                          "truncation_approval"})
 #: Events that carry a Batch's Cycle History record.
 CYCLE_EVENTS = ("CYCLE.SETTLED", "BATCH.CONTINUE", "BATCH.BLOCKED_DISPATCH")
@@ -1568,7 +1570,7 @@ class ProgrammingBatchCoordinator:
                 # production quantities (D4); a record without it predates M2.
                 "ppu_class": ppu_class,
                 "mock_runtime": mock_runtime,
-                "policy": policy, "state": "running",
+                "policy": policy, "job_timeout_s": parsed["job_timeout_s"], "state": "running",
                 "execution_status": "RUNNING", "outcome": None, "reason": None,
                 "stop_requested": False, "failure_domain": None, "units": units,
                 "time_sync": {},

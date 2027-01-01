@@ -111,7 +111,8 @@ export function SetupSummary({ setup, project }: { setup: RunSetup; project: Ope
       {[...setupRows(setup, project, setup.job.operations, locale),
         [locale === "zh-TW" ? "操作" : "Operations", setup.job.operations.join(" → ").toUpperCase()],
         ["Completion", setup.job.target_finalization],
-        ["Job Retry", String(setup.job.retry_limit)]].map(([label, value], index) => (
+        ["Job Retry", String(setup.job.retry_limit)],
+        ...(setup.job.job_timeout_s == null ? [] : [["Job Timeout", `${setup.job.job_timeout_s} s`]])].map(([label, value], index) => (
         <div key={`${label}-${index}`}><dt>{label}</dt><dd>{value}</dd></div>
       ))}
     </dl>

@@ -641,7 +641,7 @@ type WithoutSite<T> = T extends unknown ? Omit<T, "siteId"> : never;
 export type ManagedBatchRequest =
   WithoutSite<Extract<ManagedRunRequest, { operations: readonly SequenceOperation[] }>>
   & { siteIds: readonly number[]; targets?: readonly ProgrammingBatchTarget[];
-    retryLimit: number; stopPolicy: StopPolicy;
+    retryLimit: number; jobTimeoutS?: number; stopPolicy: StopPolicy;
     /** Manual Repeat: Cycles per Site (default 1) and replace-IC pause (default true). */
     repeat?: number; replaceIc?: boolean;
     /** Programming Profile v2: the selected user Profile revision (absent: built-in)
@@ -687,6 +687,7 @@ export async function runManagedBatch(
   const common = {
     icpn: request.icpn, alias: request.alias, siteIds: [...request.siteIds],
     retryLimit: request.retryLimit, stopPolicy: request.stopPolicy,
+    ...(request.jobTimeoutS == null ? {} : { jobTimeoutS: request.jobTimeoutS }),
     repeat: request.repeat ?? 1, replaceIc: request.replaceIc ?? true,
     ...(request.targets ? { targets: request.targets } : {}),
     ...(request.profile ? { profile: request.profile } : {}),
@@ -1074,7 +1075,7 @@ const BLOCK_GUIDANCE: Record<string, string> = {
   operations_invalid: "The selected Operations are not a supported combination.",
   resource_activation_requires_image: "The PPU does not hold these Programming Resources yet. Run a Job with a Programming Image (Program) first; an Erase-only or Read Job cannot activate Resources.",
   job_binding_invalid: "The address range is outside the Flash range of the Programming Profile.",
-  pacing_exceeds_job_time: "The Programming Pacing is too long for this Image: writing it cannot end within the time of one Job. Lower the pacing or use a smaller Image.",
+  pacing_exceeds_job_time: "The Programming Pacing is too long for this Image: writing it cannot end within the time of one Job. Lower the pacing, use a smaller Image or set a longer Job Timeout.",
   bundle_resource_not_qualified: "The Bundle's Programming Resources differ from the qualified Programming Route for this IC and Site. A Bundle declaration cannot replace hardware qualification.",
   image_format_unsupported: "This Image format cannot be programmed here: a physical PPU takes raw binary and Intel HEX, a Mock PPU raw binary only. S19 and ELF files are not supported; nothing was started.",
   bundle_incompatible: "The Bundle is not an admissible canonical Bundle v3 for this IC and Site.",

@@ -3,6 +3,7 @@
  * one Job, one process, over the ABI-v5 SWD transaction IP.
  *
  * usage: plasma-stm32f1 site=N khz=N [route=0xHEX48] [pacing_us=N] [busy_check=0|1]
+ *          [program_ms=N] [erase_ms=N] [poll_us=N]
  *          [size=BYTES [readback=FILE] [data=FILE] [final=RESET_HALT|RESET_RUN]
  *           {echo=TEXT | erase=ADDR,LEN | write=ADDR,LEN | expect=ADDR,LEN | read=ADDR,LEN}...]
  *
@@ -65,6 +66,10 @@ enum { DP_ABORT = 0x0, DP_CTRL = 0x4, DP_SELECT = 0x8, DP_RDBUFF = 0xC,
 #define READ_TRIES 8
 #define TRANSFER_CLOCKS 46u /* request to parity, without the idle clocks */
 #define PACING_MAX_US 1000000u
+#define PROGRAM_MAX_MS 1000u
+#define ERASE_MAX_MS 2000u
+#define POLL_MAX_US 1000u
+#define UNLOCK_MS 100u /* before the first erase or write; not a unit of either */
 #define PACED_QUEUE 128u /* bytes; 3 transfers for each half-word fit in one queue */
 
 static struct plasma_swd_fifo *swd;
@@ -75,6 +80,9 @@ static uint32_t wait_extra; /* transfers that the core needed after a WAIT */
 /* The least time between two half-words, and whether BSY = 0 is awaited. */
 static uint32_t pacing_us, idle_after_write, idle_after_tar;
 static bool busy_check = true, fpga_paced;
+/* The longest wait for one half-word and for one page, and the time between two
+ * reads of FLASH_SR while the chip is busy. The first read never waits. */
+static uint32_t program_ms = 100, erase_ms = 200, poll_us;
 /* What the Flash must hold after the steps so far, where that is known. */
 static uint8_t expected[FLASH_MAX], known[FLASH_MAX];
 
@@ -288,7 +296,7 @@ static int identify(uint32_t size, uint32_t planned_pages)
     return 0;
 }
 
-static int flash_ready(int timeout_ms, const char *error)
+static int flash_ready(uint32_t timeout_ms, const char *error)
 {
     uint32_t sr = 0;
     for (const double end = now_ms() + timeout_ms;;) {
@@ -299,6 +307,8 @@ static int flash_ready(int timeout_ms, const char *error)
             break;
         if (late)
             return fail("FLASH_BUSY_TIMEOUT");
+        if (poll_us)
+            sleep_us((long)poll_us);
     }
     if (sr & SR_ERRORS) {
         printf("PLASMA_FLASH_SR=0x%08x\n", (unsigned)sr);
@@ -310,7 +320,7 @@ static int flash_ready(int timeout_ms, const char *error)
 static int unlock(void)
 {
     uint32_t cr = CR_LOCK;
-    if (flash_ready(100, "FLASH_UNLOCK_FAILED") || store(FLASH_KEYR, 0x45670123u) ||
+    if (flash_ready(UNLOCK_MS, "FLASH_UNLOCK_FAILED") || store(FLASH_KEYR, 0x45670123u) ||
         store(FLASH_KEYR, 0xCDEF89ABu) || store(FLASH_SR, SR_CLEAR) ||
         load(FLASH_CR, &cr, 1) || (cr & CR_LOCK))
         return fail("FLASH_UNLOCK_FAILED");
@@ -321,7 +331,7 @@ static int erase(uint32_t at, uint32_t length)
 {
     for (uint32_t page = at; page < at + length; page += PAGE)
         if (store(FLASH_CR, CR_PER) || store(FLASH_AR, page) ||
-            store(FLASH_CR, CR_PER | CR_STRT) || flash_ready(200, "FLASH_ERASE_ERROR"))
+            store(FLASH_CR, CR_PER | CR_STRT) || flash_ready(erase_ms, "FLASH_ERASE_ERROR"))
             return fail("SWD_TRANSFER_FAILED");
     if (store(FLASH_CR, 0))
         return fail("SWD_TRANSFER_FAILED");
@@ -361,7 +371,8 @@ static int program_paced(uint32_t first, uint32_t last, uint32_t at, uint32_t le
         }
         if (flush())
             return fail("SWD_TRANSFER_FAILED");
-        if ((a % BLOCK == 0 || a == last) && flash_ready(100, "FLASH_PROGRAM_ERROR"))
+        if ((a % BLOCK == 0 || a == last) &&
+            flash_ready(program_ms, "FLASH_PROGRAM_ERROR"))
             return -1;
     }
     return 0;
@@ -387,7 +398,7 @@ static int program(uint32_t at, uint32_t length, const uint8_t *data)
             return fail("SWD_TRANSFER_FAILED");
         const double end = now_ms() + pacing_us / 1e3;
         if ((busy_check || (a + 2) % BLOCK == 0 || a + 2 == last) &&
-            flash_ready(100, "FLASH_PROGRAM_ERROR"))
+            flash_ready(program_ms, "FLASH_PROGRAM_ERROR"))
             return -1;
         for (double left; pacing_us && (left = end - now_ms()) > 0;)
             sleep_us((long)(left * 1e3) + 1);
@@ -475,7 +486,8 @@ static int usage(const char *arg)
 int main(int argc, char **argv)
 {
     static uint8_t data[FLASH_MAX];
-    unsigned long long site = 0, khz = 0, route = 0, size = 0, pacing = 0, check = 1;
+    unsigned long long site = 0, khz = 0, route = 0, size = 0, pacing = 0, check = 1,
+                       unit = program_ms, page = erase_ms, poll = 0;
     const char *final = NULL, *text;
     FILE *image = NULL, *readback = NULL;
     uint32_t at, length, used = 0, pages = 0, dpidr = 0, again = 0;
@@ -500,6 +512,12 @@ int main(int argc, char **argv)
             ok = number(text, '\0', PACING_MAX_US, &pacing, NULL);
         else if ((text = option(argv[i], "busy_check")))
             ok = number(text, '\0', 1, &check, NULL);
+        else if ((text = option(argv[i], "program_ms")))
+            ok = number(text, '\0', PROGRAM_MAX_MS, &unit, NULL) && unit;
+        else if ((text = option(argv[i], "erase_ms")))
+            ok = number(text, '\0', ERASE_MAX_MS, &page, NULL) && page;
+        else if ((text = option(argv[i], "poll_us")))
+            ok = number(text, '\0', POLL_MAX_US, &poll, NULL);
         else if ((text = option(argv[i], "data")))
             ok = !image && (image = fopen(text, "rb")) &&
                  ((given = fread(data, 1, sizeof(data), image)) > 0) && fgetc(image) == EOF;
@@ -528,11 +546,16 @@ int main(int argc, char **argv)
     }
     if (!site || !khz || used != given || (final && !size))
         return usage("site, khz, data or final");
+    if (poll >= 1000u * (unit < page ? unit : page))
+        return usage("poll_us is not shorter than program_ms and erase_ms");
     /* Never faster than asked: SWCLK = 100 MHz / (2 * half). */
     uint32_t half = (50000u + (uint32_t)khz - 1u) / (uint32_t)khz;
     half = half < PLASMA_SWD_HALF_MIN ? PLASMA_SWD_HALF_MIN
          : half > PLASMA_SWD_HALF_MAX ? PLASMA_SWD_HALF_MAX : half;
     pacing_us = (uint32_t)pacing;
+    program_ms = (uint32_t)unit;
+    erase_ms = (uint32_t)page;
+    poll_us = (uint32_t)poll;
     busy_check = check || !pacing; /* one of the two always protects the write before */
     fpga_paced = !busy_check && pace(pacing_us, half);
 
@@ -555,6 +578,8 @@ int main(int argc, char **argv)
             printf("PLASMA_DPREG0=0x%08x\n", (unsigned)again);
     }
     if (!rc && size) {
+        printf("PLASMA_FLASH_WAITS program_ms=%u erase_ms=%u poll_us=%u\n",
+               (unsigned)program_ms, (unsigned)erase_ms, (unsigned)poll_us);
         rc = reset_halt() || identify((uint32_t)size, pages) || (pages && unlock());
         used = 0;
         for (int i = 1; i < argc && !rc; ++i) {

@@ -186,6 +186,9 @@ def admission_denial_detail(payload: Mapping[str, Any]) -> str:
         return ":UNSTRUCTURED:" + error
     return ""
 OPENOCD_MAX_S = 45
+#: One programming session of any Programmer. The longest Job Timeout
+#: (plasma_opf/profile_v2.py) is the same, so the Job deadline always comes first.
+PROGRAMMING_SESSION_MAX_S = 300
 CLEANUP_PROBE_MAX_S = 5
 _ROUTE_TEXT = re.compile(r"0x[0-9A-F]{12}")
 
@@ -702,7 +705,8 @@ class Abi5OpenocdAdapter:
                 actions.append(f"verify_image {self._tcl_path(expected)} 0x{address:08x} bin")
             argv = self._operation_argv(site, bound, actions, finalization)
             log, rc, safe_off = self._session(site, deadline=deadline, cancel=cancel,
-                                              argv=argv, max_duration_s=300,
+                                              argv=argv,
+                                              max_duration_s=PROGRAMMING_SESSION_MAX_S,
                                               stage_event=emit,
                                               expected_identity=expected_identity)
             timing = self._session_timing.pop(site, None)

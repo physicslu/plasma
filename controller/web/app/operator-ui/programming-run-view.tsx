@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
-import { getProgrammingBatch, type BatchTruncation, type ProgrammingBatch, type ProgrammingBatchUnit, type ProgrammingRun } from "../engineering/bundle-programming-api";
+import { getProgrammingBatch, type BatchTruncation, type EffectiveProgramming, type FlashWaits, type ProgrammingBatch, type ProgrammingBatchUnit, type ProgrammingRun } from "../engineering/bundle-programming-api";
+import { flashWaitsText } from "../engineering/programming-profile-editor";
 import { useI18n } from "../i18n";
 import { BootstrapApiError } from "../engineering/ppu-bootstrap-api";
 import { loadAttemptRun, runProgressPercent, runVerdict } from "../programming/managed-programming";
@@ -23,8 +24,9 @@ function sectionList(sections: VerifiedSection[]) {
 }
 
 /** What the Flash writes of this Job really ran with, as the PPU reported it. */
-function flashWriteText(ran: { pacing_us?: number; busy_check?: boolean } | undefined): string {
-  return ran?.busy_check == null ? "—" : `Pacing ${ran.pacing_us ?? "?"} µs · BSY check ${ran.busy_check ? "ON" : "OFF"}`;
+function flashWriteText(ran: Partial<EffectiveProgramming> | undefined): string {
+  const waits = ran?.busy_poll_us == null ? null : flashWaitsText(ran as FlashWaits);
+  return ran?.busy_check == null ? waits ?? "—" : `Pacing ${ran.pacing_us ?? "?"} µs · BSY check ${ran.busy_check ? "ON" : "OFF"}${waits ? ` · ${waits}` : ""}`;
 }
 
 /** The ranges the PPU read back for a HEX file; null: not a HEX file, or not verified. */

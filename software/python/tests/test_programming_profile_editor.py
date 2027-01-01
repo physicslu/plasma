@@ -1044,9 +1044,10 @@ def test_the_user_decides_and_the_receipt_says_what_ran(
     view = workflow.profiles.create({"display_name": "Paced", "base_route_id": base.route_id,
                                      "profile": document})["profile"]
     wanted = {"pacing_us": pacing, "busy_check": check or pacing == 0}
-    assert view["effective_programming"] == {**wanted, "risks": risks}
+    waits = {"program_unit_timeout_ms": 100, "erase_unit_timeout_ms": 200, "busy_poll_us": 0}
+    assert view["effective_programming"] == {**wanted, **waits, "risks": risks}
     ran = {**wanted, "wait_extra_transfers": 0}
-    monkeypatch.setattr(FakeGateway, "evidence_extra", {"flash_write": ran})
+    monkeypatch.setattr(FakeGateway, "evidence_extra", {"flash_write": ran, "flash_waits": waits})
     accepted = batches.start_batch(_batch_body(
         workflow, {"profile_id": view["profile_id"], "revision": 1},
         operations=["erase", "program"] + ["verify"] * verify))["batch"]
@@ -1054,7 +1055,7 @@ def test_the_user_decides_and_the_receipt_says_what_ran(
     assert batch["outcome"] == "PASS", batch
     assert batch.get("result_note") == (None if verify else "VERIFY NOT_PERFORMED")
     receipt = workflow.run_status("z2", batch["units"][0]["attempts"][-1]["run_id"])["run"]["receipt"]
-    assert receipt["provider_settings"]["effective"] == ran
+    assert receipt["provider_settings"]["effective"] == {**ran, **waits}
     assert receipt["verification"] == ("PERFORMED" if verify else "NOT_PERFORMED")
 
 
@@ -1098,6 +1099,47 @@ def test_a_pacing_that_cannot_fit_into_the_job_is_refused_before_start(
     # The start_id was not used up: the same request with a smaller Image starts.
     body["image_base64"] = base64.b64encode(b"\x5a" * 128).decode()
     assert batches.start_batch(body)["batch"]["batch_id"]
+
+
+@pytest.mark.parametrize("seconds,size,refused", [
+    (None, 360, False), (None, 361, True), (300, 600, False), (300, 601, True), (10, 21, True)])
+def test_the_pacing_is_judged_by_the_chosen_job_timeout(tmp_path, catalog_db, seconds, size,
+                                                        refused):
+    batches, gateway, body = paced_batch(tmp_path, catalog_db, 1_000_000, b"\x5a" * size)
+    if seconds is not None:
+        body["job_timeout_s"] = seconds
+    if refused:
+        with pytest.raises(ProgrammingError, match="nothing was started") as denied:
+            batches.start_batch(body)
+        assert denied.value.code == "pacing_exceeds_job_time" and not gateway.jobs
+        return
+    batch = batches.status_batch(batches.start_batch(body)["batch"]["batch_id"])["batch"]
+    assert batch["outcome"] == "PASS", batch
+    assert {post["timeout_s"] for job in gateway.jobs.values() for post in job.posts} == {
+        float(seconds or 180)}
+
+
+@pytest.mark.parametrize("seconds", [10, 180, 300])
+def test_the_manager_waits_longer_than_the_job_may_take(tmp_path, catalog_db, seconds):
+    """It says UNKNOWN only 120 s after the Job Timeout, never while the Job may run."""
+    from plasma_manager import programming
+    batches, gateway, body = paced_batch(tmp_path, catalog_db, 0, b"\x5a" * 64)
+    workflow = batches.workflow
+    now = [1000.0]
+    workflow.monotonic, workflow.sleep = lambda: now[0], lambda s: now.__setitem__(0, now[0] + 1)
+    workflow.status_observer = None
+    client = type("Client", (), {"endpoint": None})()
+    reads = []
+
+    def running(_client, path):
+        reads.append(now[0])
+        return {"node_role": "ppu", "terminal_evidence": [], "sites": [
+            {"site_id": 2, "latest_job": {"job_id": "j", "state": "running"}}]}
+    workflow._gateway_get = running
+    record = programming._Run("r", "z2", 2, {"job_timeout_s": seconds})
+    with pytest.raises(programming._OutcomeUnknown, match="JOB_RESULT_UNKNOWN_DO_NOT_RESUBMIT"):
+        workflow._poll_job(record, client, "j")
+    assert reads[-1] - 1000.0 == seconds + programming.JOB_RESULT_MARGIN_S == seconds + 120
 
 
 @pytest.mark.parametrize("operations,image,filename", [
