@@ -100,3 +100,8 @@ test("Engineering submits Batch policy once and the Manager owns repeat, retry, 
   assert.equal((emode.match(/runManagedBatch\(request, \{/g) ?? []).length, 1);
   assert.doesNotMatch(emode, /for \(let round|for \(let attempt|startJob\(|startEngineeringServerBatch/);
 });
+
+test("a reloaded page follows its Batch to the end, without a limit of reads (#2108)", () => {
+  assert.match(pmod, /while \(!controller\.signal\.aborted && pollGenerationRef\.current === generation\) \{/);
+  assert.doesNotMatch(pmod, /POLL_LIMIT|OBSERVATION EXHAUSTED/);
+});

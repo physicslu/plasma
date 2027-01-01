@@ -106,7 +106,6 @@ type ProductionTarget = {
 };
 
 const POLL_INTERVAL_MS = 250;
-const POLL_LIMIT = 14_400;
 const MANAGED_BATCH_STORAGE_KEY = "plasma-managed-production-batch-v1";
 const MANAGED_START_STORAGE_KEY = "plasma-managed-production-start-v1";
 const operationCodes: Record<Operation, string> = { erase: "E", program: "P", verify: "V", read: "R" };
@@ -485,8 +484,8 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
     recoveryAbortRef.current = controller;
     let failures = 0;
     try {
-      for (let attempt = 0; attempt < POLL_LIMIT; attempt += 1) {
-        if (controller.signal.aborted || pollGenerationRef.current !== generation) return;
+      // Until the Batch ends or this page is left; a long Batch has no read limit (#2108).
+      while (!controller.signal.aborted && pollGenerationRef.current === generation) {
         const observed = managerEventRevision();
         try {
           const current = await getProgrammingBatch(batchId);
@@ -516,7 +515,6 @@ export default function FactoryConsoleV2({ mockOnly = false, mockSettings = null
         }
         await waitForManagerEvents(["batch", "cycle"], observed, POLL_INTERVAL_MS, controller.signal);
       }
-      if (!controller.signal.aborted) appendLog(`[BAT] MANAGER OBSERVATION EXHAUSTED · ${batchId}; still held for read-only recovery`, "ERROR");
     } finally {
       controller.abort();
       if (recoveryAbortRef.current === controller) recoveryAbortRef.current = null;
