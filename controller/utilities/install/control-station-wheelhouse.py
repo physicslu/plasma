@@ -187,15 +187,20 @@ def resolve_inputs(project: Path, inputs: Path) -> dict:
     satisfied by exactly these files, or the lock is out of date.
     """
     inputs.mkdir(parents=True, exist_ok=False)
+    tools = Path(tempfile.mkdtemp(prefix="plasma-controller-resolver-"))
     try:
+        # pip gets its own environment, as in build_locked: a system Python may
+        # refuse it (PEP 668, Ubuntu 24.04), even for a dry run.
+        venv.EnvBuilder(with_pip=True, system_site_packages=False).create(tools)
+        python = str(tools / ("Scripts/python.exe" if os.name == "nt" else "bin/python"))
         requirements = _input_requirements(project)
         for name, required in (("runtime", RUNTIME_INPUT_WHEELS), ("backend", {"setuptools", "wheel"})):
             folder = inputs / name
             folder.mkdir()
-            subprocess.run([sys.executable, "-m", "pip", "--disable-pip-version-check",
+            subprocess.run([python, "-m", "pip", "--disable-pip-version-check",
                             "download", "--only-binary=:all:", "--require-hashes", "--dest", str(folder),
                             "-r", str(_source_lock(project, name)[0])], check=True, env=_resolver_environment())
-            subprocess.run([sys.executable, "-m", "pip", "--disable-pip-version-check",
+            subprocess.run([python, "-m", "pip", "--disable-pip-version-check",
                             "install", "--dry-run", "--quiet", "--ignore-installed", "--no-index",
                             "--only-binary=:all:", "--find-links", str(folder),
                             *requirements[name]], check=True, env=_resolver_environment())
@@ -206,6 +211,8 @@ def resolve_inputs(project: Path, inputs: Path) -> dict:
     except BaseException:
         shutil.rmtree(inputs, ignore_errors=True)
         raise
+    finally:
+        shutil.rmtree(tools, ignore_errors=True)
 
 
 def validate_resolved_inputs(project: Path, inputs: Path) -> dict:
