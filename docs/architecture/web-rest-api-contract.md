@@ -447,6 +447,18 @@ or it was never here. EXPIRED proves neither. The Manager ends its lost-ACK retr
 on either and records the value. A Receipt request for an ID the PPU does not
 hold answers 410 `receipt_expired`.
 
+**A PPU that is removed (#1871).** `DELETE /api/registry/{alias}` answers 409
+`ppu_open_items` with `open_items` (`pending_acks`, `unknown_runs`; null when
+they cannot be read) while results of this PPU are open. With
+`?open_items=confirmed` it is removed anyway; the pending ACKs then wait, and are
+delivered when the PPU is added again under the same alias. If it never comes
+back, a person closes them: `GET /api/programming/removed-ppu-acks` lists them,
+`POST` with `ppu_alias`, `reason` and `close: "PPU_REMOVED_FOR_GOOD"` records
+`evidence_ack: CLOSED_WITHOUT_ACK`. That is never an ACK: nothing is sent to a PPU
+(its Receipts stay open there), the results and the history stay, and an UNKNOWN
+still needs its own acknowledgement. It is refused (409) while the alias is
+registered. Nothing closes by itself.
+
 **Versions.** Update the PPU before the Controller, and roll back in the
 opposite order. A PPU before #1987 refuses `safe_off_verified:false` and
 `BLOCKED` with 400: it keeps the Receipt, the Manager keeps the ACK pending and

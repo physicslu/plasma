@@ -52,6 +52,8 @@ const PROGRAMMING_POST_RESOURCES = [
   new RegExp(`^batches/${RUN_ID}/continue$`),
   /^starts$/,
   new RegExp(`^starts/${RUN_ID}/void$`),
+  // A person ends the pending evidence ACKs of a removed PPU (#1871).
+  /^removed-ppu-acks$/,
 ];
 // Controller-local Programming Profiles (Profile v2 Phase 3): Manager-owned,
 // not under a PPU. Create is POST; save is PUT and delete is DELETE of one
@@ -61,6 +63,7 @@ const PROGRAMMING_GET_RESOURCES = [
   /^history$/,
   // The open OUTCOME_UNKNOWN runs, and one with what its PPU recorded (#1857).
   new RegExp(`^unknown-runs(?:/${RUN_ID})?$`),
+  /^removed-ppu-acks$/,
   /^profiles$/,
   /^fpga-images$/,
   PROFILE_RESOURCE,
@@ -343,7 +346,7 @@ async function authorizedAliases(
   // Making or opening a Project file belongs to the Controller as well: same boundary.
   if (/^projects(?:\/|$)/.test(resource)) return declared ? [declared] : null;
   // The production log belongs to this Controller too: same boundary.
-  if (resource === "production-log/operator-events") {
+  if (resource === "production-log/operator-events" || resource === "removed-ppu-acks") {
     // Bind the recorded PPU to the same PPU whose capability is checked.
     if (!declared || !body || body.byteLength > 8192) return null;
     try {
@@ -465,8 +468,8 @@ export async function relayManagerProgrammingRequest(
     } catch {
       return maintenanceCapabilityMisconfigured();
     }
-    if (/^batches\/[0-9a-f]{32}\/continue$/.test(normalizedResource)) {
-      // The Continue is audited under the identity this BFF verified, never
+    if (/^(?:batches\/[0-9a-f]{32}\/continue|removed-ppu-acks)$/.test(normalizedResource)) {
+      // The Continue (and closing the ACKs of a removed PPU) is audited under the identity this BFF verified, never
       // one a browser names. The capability is per PPU, so the identity is
       // that of the continued Site's own PPU, which must be in the Batch.
       let parsed: Record<string, unknown>;
@@ -481,7 +484,7 @@ export async function relayManagerProgrammingRequest(
           ok: false,
           error: {
             code: "invalid_request",
-            message: "continue names one Site of this Batch and never an actor",
+            message: "this request names its PPU and never an actor",
           },
         });
       }

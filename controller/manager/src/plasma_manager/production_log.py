@@ -314,6 +314,8 @@ def kept_data(name: str, data: Mapping[str, Any]) -> dict[str, Any]:
         return {"batch": _pick(data.get("new") or {}, KEPT_BATCH)}
     if name == "RUN.UNKNOWN_ACKNOWLEDGED":
         return {**_pick(data, ("entity", "key", "ppu_record")), "set": _pick(change, ("acknowledged",))}
+    if name == "RUN.CLOSED_WITHOUT_ACK":
+        return _pick(data, ("entity", "key", "set", "actor", "reason", "full_receipt_kept"))
     return _pick(data, KEPT_FAILURE) if _shows_failure(name, data) else {}
 
 

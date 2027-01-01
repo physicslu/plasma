@@ -68,8 +68,8 @@ Transaction events carry the full identity (CR07): `ppu_alias`, `site_id`,
 Barriers (B0–B9): external Start consumed (`BATCH.ACCEPTED` / `RUN.ACCEPTED`),
 `RUN.INTENT` (before the Job POST), `RUN.RESULT` + `RUN.EVIDENCE` (one group,
 before any evidence ACK), `START.ISSUED`, `BATCH.CONTINUE`,
-`RUN.UNKNOWN_ACKNOWLEDGED`, `BATCH.STOP`, `BATCH.FINISHED`, `LOG.OPEN`,
-`LOG.SETTINGS`. Everything else becomes durable at the earliest of: the next
+`RUN.UNKNOWN_ACKNOWLEDGED`, `RUN.CLOSED_WITHOUT_ACK`, `BATCH.STOP`,
+`BATCH.FINISHED`, `LOG.OPEN`, `LOG.SETTINGS`. Everything else becomes durable at the earliest of: the next
 barrier; an append that finds the oldest unsynced byte older than
 `FLUSH_MAX_AGE_S` (1 s); the `FleetPoller` round hook (CR09, every
 `poll_interval_s`, default 2 s, plus that round's refresh time); rotation;
@@ -242,6 +242,7 @@ written.
 | `RUN.EVIDENCE`, not PASS or with a failed attempt in the PPU's `attempt_history` | `evidence` and `evidence_sha256`, whole |
 | `RUN.SUBMIT_UNANSWERED`, `RUN.EVIDENCE_INVALID`, `BATCH.RESOURCE_ACTIVATION` that did not pass | the detail, whole |
 | `RUN.UNKNOWN_ACKNOWLEDGED` | the Run, its acknowledgement and `ppu_record`: what the PPU had recorded for the Job, as last read (#1857) |
+| `RUN.CLOSED_WITHOUT_ACK` | `actor`, `reason` and `full_receipt_kept`: a person ended the pending ACK of a removed PPU (#1871). It is never an ACK |
 | `LOG.OPEN` | `schema`, `previous_file`, `previous_complete` (see Reclaim) |
 
 - **A failure keeps everything the Manager had** (FAIL, OUTCOME_UNKNOWN,

@@ -84,7 +84,11 @@ type RegistryRemovePayload = {
   registry: ManagerRegistryPayload;
 };
 
+/** What removing a PPU leaves open (#1871). */
+export type PpuOpenItems = { pending_acks: number; unknown_runs: number };
+
 type ErrorPayload = {
+  open_items?: PpuOpenItems | null;
   error?: {
     code?: string;
     error_code?: number;
@@ -96,19 +100,21 @@ type ErrorPayload = {
 export class ManagerApiError extends Error {
   readonly status: number;
   readonly code: string | null;
+  readonly openItems: PpuOpenItems | null;
 
-  constructor(status: number, code: string | null, message: string) {
+  constructor(status: number, code: string | null, message: string, openItems: PpuOpenItems | null = null) {
     super(code ? `${code}: ${message}` : message);
     this.name = "ManagerApiError";
     this.status = status;
     this.code = code;
+    this.openItems = openItems;
   }
 }
 
 function requestError(status: number, payload: ErrorPayload | null): Error {
   const message = payload?.error?.message ?? `Request failed with HTTP ${status}`;
   const code = payload?.error?.code ?? payload?.error?.error_type ?? null;
-  return new ManagerApiError(status, code, message);
+  return new ManagerApiError(status, code, message, payload?.open_items ?? null);
 }
 
 async function jsonRequest<T>(url: string, init?: RequestInit): Promise<T> {
@@ -151,9 +157,26 @@ export function setManagerPpuLifecycle(
   });
 }
 
-export function removeManagerPpu(alias: string): Promise<RegistryRemovePayload> {
-  return jsonRequest<RegistryRemovePayload>(`/api/manager/registry/${encodeURIComponent(alias)}`, {
-    method: "DELETE",
+/** Refused once with `ppu_open_items` while results of this PPU are open; `confirmed` removes it anyway. */
+export function removeManagerPpu(alias: string, confirmed = false): Promise<RegistryRemovePayload> {
+  return jsonRequest<RegistryRemovePayload>(
+    `/api/manager/registry/${encodeURIComponent(alias)}${confirmed ? "?open_items=confirmed" : ""}`, {
+      method: "DELETE",
+    });
+}
+
+/** A removed PPU whose results it never confirmed (#1871). */
+export type RemovedPpuAcks = PpuOpenItems & { ppu_alias: string };
+
+export async function getRemovedPpuAcks(): Promise<RemovedPpuAcks[]> {
+  return (await jsonRequest<{ removed_ppus: RemovedPpuAcks[] }>("/api/manager/programming/removed-ppu-acks")).removed_ppus;
+}
+
+/** Recorded as CLOSED_WITHOUT_ACK, never as confirmed. Nothing is sent to a PPU. */
+export function closeRemovedPpuAcks(alias: string, reason: string): Promise<{ ok: true; closed: string[] }> {
+  return jsonRequest(`/api/manager/programming/removed-ppu-acks?ppu_alias=${encodeURIComponent(alias)}`, {
+    method: "POST",
+    body: JSON.stringify({ ppu_alias: alias, reason, close: "PPU_REMOVED_FOR_GOOD" }),
   });
 }
 

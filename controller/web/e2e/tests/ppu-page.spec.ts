@@ -111,6 +111,42 @@ test("Disable and Remove act on the chosen PPU, and Remove asks first", async ({
   expect(lifecycleWrites(writes).at(-1)).toEqual(["DELETE z3", null]);
 });
 
+test("open results are shown before the removal and a person closes them afterwards", async ({ page }) => {
+  await open(page, [{ ...Z2, alias: "z3" }, { ...Z2 }]);
+  const deletes: string[] = [];
+  const closes: unknown[] = [];
+  let removed = false;
+  await page.route(/\/api\/manager\/registry\/z3(\?.*)?$/, r => {
+    const url = new URL(r.request().url());
+    deletes.push(url.search);
+    if (url.search !== "?open_items=confirmed") {
+      return r.fulfill(json({ ok: false, open_items: { pending_acks: 2, unknown_runs: 1 }, error: { code: "ppu_open_items", message: "open" } }, 409));
+    }
+    removed = true;
+    return r.fulfill(json({ ok: true, removed: {}, registry: {} }));
+  });
+  await page.route(/\/api\/manager\/programming\/removed-ppu-acks(\?ppu_alias=z3)?$/, r => {
+    if (r.request().method() === "POST" && r.request().url().endsWith("?ppu_alias=z3")) { closes.push(r.request().postDataJSON()); removed = false; return r.fulfill(json({ ok: true, closed: ["a", "b"] })); }
+    return r.fulfill(json({ ok: true, removed_ppus: removed ? [{ ppu_alias: "z3", pending_acks: 2, unknown_runs: 1 }] : [] }));
+  });
+  await page.getByRole("row", { name: /z3/ }).click();
+  await connection(page).locator("summary").click();
+  await page.getByRole("button", { name: "Remove Connection" }).click();
+  await page.getByRole("button", { name: "Confirm Remove" }).click();
+  await expect(connection(page)).toContainText("has not confirmed 2 results, and 1 unknown results are not acknowledged");
+  expect(deletes).toEqual([""]);
+  await page.getByRole("button", { name: "Remove anyway" }).click();
+  const left = page.getByRole("region", { name: "Removed PPUs with open results" });
+  await expect(left).toContainText("2 results not confirmed");
+  expect(deletes).toEqual(["", "?open_items=confirmed"]);
+  const close = left.getByRole("button", { name: "Close without confirmation" });
+  await expect(close).toBeDisabled();
+  await left.getByLabel("Reason for z3").fill("board is broken");
+  await close.click();
+  await expect(left).toHaveCount(0);
+  expect(closes).toEqual([{ ppu_alias: "z3", reason: "board is broken", close: "PPU_REMOVED_FOR_GOOD" }]);
+});
+
 test("a PPU with a running Job can be neither disabled nor removed", async ({ page }) => {
   await open(page, [{ ...Z2, busySites: [2], operationState: "BUSY" }]);
   await expect(page.getByLabel("PPU Sites")).toContainText("1 busy");

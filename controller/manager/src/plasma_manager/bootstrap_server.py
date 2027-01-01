@@ -52,6 +52,8 @@ CANONICAL_BATCH_CYCLES_RE = re.compile(r"^/api/programming/batches/([0-9a-f]{32}
 CANONICAL_STARTS = "/api/programming/starts"
 #: The open OUTCOME_UNKNOWN Runs of every PPU, or one with its PPU's record (#1857).
 CANONICAL_UNKNOWN_RE = re.compile(r"^/api/programming/unknown-runs(?:/([0-9a-f]{32}))?$")
+#: GET: pending evidence ACKs of removed PPUs; POST: a person closes one PPU's (#1871).
+CANONICAL_REMOVED_ACKS = "/api/programming/removed-ppu-acks"
 CANONICAL_ORDERS = "/api/programming/work-orders"
 CANONICAL_ORDER_RE = re.compile(rf"^{CANONICAL_ORDERS}/({ORDER_ID})(?:/(close|handler-events|site-cleared))?$")
 CANONICAL_START_RE = re.compile(r"^/api/programming/starts/([0-9a-f]{32})$")
@@ -257,6 +259,12 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
             self._json(HTTPStatus.OK if action == "status" else HTTPStatus.ACCEPTED,
                        {"ok": True, "mock_fleet": status})
         return True
+
+    def _open_items(self, alias: str) -> dict[str, int] | None:
+        try:
+            return self._programming().open_items(alias)
+        except Exception:  # noqa: BLE001 - unknown is never "nothing open"
+            return None
 
     def _programming_call(self, call) -> None:
         try:
@@ -476,7 +484,8 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
         order_match = CANONICAL_ORDER_RE.fullmatch(path)
         action = order_match and order_match.group(2)
         if (stop_match is None and void_match is None and continue_match is None and not action
-                and path not in (CANONICAL_BATCHES, CANONICAL_STARTS, CANONICAL_ORDERS)):
+                and path not in (CANONICAL_BATCHES, CANONICAL_STARTS, CANONICAL_ORDERS,
+                                 CANONICAL_REMOVED_ACKS)):
             return False
         try:
             body = self._read_json_object()
@@ -489,6 +498,10 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
                 "handler-events": self._batches().handler_event,
                 "site-cleared": self._batches().clear_site,
             }[action](order_match.group(1), body, self.caller)))
+            return True
+        if path == CANONICAL_REMOVED_ACKS:
+            self._programming_call(
+                lambda: (HTTPStatus.OK, self._programming().close_without_ack(body)))
             return True
         if path == CANONICAL_ORDERS:
             self._programming_call(
@@ -995,6 +1008,9 @@ class BootstrapManagerRequest(base_server.ManagerRequest):
                 day, offset, limit = "", -1, 0
             self._programming_call(lambda: (HTTPStatus.OK,
                 self._batches().controller_history(day, offset, limit, self.caller)))
+            return
+        if parsed.path == CANONICAL_REMOVED_ACKS:
+            self._programming_call(lambda: (HTTPStatus.OK, self._programming().removed_ppu_acks()))
             return
         unknown_match = CANONICAL_UNKNOWN_RE.fullmatch(parsed.path)
         if unknown_match is not None:

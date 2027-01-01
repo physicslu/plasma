@@ -5,12 +5,17 @@ import { observeManagerEvents } from "../manager-events";
 import type { FleetSiteView, FleetWebPayload } from "../fleet/fleet-contract";
 import { useI18n } from "../i18n";
 import {
+  ManagerApiError,
   addManagerPpu,
+  closeRemovedPpuAcks,
   getManagerFleet,
   getManagerRegistry,
+  getRemovedPpuAcks,
   removeManagerPpu,
   setManagerPpuLifecycle,
   type ManagerRegistryPayload,
+  type PpuOpenItems,
+  type RemovedPpuAcks,
 } from "./ppu-registry-api";
 import PpuRuntimeDeployment from "./ppu-runtime-deployment";
 import PpuSiteDesiredConfiguration from "./ppu-site-desired-configuration";
@@ -37,6 +42,11 @@ export default function PpuPage() {
   const [newAlias, setNewAlias] = useState("");
   const [newGateway, setNewGateway] = useState("");
   const [removeCandidate, setRemoveCandidate] = useState<string | null>(null);
+  // Set once the Manager refused the removal; null inside: the open results cannot be read.
+  const [removeOpen, setRemoveOpen] = useState<{ items: PpuOpenItems | null } | null>(null);
+  const [removedAcks, setRemovedAcks] = useState<RemovedPpuAcks[]>([]);
+  const [removedAcksError, setRemovedAcksError] = useState<string | null>(null);
+  const [closeReasons, setCloseReasons] = useState<Record<string, string>>({});
   const [sitesOpened, setSitesOpened] = useState<string | null>(null);
   const [statusRequest, setStatusRequest] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -49,7 +59,10 @@ export default function PpuPage() {
 
   const refresh = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true);
-    const [registryResult, fleetResult] = await Promise.allSettled([getManagerRegistry(), getManagerFleet()]);
+    const [registryResult, fleetResult, removedResult] = await Promise.allSettled([getManagerRegistry(), getManagerFleet(), getRemovedPpuAcks()]);
+    if (removedResult.status === "fulfilled") setRemovedAcks(removedResult.value);
+    setRemovedAcksError(removedResult.status === "fulfilled" ? null
+      : removedResult.reason instanceof Error ? removedResult.reason.message : "Manager registry unavailable");
     if (registryResult.status === "fulfilled") {
       setRegistry(registryResult.value);
       setRegistryError(null);
@@ -119,8 +132,25 @@ export default function PpuPage() {
   }
 
   async function removePpu() {
-    await runMutation("remove", () => removeManagerPpu(alias), t("{alias} removed from this Console's known PPU inventory.", { alias }));
-    setRemoveCandidate(null);
+    let refused: { items: PpuOpenItems | null } | null = null;
+    await runMutation("remove", async () => {
+      try {
+        await removeManagerPpu(alias, removeOpen !== null);
+      } catch (reason) {
+        if (reason instanceof ManagerApiError && reason.code === "ppu_open_items") refused = { items: reason.openItems };
+        throw reason;
+      }
+    }, t("{alias} removed from this Console's known PPU inventory.", { alias }));
+    setRemoveOpen(refused);
+    if (refused) setError(null); // the confirmation box tells it, with the numbers
+    else setRemoveCandidate(null);
+  }
+
+  async function closeAcks(name: string) {
+    const reason = (closeReasons[name] ?? "").trim();
+    if (await runMutation("close", () => closeRemovedPpuAcks(name, reason), t("Open results of {alias} closed without confirmation.", { alias: name }))) {
+      setCloseReasons(all => ({ ...all, [name]: "" }));
+    }
   }
 
   return (
@@ -137,6 +167,24 @@ export default function PpuPage() {
       {error && <p className="ppuRegistryMessage error" role="alert">{t(error)}</p>}
       {notice && <p className="ppuRegistryMessage success" role="status">{notice}</p>}
       {fleetError && registry && <p className="ppuRegistryMessage warning" role="status">{t("Registry is available, but live Fleet status is unavailable: {reason}", { reason: t(fleetError) })}</p>}
+
+      {removedAcksError && !registryError && <p className="ppuRegistryMessage warning" role="status">{t("The open results of removed PPUs cannot be read: {reason}", { reason: t(removedAcksError) })}</p>}
+      {removedAcks.length > 0 && (
+        <section className="ppuSiteCard" aria-label="Removed PPUs with open results">
+          <header className="ppuSiteCardHeader"><div>
+            <h3>{t("Removed PPUs with open results")}</h3>
+            <p className="ppuSiteHeaderNote">{t("These PPUs were removed before they confirmed every result. If one comes back, add it again under the same alias. Close the results only if it never comes back: results and history stay, and no confirmation is recorded.")}</p>
+          </div></header>
+          {removedAcks.map(item => (
+            <div className="ppuConnectionAction" key={item.ppu_alias}>
+              <span><strong>{item.ppu_alias}</strong> · {t("{acks} results not confirmed · {unknown} unknown results not acknowledged", { acks: item.pending_acks, unknown: item.unknown_runs })}</span>
+              <input aria-label={t("Reason for {alias}", { alias: item.ppu_alias })} placeholder={t("Reason")} maxLength={200} disabled={busy} value={closeReasons[item.ppu_alias] ?? ""}
+                onChange={event => { const value = event.target.value; setCloseReasons(all => ({ ...all, [item.ppu_alias]: value })); }} />
+              <button className="ppuSiteButton danger" type="button" disabled={busy || !(closeReasons[item.ppu_alias] ?? "").trim()} onClick={() => void closeAcks(item.ppu_alias)}>{t(busyAction === "close" ? "Closing..." : "Close without confirmation")}</button>
+            </div>
+          ))}
+        </section>
+      )}
 
       <section className="ppuSiteCard" aria-label="Known PPUs">
         {showAddForm && (
@@ -224,13 +272,17 @@ export default function PpuPage() {
             )}
             <div className="ppuConnectionAction">
               <span>{t("Removes this PPU from the Console. The physical PPU is not erased or changed.")}</span>
-              <button className="ppuSiteButton danger" type="button" disabled={!registryMutable || activeExecution || busy} onClick={() => setRemoveCandidate(alias)}>{t("Remove Connection")}</button>
+              <button className="ppuSiteButton danger" type="button" disabled={!registryMutable || activeExecution || busy} onClick={() => { setRemoveOpen(null); setRemoveCandidate(alias); }}>{t("Remove Connection")}</button>
             </div>
             {removeCandidate === alias && (
               <div className="ppuRemoveConfirm" role="alert">
-                <div><strong>{t("Remove {alias}?", { alias })}</strong><span>{t("This removes Console inventory/Registration state only. It does not erase or reconfigure the physical PPU.")}</span></div>
+                <div><strong>{t("Remove {alias}?", { alias })}</strong><span>{t("This removes Console inventory/Registration state only. It does not erase or reconfigure the physical PPU.")}</span>
+                  {removeOpen && <span>{removeOpen.items
+                    ? t("This PPU has not confirmed {acks} results, and {unknown} unknown results are not acknowledged. If it may come back, keep it until they are done.", { acks: removeOpen.items.pending_acks, unknown: removeOpen.items.unknown_runs })
+                    : t("The open results of this PPU cannot be read. If it may come back, do not remove it now.")}</span>}
+                </div>
                 <div className="ppuSiteCardHeaderActions">
-                  <button className="ppuSiteButton danger" type="button" disabled={busy} onClick={() => void removePpu()}>{t(busyAction === "remove" ? "Removing..." : "Confirm Remove")}</button>
+                  <button className="ppuSiteButton danger" type="button" disabled={busy} onClick={() => void removePpu()}>{t(busyAction === "remove" ? "Removing..." : removeOpen ? "Remove anyway" : "Confirm Remove")}</button>
                   <button className="ppuSiteButton" type="button" disabled={busy} onClick={() => setRemoveCandidate(null)}>{t("Cancel")}</button>
                 </div>
               </div>

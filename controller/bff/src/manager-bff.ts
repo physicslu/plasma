@@ -446,7 +446,10 @@ export async function relayManagerRegistryRequest(request: Request, alias?: stri
       error: { code: "invalid_alias", message: "PPU registry alias is invalid" },
     });
   }
-  const suffix = alias ? `/${encodeURIComponent(alias)}` : "";
+  // The only query forwarded: the operator saw what the removal leaves open (#1871).
+  const confirmed = alias && request.method === "DELETE"
+    && new URL(request.url).searchParams.get("open_items") === "confirmed" ? "?open_items=confirmed" : "";
+  const suffix = alias ? `/${encodeURIComponent(alias)}${confirmed}` : "";
   const bodyAllowed = request.method === "POST" || request.method === "PATCH";
   return await relayManagerRequest(request, `/api/registry${suffix}`, bodyAllowed, true);
 }
