@@ -105,6 +105,9 @@ PLAN_TTL_S = 30 * 60
 #: After the Job Timeout the PPU still ends the Programmer, proves SAFE_OFF and
 #: writes the Receipt. The Manager waits this much longer before it says UNKNOWN.
 JOB_RESULT_MARGIN_S = 120.0
+#: The PPU ends an FPGA switch itself after 900 s (600 s of it for the loading) and then
+#: writes down how it ended. Before that its "running" is true, so the Manager waits for it.
+FPGA_SWITCH_RESULT_S = 960.0
 # A single PPU can own every lane of an admitted Batch. Keep this bound
 # shared with Batch admission, not a smaller global LRU that evicts live
 # Plans while other PPUs are preparing their own Jobs.
@@ -2678,7 +2681,8 @@ class BundleProgrammingWorkflow:
                 raise unknown from lost
             self.sleep(self.poll_interval_s)
 
-    def _await_deployment(self, alias: str, transaction_id: str, prefix: str) -> dict[str, Any]:
+    def _await_deployment(self, alias: str, transaction_id: str, prefix: str,
+                          deadline_s: float | None = None) -> dict[str, Any]:
         """Poll one submitted Bootstrap transaction to a proven terminal state.
 
         Only ``succeeded`` with PASS evidence returns; ``failed`` is definitive;
@@ -2690,7 +2694,7 @@ class BundleProgrammingWorkflow:
         device identity is a verdict at once.
         """
         read_at = self.monotonic()
-        deadline = read_at + self.deployment_deadline_s
+        deadline = read_at + (self.deployment_deadline_s if deadline_s is None else deadline_s)
         max_age = self.poll_interval_s + 4 * self.request_timeout_s
         while True:
             started = self.monotonic()
@@ -2785,7 +2789,8 @@ class BundleProgrammingWorkflow:
                     "asset_set_sha256": digest}, plan_tx, "FPGA_SWITCH", step)
             finally:
                 self.gate.end_platform_launch(alias)
-            self._await_deployment(alias, switch_tx, "FPGA_SWITCH")
+            self._await_deployment(alias, switch_tx, "FPGA_SWITCH",
+                                   max(self.deployment_deadline_s, FPGA_SWITCH_RESULT_S))
         except _OutcomeUnknown as exc:
             # The Bootstrap refuses another plan while this transaction is
             # running or unreconciled, so the next Batch cannot resubmit it.

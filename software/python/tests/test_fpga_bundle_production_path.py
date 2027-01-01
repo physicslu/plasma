@@ -19,7 +19,7 @@ from types import SimpleNamespace
 import pytest
 
 from pl.hil import fpga_image_root
-from plasma_manager import bootstrap as manager_bootstrap
+from plasma_manager import bootstrap as manager_bootstrap, programming
 from plasma_manager.programming import BundleProgrammingWorkflow
 from plasma_manager.programming_batch import ProgrammingBatchCoordinator
 from plasma_manager.server import PPUOperationGate
@@ -388,10 +388,10 @@ def waiting(ppu, monkeypatch):
     wait, request = BundleProgrammingWorkflow._await_deployment, manager_bootstrap.BootstrapHttpClient._json
     install = ppu.server.bundle_install_runner
 
-    def awaiting(self, alias, transaction_id, prefix):
+    def awaiting(self, alias, transaction_id, prefix, *deadline):
         seen.phase, started = prefix, time.monotonic()
         try:
-            return wait(self, alias, transaction_id, prefix)
+            return wait(self, alias, transaction_id, prefix, *deadline)
         finally:
             seen.phase, seen.wait_s[prefix] = None, time.monotonic() - started
 
@@ -741,3 +741,68 @@ def test_a_manager_that_dies_during_the_search_sends_nothing_after_its_restart(p
     batch = again.status_batch(batch_id)["batch"]
     assert batch["state"] == "finished" and batch["outcome"] != "PASS", batch
     assert len(sent) == 1 and ppu.jobs == [] and ppu.gateway.reservation_calls == []
+
+
+# ------------------------------------ how long the Manager waits (#2108, B2), with a test clock
+
+def _switch_wait(answer):
+    """One FPGA switch of the real Manager code; ``answer(now)`` is what the PPU says."""
+    clock = SimpleNamespace(now=0.0)
+
+    def read(_alias, _call, _kind):
+        seen = answer(clock.now)
+        if isinstance(seen, Exception):
+            raise seen
+        return {"transaction_id": "b" * 32, **seen}
+
+
+    flow = object.__new__(BundleProgrammingWorkflow)
+    vars(flow).update(
+        monotonic=lambda: clock.now, sleep=lambda s: setattr(clock, "now", clock.now + s),
+        deployment_deadline_s=300.0, poll_interval_s=1.0, request_timeout_s=5.0,
+        coordinator=SimpleNamespace(deployment_record=None),
+        _timed_bootstrap_read=read)
+    return flow, clock
+
+
+PASS = {"state": "succeeded", "result": {"result": "PASS"}}
+
+
+@pytest.mark.parametrize("end", [60, 301, 599, 899])
+def test_a_switch_that_the_ppu_still_runs_is_not_unknown(end):
+    flow, clock = _switch_wait(lambda now: PASS if now >= end else {"state": "running"})
+    flow._await_deployment("z2", "b" * 32, "FPGA_SWITCH", programming.FPGA_SWITCH_RESULT_S)
+    assert clock.now == end
+
+
+@pytest.mark.parametrize("deadline,ends", [((), 300), ((programming.FPGA_SWITCH_RESULT_S,), 960)])
+def test_a_deployment_without_an_end_is_unknown(deadline, ends):
+    flow, clock = _switch_wait(lambda now: {"state": "running"})
+    with pytest.raises(programming._OutcomeUnknown, match="OUTCOME_UNKNOWN_DO_NOT_RESUBMIT"):
+        flow._await_deployment("z2", "b" * 32, "FPGA_SWITCH", *deadline)
+    assert clock.now == ends
+
+
+def test_a_ppu_lost_during_a_long_switch_is_unknown_as_soon_as_before():
+    flow, clock = _switch_wait(lambda now: {"state": "running"} if now < 500 else _lost())
+    with pytest.raises(programming._OutcomeUnknown, match="STATE_UNKNOWN_DO_NOT_RESUBMIT"):
+        flow._await_deployment("z2", "b" * 32, "FPGA_SWITCH", programming.FPGA_SWITCH_RESULT_S)
+    assert 500 < clock.now <= 500 + 1 + 4 * 5
+
+
+def test_only_the_switch_waits_longer_and_longer_than_the_ppu(ppu, monkeypatch):
+    """The PPU's own limits: 900 s for a switch, 120 s for a Bundle without an FPGA load."""
+    service = (Path(__file__).resolve().parents[3] / "ps/bootstrap/ppu-bootstrap-service.py").read_text()
+    assert "timeout=120 if switch_to is None else 900)" in service
+    assert 'timeout=900 if request["fpga_load"] else 120,' in service
+    assert programming.FPGA_SWITCH_RESULT_S > 900
+    waits, wait = {}, BundleProgrammingWorkflow._await_deployment
+
+    def awaiting(self, alias, transaction_id, prefix, deadline_s=None):
+        waits[prefix] = deadline_s or self.deployment_deadline_s
+        return wait(self, alias, transaction_id, prefix, deadline_s)
+
+    monkeypatch.setattr(BundleProgrammingWorkflow, "_await_deployment", awaiting)
+    default = ppu.workflow.deployment_deadline_s
+    assert ppu.run("A")["outcome"] == "PASS"
+    assert waits == {"B3": default, "FPGA_SWITCH": max(default, 960.0)}
