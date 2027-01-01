@@ -160,16 +160,10 @@ def test_a_record_from_before_this_change_ends_only_with_a_journal(ppu):
 
 
 def test_an_engine_without_the_check_leaves_no_proof(ppu):
+    """The engine that runs counts, not the one beside the Bootstrap service."""
     srv, paths, tmp = ppu
-    load = bootstrap._load_script
-
-    def old(path, name):
-        module = load(path, name)
-        vars(module).pop("INSTALL_REQUIRES_LIVE_API_RECORD", None)
-        return module
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(bootstrap, "_load_script", old)
-        record = lost(srv, paths, tmp, "before-lock")
+    change_engine(paths, "INSTALL_REQUIRES_LIVE_API_RECORD = True\n", "")
+    record = lost(srv, paths, tmp, "before-lock")
     assert "previous_coordinator_sha256" not in record
     refused(srv, paths, record["transaction_id"], "RECONCILE_START_NOT_RECORDED")
 
@@ -195,6 +189,54 @@ def test_a_second_call_finishes_an_interrupted_one(ppu, point, crash):
     assert act(srv, tx)["deployment"]["state"] == "failed"
     assert (paths.reconciliation_root / f"{tx}.json").read_bytes() == evidence
     assert post(srv) == []
+
+
+CONFLICTS = {
+    "decision": lambda e: e.update(decision="CONFIRMED_EXECUTED_VERIFIED"),
+    "other-case": lambda e: e.update(decision={"CONFIRMED_NOT_STARTED": "CONFIRMED_NOT_STAGED"}.get(
+        e["decision"], "CONFIRMED_NOT_STARTED")),
+    "schema": lambda e: e.update(schema="other"),
+    "transaction": lambda e: e.update(api_transaction_id="f" * 32),
+    "record": lambda e: e["original_api_record"].update(mode="stage_only"),
+    "record-digest": lambda e: e.update(original_api_record_sha256="0" * 64),
+    "journal": lambda e: e.update(coordinator={**(e["coordinator"] or {}), "sequence": 99}),
+    "journal-time": lambda e: e.update(coordinator={**(e["coordinator"] or {}), "updated_at_epoch_s": 1.0}),
+    "journal-digest": lambda e: e.update(coordinator_journal_sha256="0" * 64),
+    "active-set": lambda e: e.update(active_set_sha256="0" * 64),
+    "generation": lambda e: e.update(controller_generation=2),
+    "generation-type": lambda e: e.update(controller_generation="1"),
+    "time": lambda e: e.update(reconciled_at_epoch_s="1"),
+    "boot": lambda e: e.update(boot_id=None),
+    "missing": lambda e: e.pop("decision"),
+    "extra": lambda e: e.update(extra=1),
+}
+
+
+@pytest.mark.parametrize("point, crash", [
+    ("before-lock", "reconcile.after_evidence_record"), ("verified", "reconcile.after_evidence_record"),
+    ("verified", "reconcile.after_coordinator_journal")])
+@pytest.mark.parametrize("damage", CONFLICTS)
+def test_kept_evidence_that_contradicts_the_state_ends_nothing(ppu, point, crash, damage):
+    srv, paths, tmp = ppu
+    tx = lost(srv, paths, tmp, point)["transaction_id"]
+
+    def stop(name):
+        if name == crash:
+            raise Crash(name)
+    srv._reconcile_point = stop
+    with pytest.raises(Crash):
+        act(srv, tx)
+    srv._reconcile_point = lambda name: None
+    path = paths.reconciliation_root / f"{tx}.json"
+    whole = path.read_bytes()
+    evidence = json.loads(whole)
+    CONFLICTS[damage](evidence)
+    bootstrap._atomic_json(path, evidence)
+    refused(srv, paths, tx, "RECONCILE_EVIDENCE_RECORD_CONFLICT")
+    assert post(srv)                      # still RECOVERY
+    path.write_bytes(whole)               # the untouched evidence still ends it
+    assert act(srv, tx)["deployment"]["state"] == "failed"
+    assert path.read_bytes() == whole and post(srv) == []
 
 
 @pytest.mark.parametrize("when", ["reconciled", "recovery_required", "another", "missing", "unreadable"])

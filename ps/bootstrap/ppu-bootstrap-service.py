@@ -32,6 +32,7 @@ import http.client
 import importlib.util
 import ipaddress
 import json
+import math
 import os
 import re
 import socketserver
@@ -2538,8 +2539,11 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
             "owner_authorization": owner,
         }
         # What bundle.install.reconcile compares later. An engine without the
-        # late-start check makes these values no proof, so none are kept.
-        if getattr(deployment, "INSTALL_REQUIRES_LIVE_API_RECORD", False) is True:
+        # late-start check makes these values no proof, so none are kept. Asked
+        # is the very file the installation runs, not the one beside this service.
+        script = self.bootstrap_paths.deployment_engine_script
+        if script.is_file() and getattr(_cached_script(script, "plasma_ppu_installing_engine"),
+                                        "INSTALL_REQUIRES_LIVE_API_RECORD", False) is True:
             record.update(previous_coordinator_sha256=before[0], previous_active_set_sha256=before[1])
         _atomic_json(self.bootstrap_paths.deployment_record, record)
         previous_id = previous_coordinator["transaction_id"] if previous_coordinator else None
@@ -3093,16 +3097,17 @@ def _reconcile_bundle_locked(server: Any, paths: ServicePaths, engine: Any, tx: 
     controller = engine.controller()
     _deny(controller is not None, "CONTROLLER_NOT_ENROLLED")
     now = time.time()
-    evidence, evidence_sha = _keep_reconciliation_evidence(server, paths, tx, record_sha, {
+    found, found_sha = (_journal_before_reconciliation(paths, tx, journal, journal_sha) if begun
+                        else (journal, journal_sha))
+    evidence, evidence_sha = _keep_reconciliation_evidence(server, paths, tx, {
         "schema": RECONCILE_SCHEMA, "decision": "CONFIRMED_NOT_STAGED" if begun else "CONFIRMED_NOT_STARTED",
         "api_transaction_id": tx, "original_api_record": record, "original_api_record_sha256": record_sha,
-        "coordinator_journal_sha256": journal_sha, "coordinator": journal, "active_set_sha256": active_sha,
+        "coordinator_journal_sha256": found_sha, "coordinator": found, "active_set_sha256": active_sha,
         "controller_generation": controller["generation"], "reconciled_at_epoch_s": now,
         "boot_id": engine.boot_id})
     if begun and journal["state"] != "verify_failed":
-        _atomic_json(paths.coordinator_journal, {
-            **journal, "state": "verify_failed", "sequence": journal["sequence"] + 1,
-            "updated_at_epoch_s": now, "error_code": "interrupted_before_asset_mutation"})
+        _atomic_json(paths.coordinator_journal,
+                     _unstaged_journal_ended(journal, evidence["reconciled_at_epoch_s"]))
         server._reconcile_point("reconcile.after_coordinator_journal")
     updated = {**record, "state": "failed", "updated_at_epoch_s": now,
                "error_code": "b3_install_reconciled_not_started",
@@ -3121,7 +3126,33 @@ def _reconcile_bundle_locked(server: Any, paths: ServicePaths, engine: Any, tx: 
     return {"deployment": updated, "evidence_record_sha256": evidence_sha}
 
 
-def _keep_reconciliation_evidence(server: Any, paths: ServicePaths, tx: str, record_sha: str | None,
+def _unstaged_journal_ended(journal: Mapping[str, Any], at: float) -> dict[str, Any]:
+    return {**journal, "state": "verify_failed", "sequence": journal["sequence"] + 1,
+            "updated_at_epoch_s": at, "error_code": "interrupted_before_asset_mutation"}
+
+
+def _journal_before_reconciliation(paths: ServicePaths, tx: str, journal: dict[str, Any],
+                                   journal_sha: str | None) -> tuple[dict[str, Any], str | None]:
+    """The journal an interrupted call of this action found, if it already ended it.
+
+    Taken from its evidence record only if exactly that journal, ended at the
+    recorded time, is the one stored now; otherwise the stored one is returned
+    and the evidence record does not fit it.
+    """
+    try:
+        existing = _read_private_json(paths.reconciliation_root / f"{tx}.json")
+        earlier = existing["coordinator"]
+        if (earlier["state"] in BUNDLE_UNSTAGED_STATES - {"verify_failed"}
+                and journal == _unstaged_journal_ended(earlier, existing["reconciled_at_epoch_s"])):
+            # Both journal writers use this one text form.
+            text = (json.dumps(earlier, indent=2, sort_keys=True) + "\n").replace("\n", os.linesep)
+            return earlier, hashlib.sha256(text.encode("utf-8")).hexdigest()
+    except (BootstrapServiceError, KeyError, TypeError):
+        pass
+    return journal, journal_sha
+
+
+def _keep_reconciliation_evidence(server: Any, paths: ServicePaths, tx: str,
                                   evidence_record: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
     evidence_path = paths.reconciliation_root / f"{tx}.json"
     paths.reconciliation_root.mkdir(mode=0o777 if sys.platform == "win32" else 0o700, exist_ok=True)
@@ -3130,10 +3161,16 @@ def _keep_reconciliation_evidence(server: Any, paths: ServicePaths, tx: str, rec
     except BootstrapServiceError:
         raise ReconciliationDenied("RECONCILE_EVIDENCE_RECORD_UNREADABLE") from None
     if existing is not None:
-        # Only a crash after the evidence write may leave one; it must name the
-        # same untouched original record. Append-only: never overwritten.
-        _deny(existing.get("api_transaction_id") == tx
-              and existing.get("original_api_record_sha256") == record_sha,
+        # Only a crash after the evidence write may leave one. Append-only:
+        # never overwritten.
+        # Everything that is derived from the stored state must be what it is now.
+        # Only the observations of that earlier call may differ.
+        observed = {"verified", "controller_generation", "reconciled_at_epoch_s", "boot_id"}
+        generation, at = existing.get("controller_generation"), existing.get("reconciled_at_epoch_s")
+        _deny(set(existing) == set(evidence_record)
+              and all(existing[key] == value for key, value in evidence_record.items() if key not in observed)
+              and type(generation) is int and 0 < generation <= evidence_record["controller_generation"]
+              and type(at) is float and math.isfinite(at) and type(existing["boot_id"]) is type(evidence_record["boot_id"]),
               "RECONCILE_EVIDENCE_RECORD_CONFLICT")
         evidence_record = existing
     else:
@@ -3263,7 +3300,7 @@ def _reconcile_locked(server: Any, paths: ServicePaths, engine: Any, tx: str,
         "boot_id": engine.boot_id,
     }
     evidence_record, evidence_sha = _keep_reconciliation_evidence(
-        server, paths, tx, record_sha, evidence_record)
+        server, paths, tx, evidence_record)
     engine.find_gateway_receipt(
         method="POST", target=RECONCILE_LOOPBACK_TARGET, status=200, body_sha256=response_sha,
         generation=generation, not_before_epoch_s=float(activated_at),
