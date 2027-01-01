@@ -21,7 +21,7 @@ TRUSTED: dict[str, tuple[dict[str, Any], ...]] = {
         "package_sha256": "1699c7d9214fcc333d7439c6078745a571f476a06e9dc2beee517c6c9de6319c",
         "driver_abi": "plasma_swd:5"},),
     "native-programmer": ({
-        "executable_sha256": "d08358f05b40146f599a7ca1a73afce248330945336db8e876260d5141b61a81",
+        "executable_sha256": "f2563271af1291ce2b61aa5aad04a5d3ed9a2b346741239410c8349e3505a991",
         "driver_abi": "plasma_swd:5"},),
 }
 
@@ -31,7 +31,7 @@ PACKAGES: dict[str, dict[str, Any]] = {
     "openocd-engine": {
         "sha256": "f8575aad7b37d33416eec6f6682d1d1aacc77cf8a3c4dfbb2ca1eb5c73629a09", "size": 11127794},
     "native-programmer": {
-        "sha256": "28e64443c215c482f9c3f7ed3bcedef165c8e62ad2e586f281de3e0c8a8e883b", "size": 383873},
+        "sha256": "0b450629e870c88806ce5170bdbdd10a3e332119b13b5ed47886f1dce4b42688", "size": 384708},
 }
 
 

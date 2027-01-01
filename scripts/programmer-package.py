@@ -22,9 +22,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = "plasma.programmer-package.v1"
 ENGINE = "release/plasma-openocd-engine.json"
-#: A commit whose CI built or proved exactly the released bytes from this source.
-#: A new released Programmer needs a new one here and a new pin in PACKAGES.
-SOURCE_COMMIT = "7c7279bf64a67e9d157f2a1a31c3ef601fdac491"
+#: For each Programmer a commit whose CI built or proved exactly the released bytes from
+#: this source. A new released Programmer needs a new one here and a new pin in PACKAGES.
+SOURCE_COMMIT = {
+    "native-programmer": "7d0db57f29db343e10ee7de77f5d4099d9e00576",
+    "openocd-engine": "7c7279bf64a67e9d157f2a1a31c3ef601fdac491",
+}
 #: What built each Programmer, besides software/native.
 BUILD_FILES = {
     "native-programmer": ("scripts/ppu-runtime.py",),
@@ -70,9 +73,9 @@ def released() -> dict:
 def build(component: str, payload: Path, upstream: Path | None = None) -> bytes:
     identity = released()["TRUSTED"][component][0]
     raw = payload.read_bytes()
-    digest, built_from = hashlib.sha256(raw).hexdigest(), {"plasma": SOURCE_COMMIT}
+    digest, built_from = hashlib.sha256(raw).hexdigest(), {"plasma": SOURCE_COMMIT[component]}
     source = {f"source/plasma/{name}": data for name, data in committed(
-        ROOT, SOURCE_COMMIT, "software/native", *BUILD_FILES[component]).items()}
+        ROOT, SOURCE_COMMIT[component], "software/native", *BUILD_FILES[component]).items()}
     if component == "native-programmer":
         expected = identity["executable_sha256"]
     else:
