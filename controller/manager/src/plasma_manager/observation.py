@@ -38,6 +38,10 @@ class FleetObservationStore:
         self._persistence_writable = persistence is not None
         self._restore_persisted_records()
 
+    def next_round_s(self) -> float:
+        """Passed on to the poller: the source knows which PPUs have open work."""
+        return self.source.next_round_s()
+
     def fleet_snapshot(self) -> dict[str, Any]:
         current = self.source.fleet_snapshot()
         snapshot = deepcopy(current)
@@ -73,8 +77,11 @@ class FleetObservationStore:
                 if not isinstance(endpoint, str) or not endpoint:
                     continue
 
+                # A row that this round did not read keeps the time of its read.
+                not_read = item.pop("not_read", False)
                 if self._is_trusted_current_observation(item):
-                    record = {
+                    record = self._last_known_by_endpoint.get(endpoint) if not_read else None
+                    record = record or {
                         "observed_at": observed_at,
                         "ppu": deepcopy(item["ppu"]),
                         "sites": deepcopy(item["sites"]),

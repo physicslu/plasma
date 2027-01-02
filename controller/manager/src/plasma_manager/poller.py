@@ -148,6 +148,14 @@ class FleetPoller:
         }
         return snapshot
 
+    def _pause_s(self) -> float:
+        """The source may ask for an earlier round, never for a later one."""
+        ask = getattr(self.source, "next_round_s", None)
+        try:
+            return self.poll_interval_s if ask is None else min(self.poll_interval_s, ask())
+        except Exception:  # noqa: BLE001 - the configured interval always holds
+            return self.poll_interval_s
+
     def _run(self, refresh_immediately: bool = False) -> None:
         if refresh_immediately and not self._stop_event.is_set():
             try:
@@ -156,7 +164,7 @@ class FleetPoller:
                 # Service startup must not depend on PPU reachability. Preserve the
                 # refresh error and retry after the configured interval.
                 pass
-        while not self._stop_event.wait(self.poll_interval_s):
+        while not self._stop_event.wait(self._pause_s()):
             try:
                 self.refresh()
             except Exception:

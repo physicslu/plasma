@@ -245,12 +245,16 @@ def test_disconnect_reconnect_runtime_restart_and_another_device():
     scenario(body)
 
 
-@pytest.mark.parametrize("open_work", [None, lambda _e: True])
-def test_open_or_unknown_work_is_never_idle(open_work):
+@pytest.mark.parametrize("open_work, later", [(None, FULL), (lambda _e: True, ["/api/node"])])
+def test_open_or_unknown_work_is_never_idle(open_work, later):
+    """Not wired: every round is full. Open work: one fresh ``node`` after a full round."""
     async def body(s):
         s.fleet.open_work = open_work
+        full, seen = await s.round()
+        assert seen == FULL
         for _ in range(3):
-            assert (await s.round())[1] == FULL
+            item, seen = await s.round()
+            assert seen == later and item == full
     scenario(body)
 
 
