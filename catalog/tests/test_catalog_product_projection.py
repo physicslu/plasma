@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -381,6 +382,35 @@ def test_git_delta_allows_real_order_without_peer_but_requires_source_and_route(
         _validate_exact_identity_source(replace(new, source_reference=source), None, {"nxp.com"}, set(), engine)
     _validate_exact_identity_source(replace(new, source_reference=source, mapping_status="no_mapping",
                                             target_config=""), None, {"nxp.com"}, set(), engine)
+
+
+def test_git_delta_accepts_mcp_bound_base_product_link_but_not_unbound() -> None:
+    from catalog.catalog_engineering_repository import _validate_exact_identity_source
+
+    row = get_default_device_catalog().resolve("Microchip", "ATSAMC20E15A-ANT")
+    engine = {"source_repository": "https://github.com/openocd-org/openocd.git", "source_commit": "a" * 40}
+    fields = dict(re.findall(r"(?:^|[;\s])(\w+)=([^;\s]+)", row.source_reference))
+    identity = {
+        "manufacturer": "Microchip", "icpn": row.identifier,
+        "base_device": row.base_device, "phase1_identity_status": "IDENTIFIED",
+        "source_scope": "official_mcp_search_products_exact_partNumber_row",
+        "official_material_source_uri": "https://api.microchip.com/mcp/resources",
+        "original_mcp_response_sha256_refs": fields["original_response_sha256"],
+    }
+    # Trusted host is the reviewed manufacturer document hostname; the
+    # product link host is its reviewed alias and names the MCP-bound base.
+    _validate_exact_identity_source(row, None, {"ww1.microchip.com"}, set(), engine,
+                                    mcp_identity=identity)
+    unbound = replace(row, source_reference=row.source_reference.replace(
+        "original_response_sha256=", "response_sha256="))
+    with pytest.raises(DeviceCatalogIntegrityError, match="MCP candidate identity"):
+        _validate_exact_identity_source(unbound, None, {"ww1.microchip.com"}, set(), engine,
+                                        mcp_identity=identity)
+    foreign = replace(row, source_reference=row.source_reference.replace(
+        "www.microchip.com", "www.microchip.example"))
+    with pytest.raises(DeviceCatalogIntegrityError, match="manufacturer identity"):
+        _validate_exact_identity_source(foreign, None, {"ww1.microchip.com"}, set(), engine,
+                                        mcp_identity=identity)
 
 
 def test_git_delta_accepts_a_manifest_only_family_add_from_an_existing_source(tmp_path) -> None:

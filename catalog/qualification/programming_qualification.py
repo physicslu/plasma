@@ -1371,6 +1371,9 @@ def qualification_source_bindings(catalog: DeviceCatalog, root: Path | None):
 
     yield from k32l2_bindings(catalog)
 
+    from catalog.qualification.microchip_sam_at91samd_route_evidence import qualification_source_bindings as sam_at91samd_bindings
+    yield from sam_at91samd_bindings(catalog)
+
 
 @lru_cache(maxsize=1)
 def get_default_programming_qualification_registry() -> ProgrammingQualificationRegistry:
