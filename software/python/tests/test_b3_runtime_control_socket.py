@@ -1,7 +1,7 @@
 """U10 D2: the B3 Deployment Engine borrows the Runtime Job-admission lease
 from the Bootstrap service's configured Runtime control socket.
 
-* production (default ServicePaths) argv is byte-for-byte unchanged;
+* production (default ServicePaths) starts exactly this command;
 * a configured socket reaches the Engine only through service configuration;
 * a REST deployment body can never name or influence the socket;
 * the Engine keeps the same trusted-socket lease (no idle authorization).
@@ -86,12 +86,20 @@ def test_production_default_socket_is_the_runtime_fixed_socket() -> None:
     assert engine.RUNTIME_CONTROL_SOCKET == PRODUCTION_SOCKET
 
 
+def _engine_start(paths) -> list[str]:
+    """The installed Engine by name, from bytecode its source proves (#2096 P1)."""
+    return [sys.executable, "-c",
+            "import runpy,sys;sys.path[0]=sys.argv.pop(1);"
+            "runpy.run_module(sys.argv.pop(1),run_name='__main__',alter_sys=True)",
+            str(paths.deployment_engine_script.parent), "ppu-bootstrap-deployment"]
+
+
 def test_default_argv_is_unchanged(tmp_path, monkeypatch) -> None:
     paths = _paths(tmp_path)
     argv = _capture_argv(monkeypatch, paths, _request())
     committed = service._upload_paths(paths, UPLOAD_ID).committed
     assert argv == [
-        sys.executable, str(paths.deployment_engine_script),
+        *_engine_start(paths),
         "--installer", str(paths.z2_installer_script),
         "--bootstrap-state-root", str(paths.state_root),
         "--product-root", str(paths.product_root),
@@ -112,7 +120,7 @@ def test_configured_socket_is_passed_to_the_engine(tmp_path, monkeypatch) -> Non
     assert argv[index + 1] == str(socket_path)
     # A top-level Engine option: before the subcommand, parsed by the Engine.
     assert index < argv.index("install-bundle")
-    parsed = engine._parser().parse_args(argv[2:])
+    parsed = engine._parser().parse_args(argv[len(_engine_start(paths)):])
     assert parsed.runtime_control_socket == socket_path
     assert parsed.command == "install-bundle"
 
