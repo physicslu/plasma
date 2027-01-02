@@ -35,7 +35,13 @@ class Fleet:
             def __init__(self, endpoint, timeout):
                 self.n, self.timeout = int(endpoint.rsplit("-", 1)[1]), timeout
 
+            started = None
+
             def liveness(self):
+                self.begin()
+                return 200, {"ok": True, "gateway": "alive"}
+
+            def begin(self):    # the first request of a read, whichever it is
                 with fleet.guard:
                     fleet.busy[self.n] += 1
                     fleet.most[self.n] = max(fleet.most[self.n], fleet.busy[self.n])
@@ -49,7 +55,6 @@ class Fleet:
                     fleet.release.wait(self.timeout)
                     self.end()
                     raise PPUTransportError("timed out")
-                return 200, {"ok": True, "gateway": "alive"}
 
             def end(self):
                 with fleet.guard:
@@ -59,6 +64,8 @@ class Fleet:
                 return 200, {"ok": True, "execution": "ready", "ppu_id": f"p{self.n}"}
 
             def node(self):
+                if self.started is None:
+                    self.begin()
                 fleet.reads[self.n].append((self.started, time.monotonic()))
                 self.end()
                 return 200, {

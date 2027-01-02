@@ -16,6 +16,9 @@ from .config import ManagerConfig, PPURegistryEntry
 MANAGER_CONTRACT_VERSION = "1"
 MANAGER_SERVICE_NAME = "plasma-manager"
 PPU_FLEET_CONTRACT_VERSION = "1"
+#: A PPU with open work is read this often (never slower than configured): the
+#: end of a Job is learned only from these reads.
+OPEN_WORK_INTERVAL_S = 1.0
 
 ClientFactory = Callable[[str, float], Any]
 RegistryProvider = Callable[[], tuple[PPURegistryEntry, ...]]
@@ -45,6 +48,13 @@ class FleetAggregator:
         # Whether this Manager still waits for a Run or owes an ACK there.
         # Not wired yet means not known, which is never IDLE.
         self.open_work: Callable[[str], bool] | None = None
+        #: PPU identity of each last good read: what one ``node`` read may follow.
+        self._good_rounds: dict[str, str] = {}
+        #: Last row of each PPU: what an early round shows for those not due.
+        self._rows: dict[str, tuple[float, dict[str, Any]]] = {}
+        #: When the observer hook last ran: its ACK retries keep their pace.
+        self._hooked_at: dict[str, float] = {}
+        self._early = False
         # Set by the poller that runs the rounds: it is stopping.
         self.stopping: Callable[[], bool] = lambda: False
 
@@ -205,20 +215,58 @@ class FleetAggregator:
             "ppus": ppus,
         }
 
+    def _working(self, endpoint: str) -> bool:
+        return self.open_work is not None and self.open_work(endpoint)
+
+    def _work_interval_s(self) -> float:
+        return min(OPEN_WORK_INTERVAL_S, self.config.poll_interval_s)
+
+    def next_round_s(self) -> float:
+        """When the poller reads again: sooner while a PPU has open work.
+
+        That round reads only the PPUs that one request can tell about; every
+        other one, a failing PPU too, keeps the configured interval. No timeout
+        or age limit changes.
+        """
+        self._early = any(self._one_request(entry.endpoint) for entry in self._registry_entries())
+        return self._work_interval_s() if self._early else self.config.poll_interval_s
+
+    def _one_request(self, endpoint: str) -> bool:
+        return endpoint in self._good_rounds and self._working(endpoint)
+
+    def _recent(self, entry: PPURegistryEntry) -> dict[str, Any] | None:
+        """In an early round: the last row of a PPU that is not due yet."""
+        known = self._rows.get(entry.endpoint)
+        if (known is None or self._one_request(entry.endpoint)
+                or monotonic() - known[0] >= 0.75 * self.config.poll_interval_s):
+            return None
+        return {**known[1], "alias": entry.alias, "errors": list(known[1]["errors"])}
+
     def _poll_round(self, executor: ThreadPoolExecutor,
                     entries: tuple[PPURegistryEntry, ...]) -> list[dict[str, Any]]:
         """One read of every PPU; the round ends when the slowest one ended.
 
         A Job lane learns its result only from these reads. So a healthy PPU
-        with open work is read again meanwhile, one ``poll_interval_s`` after
+        with open work is read again meanwhile, one work interval after
         its last read ended, as in a round of its own: never two reads of one
         PPU at once. A PPU whose last read failed waits for the next round.
         The reads share the workers of the round: while silent PPUs hold all
         of them, nobody is read.
         """
         def read(entry: PPURegistryEntry) -> tuple[dict[str, Any], float]:
-            return self._poll_one(entry), monotonic()
+            row, ended = self._poll_one(entry), monotonic()
+            self._rows[entry.endpoint] = (ended, {**row, "errors": list(row["errors"])})
+            return row, ended
 
+        early, self._early = self._early, False
+        if early:
+            recent = {entry.endpoint: row for entry in entries
+                      if (row := self._recent(entry)) is not None}
+            if recent:
+                due = tuple(entry for entry in entries if entry.endpoint not in recent)
+                fresh = iter(self._poll_round(executor, due) if due else ())
+                return [recent[entry.endpoint] if entry.endpoint in recent else next(fresh)
+                        for entry in entries]
         first: list[Future] = [executor.submit(read, entry) for entry in entries]
         latest = list(first)
         while not all(future.done() for future in first) and not self.stopping():
@@ -229,9 +277,9 @@ class FleetAggregator:
                     continue
                 result, ended = latest[index].result()
                 if (not result["contract_compatible"] or result["errors"]
-                        or self.open_work is None or not self.open_work(entry.endpoint)):
+                        or not self._working(entry.endpoint)):
                     continue
-                left = ended + self.config.poll_interval_s - now
+                left = ended + self._work_interval_s() - now
                 if left <= 0:
                     latest[index] = executor.submit(read, entry)
                 else:
@@ -267,7 +315,24 @@ class FleetAggregator:
             # An IDLE PPU needs one small request; anything but the same IDLE
             # answer runs the full round below, in this round.
             known, answer = self._idle_rounds.pop(entry.endpoint, None), None
-            if known is not None and self.open_work is not None and not self.open_work(entry.endpoint):
+            working = self._working(entry.endpoint)
+            good = self._good_rounds.pop(entry.endpoint, None)
+            if working and good is not None:
+                # After a good full round one ``node`` read says all a Job lane
+                # needs. Anything but a good answer runs the full round below, in
+                # this round; no answer at all is judged now, after one timeout.
+                started_at = monotonic()
+                try:
+                    _, node = client.node()
+                    self._validate_node(node)
+                    if isinstance(node.get("sites"), list) and node["ppu"]["ppu_id"] == good:
+                        return self._good_round(entry, result, node, node, started_at)
+                except PPUTransportError:
+                    result["transport_state"] = "unreachable"
+                    raise
+                except PPUHTTPError:
+                    pass
+            if known is not None and self.open_work is not None and not working:
                 try:
                     answer = client.readiness()
                 except PPUTransportError as exc:
@@ -332,16 +397,9 @@ class FleetAggregator:
 
             if isinstance(node.get("sites"), list):
                 status = node
-                self._validate_status(node, status)
-                self._publish_node(entry.endpoint, node, started_at)
             else:  # an older PPU: its Sites are only in the full Status
                 status = self.observe_status(entry.endpoint, lambda: client.status()[1])
-                self._validate_status(node, status)
-            if self.on_status_observed is not None:
-                self.on_status_observed(entry.endpoint)
-            result["ppu"] = dict(node["ppu"])
-            result["sites"] = list(status["sites"])
-            result["operation_state"] = status["ppu"].get("operation_state")
+            self._good_round(entry, result, node, status, started_at)
             key = self._idle_key(readiness)
             if key is not None and key == self._idle_key(node["ppu"]) == self._idle_key(status["ppu"]):
                 # A reused row never repeats the Resource verdict of an earlier round.
@@ -351,6 +409,25 @@ class FleetAggregator:
         except Exception as exc:
             result["errors"].append(str(exc))
             return result
+
+    def _good_round(self, entry: PPURegistryEntry, result: dict[str, Any], node: dict[str, Any],
+                    status: dict[str, Any], started_at: float) -> dict[str, Any]:
+        """The row of a validated node, shared with the Job lanes."""
+        self._validate_status(node, status)
+        if status is node:
+            self._publish_node(entry.endpoint, node, started_at)
+        last = self._hooked_at.get(entry.endpoint)
+        if self.on_status_observed is not None and (
+                not self._working(entry.endpoint) or last is None
+                or started_at - last >= 0.75 * self.config.poll_interval_s):
+            self._hooked_at[entry.endpoint] = started_at
+            self.on_status_observed(entry.endpoint)
+        result.update(gateway_live=True, execution_ready=True, transport_state="reachable",
+                      execution_state="ready", contract_compatible=True,
+                      ppu=dict(node["ppu"]), sites=list(status["sites"]),
+                      operation_state=status["ppu"].get("operation_state"))
+        self._good_rounds[entry.endpoint] = node["ppu"]["ppu_id"]
+        return result
 
     @staticmethod
     def _validate_node(node: dict[str, Any]) -> None:
