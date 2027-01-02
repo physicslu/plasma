@@ -32,8 +32,10 @@ import http.client
 import importlib.util
 import ipaddress
 import json
+import marshal
 import math
 import os
+import py_compile
 import re
 import socketserver
 import stat
@@ -46,7 +48,7 @@ from dataclasses import dataclass
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from types import ModuleType
+from types import CodeType, ModuleType
 from typing import Any, Callable, Mapping, Sequence
 
 if sys.platform == "win32":
@@ -103,6 +105,7 @@ MAX_COORDINATOR_JOURNAL_BYTES = 1024 * 1024
 # CURRENT admission and start within this window; otherwise re-run B2.
 B2_ADMISSION_TTL_S = 3600
 FPGA_RESOLVE_KIND = "fpga-resolve"
+FPGA_PLAN_TIMEOUT_S = 120  # as the ``resolve-fpga`` plan subprocess below
 FPGA_RESOLVE_OPERATIONS = ("erase", "program", "verify", "read")
 # Coordinator ``fpga-resolve`` terminal states that are a *known* failure.
 FPGA_RESOLVE_KNOWN_FAILURE_STATES = {"fpga_load_denied", "fpga_identity_failed"}
@@ -699,23 +702,28 @@ def _cached_script(path: Path, module_name: str) -> ModuleType:
     return cached[1]
 
 
+def _read_only_coordinator(paths: ServicePaths) -> Any:
+    """The one Coordinator in this process, for read-only questions only."""
+    deployment = _cached_script(paths.deployment_engine_script
+                                if paths.deployment_engine_script.is_file()
+                                else Path(__file__).with_name("ppu-bootstrap-deployment.py"),
+                                "plasma_ppu_inventory_engine")
+    return deployment.DeploymentCoordinator(
+        paths=deployment.DeploymentPaths(
+            product_root=paths.product_root, bootstrap_state_root=paths.state_root,
+            config_root=paths.package_target_file.parent),
+        installer=_cached_script(
+            paths.z2_installer_script if paths.z2_installer_script.is_file()
+            else Path(__file__).with_name("ppu-z2-installer.py"), "plasma_ppu_inventory_installer"),
+    )
+
+
 def _platform_inventory(paths: ServicePaths, target: Mapping[str, Any] | None,
                         hardware_revision: str | None) -> dict[str, Any]:
     """Read-only inventory from the one Coordinator; never a second registry."""
     try:
-        deployment = _cached_script(paths.deployment_engine_script
-                                    if paths.deployment_engine_script.is_file()
-                                    else Path(__file__).with_name("ppu-bootstrap-deployment.py"),
-                                    "plasma_ppu_inventory_engine")
-        coordinator = deployment.DeploymentCoordinator(
-            paths=deployment.DeploymentPaths(
-                product_root=paths.product_root, bootstrap_state_root=paths.state_root,
-                config_root=paths.package_target_file.parent),
-            installer=_cached_script(
-                paths.z2_installer_script if paths.z2_installer_script.is_file()
-                else Path(__file__).with_name("ppu-z2-installer.py"), "plasma_ppu_inventory_installer"),
-        )
-        return coordinator.platform_inventory(target=target, hardware_revision=hardware_revision)
+        return _read_only_coordinator(paths).platform_inventory(
+            target=target, hardware_revision=hardware_revision)
     except Exception as exc:  # inventory is observation; status itself stays served
         return {"schema": "plasma.ppu.platform-inventory.v1", "state": "UNAVAILABLE",
                 "detail": f"{type(exc).__name__}: {str(exc)[:200]}"}
@@ -1523,7 +1531,7 @@ def run_bundle_install_subprocess(
             or request["target"] != _trusted_package_target(paths)):
         raise BootstrapServiceError("B3_INTERNAL_ADMISSION_IDENTITY_DENIED")
     argv = [
-        sys.executable, str(paths.deployment_engine_script),
+        *_engine_command(paths.deployment_engine_script),
         "--installer", str(paths.z2_installer_script),
         "--bootstrap-state-root", str(paths.state_root),
         "--product-root", str(paths.product_root),
@@ -1666,9 +1674,38 @@ def _fpga_requirement(value: object) -> dict[str, list]:
     return {"site_ids": list(value["site_ids"]), "operations": list(value["operations"])}
 
 
-def run_fpga_resolve_subprocess(paths: ServicePaths, request: Mapping[str, Any]) -> dict[str, Any]:
-    """The existing Deployment Engine ``resolve-fpga`` CLI (plan, or the
-    authorized switch), the same kit-local subprocess as B3."""
+# ``python <engine>`` compiles the whole Engine at every start (0.6 s on a Z2);
+# a module run by name is read from the interpreter's own cache beside it.
+_ENGINE_LAUNCH = ("import runpy,sys;sys.path[0]=sys.argv.pop(1);"
+                  "runpy.run_module(sys.argv.pop(1),run_name='__main__',alter_sys=True)")
+
+
+def _engine_command(script: Path) -> list[str]:
+    """Start the installed Engine, with its bytecode when that is proven.
+
+    The bytecode is made on the PPU (a release cannot carry it for the system
+    Python) and is checked-hash: Python compares it with the source at every
+    start. A missing, damaged or outdated file is replaced here first; where
+    that is not possible the Engine is started from its source as before.
+    """
+    try:
+        cached = Path(importlib.util.cache_from_source(str(script)))
+        expected = (importlib.util.MAGIC_NUMBER + (0b11).to_bytes(4, "little")
+                    + importlib.util.source_hash(script.read_bytes()))
+        try:
+            data = cached.read_bytes()
+            proven = data[:16] == expected and isinstance(marshal.loads(data[16:]), CodeType)
+        except (OSError, EOFError, ValueError, TypeError):
+            proven = False
+        if not proven:
+            py_compile.compile(str(script), cfile=str(cached), doraise=True,
+                               invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH)
+    except (OSError, NotImplementedError, py_compile.PyCompileError):
+        return [sys.executable, str(script)]
+    return [sys.executable, "-c", _ENGINE_LAUNCH, str(script.parent), script.stem]
+
+
+def _fpga_resolve_request(paths: ServicePaths, request: Mapping[str, Any]) -> dict[str, list]:
     for script in (paths.deployment_engine_script, paths.z2_installer_script):
         if script.is_symlink() or not script.is_file():
             raise BootstrapServiceError("FPGA_RESOLVE_ENGINE_NOT_QUALIFIED")
@@ -1680,9 +1717,16 @@ def run_fpga_resolve_subprocess(paths: ServicePaths, request: Mapping[str, Any])
                 or type(request.get("api_transaction_id")) is not str
                 or not UPLOAD_ID_RE.fullmatch(request["api_transaction_id"])))):
         raise BootstrapServiceError("FPGA_RESOLVE_INTERNAL_REQUEST_DENIED")
-    requirement = _fpga_requirement(request.get("requirement"))
+    return _fpga_requirement(request.get("requirement"))
+
+
+def run_fpga_resolve_subprocess(paths: ServicePaths, request: Mapping[str, Any]) -> dict[str, Any]:
+    """The existing Deployment Engine ``resolve-fpga`` CLI (plan, or the
+    authorized switch), the same kit-local subprocess as B3."""
+    requirement = _fpga_resolve_request(paths, request)
+    switch_to = request.get("switch_to")
     argv = [
-        sys.executable, str(paths.deployment_engine_script),
+        *_engine_command(paths.deployment_engine_script),
         "--installer", str(paths.z2_installer_script),
         "--bootstrap-state-root", str(paths.state_root),
         "--product-root", str(paths.product_root),
@@ -1712,6 +1756,17 @@ def run_fpga_resolve_subprocess(paths: ServicePaths, request: Mapping[str, Any])
     if type(result) is not dict:
         raise BootstrapServiceError("FPGA_RESOLVE_RECEIPT_INVALID")
     return result
+
+
+def _control_plane_digest(paths: ServicePaths) -> str | None:
+    """Which control plane is installed beside the Engine (its own record)."""
+    try:
+        identity = json.loads(paths.deployment_engine_script.with_name("control-plane.json").read_bytes())
+        return str(identity["control_plane_manifest_sha256"])
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, KeyError, TypeError):
+        return "unreadable"
 
 
 def _fpga_plan(result: Mapping[str, Any], requirement: Mapping[str, Any]) -> dict[str, Any]:
@@ -1789,6 +1844,8 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
         self.deployment_runner = deployment_runner
         self.mutation_lock = threading.RLock()
         self.deployment_thread: threading.Thread | None = None
+        self.fpga_plan_thread: threading.Thread | None = None
+        self.control_plane_digest = _control_plane_digest(paths)
         self.controller_module = _controller_module()
         if boot_id is None:
             boot_id = paths.mock_windows_instance or self.controller_module.boot_id()
@@ -2598,6 +2655,41 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
         self._start_worker(worker, owner_record["id"], transaction_id)
         return record
 
+    def _run_fpga_plan(self, paths: ServicePaths, request: Mapping[str, Any]) -> dict[str, Any]:
+        """The Coordinator's read-only plan in this process (no new Python).
+
+        The caller waits no longer than it did for the subprocess. A thread
+        cannot be killed, so a plan over its time is refused, its late answer
+        is never used and no other plan starts before it has ended. It only
+        reads, and holds no lock. After an update that did not restart this
+        service, modules loaded here may be older than the installed ones:
+        then, and on native Windows, the plan stays the Engine CLI's.
+        """
+        if (paths.mock_windows_instance is not None
+                or _control_plane_digest(paths) != self.control_plane_digest):
+            return run_fpga_resolve_subprocess(paths, request)
+        requirement = _fpga_resolve_request(paths, request)
+        target = {key: request["target"][key] for key in ("board", "fpga_part")}
+        if self.fpga_plan_thread is not None and self.fpga_plan_thread.is_alive():
+            raise BootstrapServiceError("FPGA_RESOLVE_PLAN_STILL_RUNNING")
+        answer: list[Any] = []
+
+        def plan() -> None:
+            try:
+                answer.append(_read_only_coordinator(paths).plan_job_fpga(requirement, target=target))
+            except Exception as exc:  # noqa: BLE001 - no answer is a refused plan
+                sys.stderr.write(f"plasma-bootstrap FPGA plan failed: {type(exc).__name__}\n")
+
+        self.fpga_plan_thread = threading.Thread(target=plan, name="plasma-bootstrap-fpga-plan",
+                                                 daemon=True)
+        self.fpga_plan_thread.start()
+        self.fpga_plan_thread.join(FPGA_PLAN_TIMEOUT_S)
+        if self.fpga_plan_thread.is_alive():
+            raise BootstrapServiceError("FPGA_RESOLVE_PLAN_TIMEOUT")
+        if not answer or type(answer[0]) is not dict:
+            raise BootstrapServiceError("FPGA_RESOLVE_PLAN_FAILED")
+        return answer[0]
+
     def plan_job_fpga(self, body: Mapping[str, Any]) -> dict[str, Any]:
         """ADR-0004 PLAN: the Coordinator's read-only resolution for one Job.
 
@@ -2616,7 +2708,7 @@ class BootstrapHTTPServer(ThreadingHTTPServer):
                     in DEPLOYMENT_API_IN_FLIGHT_STATES | {"recovery_required"}):
                 raise BootstrapServiceError("FPGA_RESOLVE_PREVIOUS_DEPLOYMENT_NOT_SAFE")
             _admit_coordinator_journal(self.bootstrap_paths)
-            runner = getattr(self, "fpga_resolve_runner", run_fpga_resolve_subprocess)
+            runner = getattr(self, "fpga_resolve_runner", self._run_fpga_plan)
             plan = _fpga_plan(runner(self.bootstrap_paths, {
                 "requirement": requirement,
                 "target": _trusted_package_target(self.bootstrap_paths)}), requirement)
