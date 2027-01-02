@@ -328,7 +328,11 @@ test("an interrupted Bundle installation is ended after one question, with one r
   await question.getByRole("button", { name: `Confirm: ${CLEAR}` }).click();
   await expect(platform(page)).toContainText("The interrupted installation was ended as failed");
   await expect(page.getByRole("button", { name: CLEAR, exact: true })).toBeHidden();
-  // The PPU returns to IDLE by its own self-test; the page follows by itself.
+  // The PPU returns to IDLE by its own self-test; the page follows by itself
+  // and does not send the operator to a Force Deployment meanwhile.
+  const selected = page.getByLabel("Selected PPU", { exact: true });
+  await expect(selected).toContainText("a Force Deployment is not needed for this");
+  await expect(selected).not.toContainText("requires an explicit Force Deployment");
   await expect(page.locator("[data-operation-state=RECOVERY]")).toBeVisible();
   state.selfTest();
   await expect(page.locator("[data-operation-state=IDLE]")).toBeVisible({ timeout: 10_000 });

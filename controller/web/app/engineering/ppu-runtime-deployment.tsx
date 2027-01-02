@@ -484,6 +484,9 @@ export default function PpuRuntimeDeployment({
       {/* The table above names the states; here only the reason of a state that is not normal. */}
       {connectivity.tone !== "healthy" ? <p className="ppuRegistryMessage warning" role="status">{t(connectivity.reason)}</p>
         : interruptedInstall ? <p className="ppuRegistryMessage warning" role="status">{t("A Bundle installation was interrupted. See Interrupted Bundle Installation below.")}</p>
+        // The Fleet still tells RECOVERY for a while: Force Deployment is not the next step here.
+        : awaitingSelfTest && fleet?.operation_state === "RECOVERY" ? operationState === "RECOVERY"
+          && <p className="ppuRegistryMessage warning" role="status">{t("The PPU checks itself now. Wait until it is IDLE; a Force Deployment is not needed for this.")}</p>
         : health.tone !== "healthy" && <p className="ppuRegistryMessage warning" role="status">{t(health.reason)}</p>}
       {storage && <p className={`ppuRegistryMessage ${storage.tone === "danger" ? "error" : "warning"}`} role={storage.tone === "danger" ? "alert" : "status"}>{t(storage.reason)}</p>}
     </section>

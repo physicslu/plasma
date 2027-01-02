@@ -178,6 +178,7 @@ export const ppuZh: Record<string, string> = {
   "RECOVERY was not cleared. This request changed nothing. Reason: {reason}": "沒有解除 RECOVERY。這次操作沒有改動任何內容。原因：{reason}",
   "The answer was lost ({reason}). The request is not sent again; the PPU status below is read again and decides.": "沒有收到回應（{reason}）。系統不會重送要求，而是重新讀取下方的 PPU 狀態，並以該狀態為準。",
   "A Bundle installation was interrupted. See Interrupted Bundle Installation below.": "Bundle 安裝曾經中斷，請看下方的「中斷的 Bundle 安裝」。",
+  "The PPU checks itself now. Wait until it is IDLE; a Force Deployment is not needed for this.": "PPU 正在自我檢查，請等它回到 IDLE。這種情況不需要強制部署。",
   "Interrupted Bundle Installation": "中斷的 Bundle 安裝",
   "The PPU is in RECOVERY because the result of a Bundle installation is not known. The PPU can check its own records and clear this if they prove that the installation changed nothing.": "PPU 處於 RECOVERY，因為一次 Bundle 安裝的結果不明。PPU 可以檢查自己的紀錄；如果能證明那次安裝沒有改動任何內容，就會解除。",
   "Try to clear RECOVERY?": "要嘗試解除 RECOVERY 嗎？",
