@@ -7,6 +7,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/control-station-runtime.yml"
+      - ".github/actions/**"
       - "tools/ci/component-artifact-cache.py"
       - "tools/qualification/control-station-runtime-acceptance.py"
       - "tools/qualification/control-station-runtime-smoke.py"
@@ -225,22 +226,22 @@ jobs:
             python controller/packaging/tools/linux-control-station-package.py --release-artifact "$release" \
               --output-dir "$RUNNER_TEMP/${pair#*:}" --runtime-archives "$archives"
           done
-      - name: Upload the unsigned Linux package
+      - name: Keep the unsigned Linux package for the package test
         if: runner.os == 'Linux'
-        uses: actions/upload-artifact@v4
+        uses: ./.github/actions/run-files-save
         with:
-          name: plasma-control-station-linux-package-${{ github.sha }}
-          path: ${{ runner.temp }}/plasma-linux-package/
-          if-no-files-found: error
-          retention-days: 14
-      - name: Upload the earlier Linux package (test input only)
+          name: plasma-control-station-linux-package
+          path: ${{ runner.temp }}/plasma-linux-package
+      - name: Record the SHA-256 of the unsigned Linux package (no public upload, #2098)
         if: runner.os == 'Linux'
-        uses: actions/upload-artifact@v4
+        shell: bash
+        run: cd "$RUNNER_TEMP/plasma-linux-package" && sha256sum * | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Keep the earlier Linux package (test input only)
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/run-files-save
         with:
-          name: plasma-linux-earlier-${{ github.sha }}
-          path: ${{ runner.temp }}/plasma-linux-earlier/
-          if-no-files-found: error
-          retention-days: 1
+          name: plasma-linux-earlier
+          path: ${{ runner.temp }}/plasma-linux-earlier
       - name: Publish Product Catalog artifact (platform smoke only; explicit Engineering Publisher step)
         if: runner.os != 'Linux'
         shell: bash
@@ -295,13 +296,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: ./.github/actions/run-files-restore
         with:
-          name: plasma-control-station-linux-package-${{ github.sha }}
+          name: plasma-control-station-linux-package
           path: ${{ runner.temp }}/candidate
-      - uses: actions/download-artifact@v4
+      - uses: ./.github/actions/run-files-restore
         with:
-          name: plasma-linux-earlier-${{ github.sha }}
+          name: plasma-linux-earlier
           path: ${{ runner.temp }}/earlier
       - name: Install, use, update, go back and uninstall without a network
         run: >-

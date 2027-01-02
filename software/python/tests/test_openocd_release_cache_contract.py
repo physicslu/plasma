@@ -34,7 +34,7 @@ def test_shared_producer_preserves_cache_order_and_pin_checks():
         "Compile ARMv7 on cold miss or explicit reproducibility",
         "Verify candidate and record actual reuse mode",
         "Verify pinned primary and any required independent replica",
-        "Upload the Kit-pinned Unified engine",
+        "Keep the Kit-pinned Unified engine for the kit job",
     )]
     assert order == sorted(order)
     assert "plasma-openocd-engine-artifact-v1-armv7l-" in ENGINE
@@ -45,8 +45,9 @@ def test_shared_producer_preserves_cache_order_and_pin_checks():
 
 
 def test_kit_ships_only_the_exact_verified_same_run_artifact():
-    assert "name: plasma-openocd-${{ steps.compare.outputs.engine_id }}-linux-armv7l-${{ github.sha }}" in ENGINE
+    # File sets are bound to the run, so the name needs no commit.
+    assert "name: plasma-openocd-engine-linux-armv7l\n" in ENGINE
     kit = Z2.split("\n  z2-ps-kit:\n", 1)[1]
-    assert "pattern: plasma-openocd-*-linux-armv7l-${{ github.sha }}" in kit
+    assert "name: plasma-openocd-engine-linux-armv7l\n" in kit
     assert 'test "${#openocd_archives[@]}" -eq 1' in kit
     assert "check-pin" in kit and PINS in kit

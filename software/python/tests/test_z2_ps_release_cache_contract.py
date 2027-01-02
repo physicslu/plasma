@@ -59,7 +59,7 @@ def test_unpinned_candidate_is_uploaded_then_refused() -> None:
     order = [job.index(f"      - name: {name}\n") for name in (
         "Verify Python artifact without executing ARM code on x86 host",
         "Verify and smoke Python artifact in isolated Ubuntu 22.04 ARMv7 userspace",
-        "Upload qualified Plasma Python runtime candidate",
+        "Keep the qualified Plasma Python runtime candidate for the kit job",
         "Enforce the pinned build identity",
         "Refuse an unpinned compile as a release input")]
     assert order == sorted(order)
@@ -136,7 +136,7 @@ def test_pin_assertion_and_unpinned_compile_refusal() -> None:
     assert refuse.startswith("        if: steps.pin.outputs.pin_matches != 'true'\n")
     assert "Z2_PYTHON_PIN_UPDATE_REQUIRED" in refuse and "exit 1" in refuse
     job = python_job()
-    assert job.index("Upload qualified Plasma Python runtime candidate") < job.index(
+    assert job.index("Keep the qualified Plasma Python runtime candidate for the kit job") < job.index(
         "Refuse an unpinned compile as a release input")
 
 
@@ -189,7 +189,7 @@ def test_restore_skips_only_build_not_verification() -> None:
         "Verify Python artifact without executing ARM code on x86 host",
         "Verify and smoke Python artifact in isolated Ubuntu 22.04 ARMv7 userspace",
         "Save the pinned ARMv7 Python artifact",
-        "Upload qualified Plasma Python runtime candidate",
+        "Keep the qualified Plasma Python runtime candidate for the kit job",
     )]
     assert order == sorted(order)
     for name in ("Verify Python artifact without executing ARM code on x86 host",
@@ -203,9 +203,9 @@ def test_restore_skips_only_build_not_verification() -> None:
 
 def test_cache_is_not_the_release_distribution_boundary() -> None:
     text = workflow_text()
-    assert "actions/upload-artifact@v4" in text
+    assert "uses: ./.github/actions/run-files-save" in text
     assert "plasma-z2-python-${{ env.Z2_PYTHON_VERSION }}-linux-armv7l-${{ github.sha }}" in text
-    assert "actions/download-artifact@v4" in text
+    assert "uses: ./.github/actions/run-files-restore" in text
     assert "uses: ./.github/workflows/ppu-release.yml" in text
     assert "Verify and reuse canonical PPU release" in text
     assert "needs.ppu-release.outputs.archive_sha256" in text
@@ -220,12 +220,9 @@ def test_cache_is_not_the_release_distribution_boundary() -> None:
 
 def test_artifact_upload_paths_use_actions_expressions_not_shell_expansion() -> None:
     text = workflow_text()
-    assert (
-        "${{ runner.temp }}/z2-python-artifact/"
-        "plasma-python-${{ env.Z2_PYTHON_VERSION }}-linux-armv7l.tar.gz"
-    ) in text
+    assert text.count("path: ${{ runner.temp }}/z2-python-artifact\n") >= 2
     assert "plasma-python-$Z2_PYTHON_VERSION-linux-armv7l.tar.gz" not in text.split(
-        "Upload qualified Plasma Python runtime candidate", 1
+        "Keep the qualified Plasma Python runtime candidate for the kit job", 1
     )[1].split("z2-ps-kit:", 1)[0]
 
 
@@ -268,7 +265,7 @@ def test_exact_kit_clean_install_is_an_artifact_publication_gate() -> None:
     text = workflow_text()
     step_name = "Clean ARMv7 installation acceptance of the exact Z2 kit (offline)"
     assert text.index("Assemble source-tree-independent Z2 PS kit") < text.index(step_name)
-    assert text.index(step_name) < text.index("Upload complete Z2 PS release candidate kit")
+    assert text.index(step_name) < text.index("Collect the complete Z2 PS release candidate kit")
     acceptance = text.split(f"      - name: {step_name}\n", 1)[1].split("\n      - ", 1)[0]
     assert "--network none" in acceptance
     assert "steps.kit.outputs.kit" in acceptance

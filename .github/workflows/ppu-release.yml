@@ -20,8 +20,6 @@ on:
         value: ${{ jobs.build-ppu-release.outputs.producer_attempt }}
       repository:
         value: ${{ jobs.build-ppu-release.outputs.repository }}
-      artifact_id:
-        value: ${{ jobs.build-ppu-release.outputs.artifact_id }}
 
 permissions:
   contents: read
@@ -94,7 +92,6 @@ jobs:
       producer_run_id: ${{ steps.release.outputs.producer_run_id }}
       producer_attempt: ${{ steps.release.outputs.producer_attempt }}
       repository: ${{ steps.release.outputs.repository }}
-      artifact_id: ${{ steps.upload.outputs.artifact-id }}
 
     steps:
       - uses: actions/checkout@v4
@@ -480,18 +477,17 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Upload PPU release and Z2 installer kit
-        id: upload
-        uses: actions/upload-artifact@v4
+      - name: Collect the PPU release and the Z2 installer
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/ppu-release-files"
+          cp "${{ steps.release.outputs.archive }}" "${{ steps.release.outputs.sidecar }}" \
+            "${{ steps.release.outputs.installer }}" "${{ steps.release.outputs.installer_sidecar }}" "$RUNNER_TEMP/ppu-release-files/"
+      - name: Keep the PPU release and Z2 installer for the kit job
+        uses: ./.github/actions/run-files-save
         with:
           name: ${{ steps.release.outputs.artifact_name }}
-          path: |
-            ${{ steps.release.outputs.archive }}
-            ${{ steps.release.outputs.sidecar }}
-            ${{ steps.release.outputs.installer }}
-            ${{ steps.release.outputs.installer_sidecar }}
-          if-no-files-found: error
-          retention-days: 14
+          path: ${{ runner.temp }}/ppu-release-files
 
       # Publish an immutable candidate only after the existing full PPU
       # acceptance. The restore path additionally requires successful main run
