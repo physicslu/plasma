@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import marshal
 import sys
 
 import pytest
@@ -109,8 +110,21 @@ def test_a_release_carries_only_the_root_closures_proven_bytecode(tmp_path: Path
             product_release._validate_payload_relative_path(Path(stray))
     compiled = root_code / verifier.bytecode_path("pl/hil/fpga_image_root.py")
     good = compiled.read_bytes()
+    source = (root_code / "pl/hil/fpga_image_root.py").read_bytes()
+
+    def body(text: bytes, name: str = "pl/hil/fpga_image_root.py") -> bytes:
+        return marshal.dumps(compile(text, name, "exec", dont_inherit=True))
+    other = source + b"\nPLANTED = True\n"
+    assert other != source
     for bad, message in ((good[:4] + b"\x01" + good[5:], "not checked-hash"),
-                         (good[:8] + bytes(8) + good[16:], "does not match its source")):
+                         (good[:8] + bytes(8) + good[16:], "does not match its source"),
+                         # The header is right in all of these; the content is not.
+                         (good[:16] + body(other), "is not its source's"),
+                         (good[:16] + body(source, "elsewhere.py"), "is not its source's"),
+                         (good[:16] + marshal.dumps("not code"), "is not its source's"),
+                         (good + b"more", "is not its source's"),
+                         (good[:-40], "is not its source's"),
+                         (good[:16], "is not its source's")):
         compiled.write_bytes(bad)
         with pytest.raises(runtime.PPURuntimePackagingError, match=message):
             runtime.validate_runtime(runtime_dir)

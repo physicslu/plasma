@@ -66,6 +66,16 @@ Python compares them with the source at every import and compiles the source if
 they differ. `product-release.py` admits exactly these five `__pycache__` paths
 in a payload and no other.
 
+The header of a bytecode file only names a source, so it proves nothing about
+the rest. The release build and its validation (`ppu-runtime.py`) therefore
+compile every source again and require the same code, byte for byte after
+normalisation; they refuse to run on any Python but the pinned 3.12.
+
+The Bootstrap's Deployment Engine has no bytecode file at all. The system Python
+differs from the one that builds a release, so the service compiles the installed
+source itself, keeps the code in memory and hands it to each Engine process
+through standard input.
+
 ## Retired
 
 - `ps/root/ppu-privileged-source-install.py` (`provision` / `upgrade` /

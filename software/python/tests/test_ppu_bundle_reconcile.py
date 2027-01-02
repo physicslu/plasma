@@ -248,6 +248,7 @@ def test_a_late_engine_refuses_itself_and_writes_nothing(ppu, when):
         patch.setattr(bootstrap.subprocess, "run", lambda argv, **kw: seen.append(argv) or run(argv, **kw))
         record = lost(srv, paths, tmp, "before-lock")
     argv = next(a for a in seen if "install-bundle" in a)
+    _command, code = bootstrap._engine_command(paths.deployment_engine_script)   # whole again
     if when == "reconciled":
         act(srv, record["transaction_id"])
     elif when == "another":
@@ -257,7 +258,7 @@ def test_a_late_engine_refuses_itself_and_writes_nothing(ppu, when):
     elif when == "unreadable":
         paths.deployment_record.write_text("{")
     before = tree(paths.state_root), tree(paths.product_root)
-    done = run(argv, capture_output=True, text=True, timeout=60)
+    done = run(argv, input=code, capture_output=True, text=True, timeout=60)
     assert done.returncode == 2 and "B3_API_TRANSACTION_" in done.stderr, done
     assert (tree(paths.state_root), tree(paths.product_root)) == before
 

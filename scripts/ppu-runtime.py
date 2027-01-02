@@ -15,7 +15,9 @@ import ast
 import hashlib
 import importlib.metadata
 import importlib.util
+import io
 import json
+import marshal
 import os
 import py_compile
 import shutil
@@ -225,12 +227,23 @@ def _validate_root_code(root_code: Path) -> None:
     files = {path.relative_to(root_code).as_posix() for path in root_code.rglob("*")
              if path.is_symlink() or not path.is_dir()}
     sources = {name for name in files if name.endswith(".py")}
+    _require_bytecode_compiler("Root code")
     if not sources or files != sources | {_root_bytecode_path(name) for name in sources}:
         raise PPURuntimePackagingError("Root code bytecode does not exactly match its Python sources")
     for name in sorted(sources):
         compiled = _root_bytecode_path(name)
-        _validate_bytecode_header((root_code / compiled).read_bytes()[:16],
-                                  (root_code / name).read_bytes(), f"Root code bytecode: {compiled}")
+        payload, source = (root_code / compiled).read_bytes(), (root_code / name).read_bytes()
+        _validate_bytecode_header(payload[:16], source, f"Root code bytecode: {compiled}")
+        # The header only says which source it claims. Compile that source again
+        # and compare all of it (marshal version 2: no reference counts inside).
+        expected = marshal.dumps(compile(source, name, "exec", dont_inherit=True), 2)
+        body = io.BytesIO(payload[16:])
+        try:
+            same = marshal.dumps(marshal.load(body), 2) == expected and not body.read()
+        except (EOFError, ValueError, TypeError):
+            same = False
+        if not same:
+            raise PPURuntimePackagingError(f"Root code bytecode is not its source's: {compiled}")
 
 
 def _read_json(path: Path) -> dict[str, object]:

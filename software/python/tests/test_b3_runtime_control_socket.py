@@ -87,11 +87,12 @@ def test_production_default_socket_is_the_runtime_fixed_socket() -> None:
 
 
 def _engine_start(paths) -> list[str]:
-    """The installed Engine by name, from bytecode its source proves (#2096 P1)."""
+    """The installed Engine, its code from standard input (#2096 P1)."""
     return [sys.executable, "-c",
-            "import runpy,sys;sys.path[0]=sys.argv.pop(1);"
-            "runpy.run_module(sys.argv.pop(1),run_name='__main__',alter_sys=True)",
-            str(paths.deployment_engine_script.parent), "ppu-bootstrap-deployment"]
+            "import binascii,marshal,os,sys;del sys.argv[0];__file__=sys.argv[0];"
+            "sys.path[0]=os.path.dirname(__file__);"
+            "exec(marshal.loads(binascii.a2b_base64(sys.stdin.read())))",
+            str(paths.deployment_engine_script)]
 
 
 def test_default_argv_is_unchanged(tmp_path, monkeypatch) -> None:
