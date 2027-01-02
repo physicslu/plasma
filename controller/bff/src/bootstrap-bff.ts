@@ -21,6 +21,9 @@ const BOOTSTRAP_POST_ACTIONS = [
   /^ps-loopback$/,
   /^uploads$/,
   /^deployments$/,
+  // #2119: only the action that ends an interrupted Bundle installation; see
+  // bundleReconciliationOnly.
+  /^deployment\/reconcile$/,
   new RegExp(`^uploads/${UPLOAD_ID}/chunks$`),
   new RegExp(`^uploads/${UPLOAD_ID}/commit$`),
   // The OUTCOME_UNKNOWN acknowledgement of one PPU-scoped run.
@@ -145,6 +148,21 @@ function bootstrapActionAllowed(method: string, action: string): boolean {
   return BOOTSTRAP_POST_ACTIONS.some(pattern => pattern.test(action));
 }
 
+/**
+ * The Browser may ask only to end an interrupted Bundle installation. Any other
+ * reconciliation (the Runtime one has other fields) stays outside the Console.
+ */
+function bundleReconciliationOnly(body: ArrayBuffer): boolean {
+  try {
+    const value = JSON.parse(new TextDecoder().decode(body)) as Record<string, unknown> | null;
+    return value !== null && Object.keys(value).sort().join() === "action,explicit_request,transaction_id"
+      && value.action === "bundle.install.reconcile" && value.explicit_request === true
+      && typeof value.transaction_id === "string" && /^[0-9a-f]{32}$/.test(value.transaction_id);
+  } catch {
+    return false;
+  }
+}
+
 function programmingResourceAllowed(method: string, resource: string): boolean {
   if (method === "GET") {
     return PROGRAMMING_GET_RESOURCES.some(pattern => pattern.test(resource))
@@ -239,6 +257,12 @@ export async function relayManagerBootstrapRequest(
         return json(413, {
           ok: false,
           error: { code: "bootstrap_request_too_large", message: "Bootstrap browser request exceeds BFF limit" },
+        });
+      }
+      if (normalizedAction === "deployment/reconcile" && !bundleReconciliationOnly(body)) {
+        return json(400, {
+          ok: false,
+          error: { code: "reconciliation_not_allowed", message: "Only an interrupted Bundle installation can be ended here" },
         });
       }
     }
