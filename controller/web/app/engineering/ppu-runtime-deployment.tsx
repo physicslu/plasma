@@ -424,7 +424,7 @@ export default function PpuRuntimeDeployment({
       const text = reason instanceof Error ? reason.message : t("no response");
       // Only an answer below 500 says that the request was refused.
       setError(reason instanceof BootstrapApiError && reason.status < 500
-        ? t("RECOVERY was not cleared, and nothing was changed: {reason}", { reason: text })
+        ? t("RECOVERY was not cleared. This request changed nothing. Reason: {reason}", { reason: text })
         : t("The answer was lost ({reason}). The request is not sent again; the PPU status below is read again and decides.", { reason: text }));
     } finally {
       await refresh();
@@ -527,8 +527,12 @@ export default function PpuRuntimeDeployment({
       )}
       {interruptedInstall && (
         <section className="ppuPlatformSection" aria-labelledby="interrupted-install-heading">
-          <h4 id="interrupted-install-heading">{t("Interrupted Bundle Installation")}</h4>
-          <p className="ppuPlatformSectionNote">{t("The PPU is in RECOVERY because the result of a Bundle installation is not known. The PPU can check its own records and clear this if they prove that the installation changed nothing.")}</p>
+          <header className="ppuPlatformSectionHeader">
+            <div>
+              <h4 id="interrupted-install-heading">{t("Interrupted Bundle Installation")}</h4>
+              <p>{t("The PPU is in RECOVERY because the result of a Bundle installation is not known. The PPU can check its own records and clear this if they prove that the installation changed nothing.")}</p>
+            </div>
+          </header>
           {reconcileCandidate === interruptedInstall ? (
             <div className="ppuPlatformAlert" data-tone="warning" role="alertdialog" aria-label={t("Try to clear RECOVERY?")}>
               <strong>{t("Try to clear RECOVERY?")}</strong>

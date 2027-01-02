@@ -175,7 +175,7 @@ export const ppuZh: Record<string, string> = {
   "Platform workflow updated": "Platform 作業已更新",
   // Interrupted Bundle installation (#2119)
   "The interrupted installation was ended as failed; it had changed nothing. The PPU checks itself before it returns to IDLE. Nothing was installed again and no Job was sent.": "中斷的安裝已記錄為失敗，它沒有改動任何內容。PPU 完成自我檢查後才會回到 IDLE。沒有重新安裝，也沒有送出 Job。",
-  "RECOVERY was not cleared, and nothing was changed: {reason}": "沒有解除 RECOVERY，也沒有改動任何內容：{reason}",
+  "RECOVERY was not cleared. This request changed nothing. Reason: {reason}": "沒有解除 RECOVERY。這次操作沒有改動任何內容。原因：{reason}",
   "The answer was lost ({reason}). The request is not sent again; the PPU status below is read again and decides.": "沒有收到回應（{reason}）。系統不會重送要求，而是重新讀取下方的 PPU 狀態，並以該狀態為準。",
   "A Bundle installation was interrupted. See Interrupted Bundle Installation below.": "Bundle 安裝曾經中斷，請看下方的「中斷的 Bundle 安裝」。",
   "Interrupted Bundle Installation": "中斷的 Bundle 安裝",
