@@ -15,6 +15,8 @@ export type BootstrapDeploymentRecord = {
   updated_at_epoch_s: number;
   error: string | null;
   error_code?: string | null;
+  /** Only the record of a Bundle installation has it. */
+  fpga_load?: boolean;
   result: Record<string, unknown> | null;
 };
 
@@ -140,6 +142,9 @@ export type PlatformPsLoopbackPayload = {
 type ErrorPayload = {
   error?: { code?: string; message?: string } | string;
   message?: string;
+  /** A refused reconciliation: what the PPU could not prove. */
+  code?: string;
+  detail?: unknown;
 };
 
 export class BootstrapApiError extends Error {
@@ -196,7 +201,9 @@ async function jsonRequest<T>(url: string, init?: RequestInit): Promise<T> {
     const error = payload?.error;
     const message = typeof error === "object" && error?.message
       ? error.message
-      : payload?.message ?? `Bootstrap request failed with HTTP ${response.status}`;
+      : payload?.message ?? (payload?.code
+        ? `${payload.code}${payload.detail ? ` ${JSON.stringify(payload.detail)}` : ""}`
+        : `Bootstrap request failed with HTTP ${response.status}`);
     const code = typeof error === "object" ? error?.code : typeof error === "string" ? error : null;
     throw new BootstrapApiError(response.status, code ?? null, message);
   }
@@ -414,4 +421,29 @@ export function parseSha256Sidecar(text: string, expectedFileName: string): stri
   if (!/^[0-9a-f]{64}$/.test(digest)) throw new Error("Z2 PS Kit SHA-256 sidecar digest is invalid");
   if (fileName !== expectedFileName) throw new Error("Z2 PS Kit SHA-256 sidecar does not identify the selected kit");
   return digest;
+}
+
+const INTERRUPTED_INSTALL_CODES = ["b3_install_outcome_unreconciled", "interrupted_service_restart"];
+
+/**
+ * #2119: the transaction the operator may ask the PPU to end, or null. This
+ * only decides whether to offer it: the PPU proves that nothing was changed,
+ * or refuses. ``fpga_load`` must be exactly false: an installation that loads
+ * the FPGA stays fenced, and a Runtime update has no such field.
+ */
+export function interruptedBundleInstall(
+  operationState: PpuOperationState | null,
+  deployment: BootstrapDeploymentRecord | null,
+): string | null {
+  return operationState === "RECOVERY" && deployment?.state === "recovery_required"
+    && deployment.fpga_load === false && INTERRUPTED_INSTALL_CODES.includes(deployment.error_code ?? "")
+    ? deployment.transaction_id : null;
+}
+
+/** One explicit request, never repeated here. It installs nothing and sends no Job. */
+export function endInterruptedBundleInstall(alias: string, transactionId: string): Promise<{ ok: true }> {
+  return jsonRequest<{ ok: true }>(`${root(alias)}/deployment/reconcile`, {
+    method: "POST",
+    body: JSON.stringify({ action: "bundle.install.reconcile", transaction_id: transactionId, explicit_request: true }),
+  });
 }

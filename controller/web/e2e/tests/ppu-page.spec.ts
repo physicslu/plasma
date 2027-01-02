@@ -275,3 +275,162 @@ test("the storage warning is Chinese by default", async ({ page }, testInfo) => 
   await expect(page.getByLabel("Selected PPU", { exact: true }).getByRole("alert")).toContainText("PPU 拒絕新的 Job");
   await testInfo.attach("storage-zh", { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
 });
+
+// --- #2119: end a Bundle installation whose result was lost ---
+
+const TX = "a".repeat(32);
+const CLEAR = "Try to Clear RECOVERY";
+const interrupted = { transaction_id: TX, state: "recovery_required", upload_id: "b".repeat(32), started_at_epoch_s: 0,
+  updated_at_epoch_s: 0, error: "lost", error_code: "b3_install_outcome_unreconciled", result: null, fpga_load: false };
+const ENDED = { ...interrupted, state: "failed", error_code: "b3_install_reconciled_not_started" };
+type Answer = "ended" | "refused" | "lost";
+
+/** The PPU page whose Bootstrap status carries exactly this record. */
+async function openInterrupted(page: Page, options: { record?: object; state?: MockPpu["operationState"]; paired?: boolean; answer?: Answer } = {}) {
+  const ppu: MockPpu = { ...Z2, paired: options.paired ?? true, operationState: options.state ?? "RECOVERY", deploymentState: "recovery_required" };
+  const requests: unknown[] = [];
+  const state = { statusReads: 0, selfTest: () => { ppu.operationState = "IDLE"; }, fail: () => { ppu.operationState = "RECOVERY"; },
+    // null: the status read is lost.
+    record: (options.record ?? interrupted) as object | null };
+  // `open` owns the status route, so only its deployment record is replaced, in the page.
+  await page.addInitScript(() => {
+    const real = window.fetch;
+    window.fetch = async (input, init) => {
+      const response = await real(input, init);
+      if (!/\/registry\/[^/]+\/bootstrap$/.test(String(input)) || !response.ok) return response;
+      const body = await response.json();
+      const record = await (window as unknown as { record: () => Promise<object | null> }).record();
+      if (!record) return new Response(JSON.stringify({ ok: false, error: { message: "status lost" } }), { status: 503 });
+      body.bootstrap.deployment = record;
+      return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+    };
+  });
+  await page.exposeFunction("record", () => { state.statusReads += 1; return state.record; });
+  await open(page, [ppu]);
+  await page.route(/\/bootstrap\/deployment\/reconcile$/, async r => {
+    requests.push(r.request().postDataJSON());
+    if (options.answer === "lost") return r.abort();
+    if (options.answer === "refused") {
+      return r.fulfill(json({ ok: false, error: "deployment_reconciliation_denied", code: "RECONCILE_COORDINATOR_PAST_VERIFICATION", detail: { kind: "bundle", state: "staging" } }, 409));
+    }
+    state.record = ENDED;
+    return r.fulfill(json({ ok: true, reconciliation: { deployment: ENDED } }));
+  });
+  await expect.poll(() => state.statusReads).toBeGreaterThan(0);
+  return { requests, state };
+}
+
+test("an interrupted Bundle installation is ended after one question, with one request", async ({ page }) => {
+  const { requests, state } = await openInterrupted(page);
+  await page.getByRole("button", { name: CLEAR, exact: true }).click();
+  const question = page.getByRole("alertdialog", { name: "Try to clear RECOVERY?" });
+  await expect(question).toContainText("The Bundle is not installed again and no Job is sent again.");
+  await question.getByRole("button", { name: "Cancel" }).click();
+  await expect(question).toBeHidden();
+  expect(requests).toEqual([]);
+  await page.getByRole("button", { name: CLEAR, exact: true }).click();
+  await question.getByRole("button", { name: `Confirm: ${CLEAR}` }).click();
+  await expect(platform(page)).toContainText("The interrupted installation was ended as failed");
+  await expect(page.getByRole("button", { name: CLEAR, exact: true })).toBeHidden();
+  // The PPU returns to IDLE by its own self-test; the page follows by itself
+  // and does not send the operator to a Force Deployment meanwhile.
+  const selected = page.getByLabel("Selected PPU", { exact: true });
+  await expect(selected).toContainText("a Force Deployment is not needed for this");
+  await expect(selected).not.toContainText("requires an explicit Force Deployment");
+  await expect(page.locator("[data-operation-state=RECOVERY]")).toBeVisible();
+  state.selfTest();
+  await expect(page.locator("[data-operation-state=IDLE]")).toBeVisible({ timeout: 10_000 });
+  expect(requests).toEqual([{ action: "bundle.install.reconcile", transaction_id: TX, explicit_request: true }]);
+});
+
+// The advice to wait belongs to the ended transaction only. Each case is well
+// inside the 120 s of the wait.
+const WAIT = "a Force Deployment is not needed for this";
+const NORMAL = "requires an explicit Force Deployment";
+
+async function endAndWait(page: Page) {
+  const opened = await openInterrupted(page);
+  await page.getByRole("button", { name: CLEAR, exact: true }).click();
+  await page.getByRole("button", { name: `Confirm: ${CLEAR}` }).click();
+  const selected = page.getByLabel("Selected PPU", { exact: true });
+  await expect(selected).toContainText(WAIT);
+  return { ...opened, selected };
+}
+
+test("after IDLE a new RECOVERY shows its normal reason", async ({ page }) => {
+  const { requests, state, selected } = await endAndWait(page);
+  state.selfTest();
+  await expect(page.locator("[data-operation-state=IDLE]")).toBeVisible({ timeout: 10_000 });
+  await expect(selected).not.toContainText(WAIT);
+  await expect(selected).not.toContainText(NORMAL, { timeout: 20_000 }); // the Fleet has seen IDLE too
+  // The deployment record is still the ended one: only IDLE tells the two apart.
+  state.fail();
+  await expect(page.locator("[data-operation-state=RECOVERY]")).toBeVisible({ timeout: 20_000 });
+  await expect(selected).toContainText(NORMAL);
+  await expect(selected).not.toContainText(WAIT);
+  expect(requests).toHaveLength(1);
+});
+
+test("another transaction in RECOVERY ends the wait", async ({ page }) => {
+  const { requests, state, selected } = await endAndWait(page);
+  state.record = { ...interrupted, transaction_id: "c".repeat(32), error_code: "coordinator_result_unreconciled" };
+  await expect(selected).toContainText(NORMAL, { timeout: 10_000 });
+  await expect(selected).not.toContainText(WAIT);
+  // The ended record coming back does not start the wait again.
+  state.record = ENDED;
+  const reads = state.statusReads;
+  await page.getByRole("button", { name: "Refresh", exact: true }).first().click();
+  await expect.poll(() => state.statusReads).toBeGreaterThan(reads);
+  await expect(selected).toContainText(NORMAL);
+  await expect(selected).not.toContainText(WAIT);
+  expect(requests).toHaveLength(1);
+});
+
+test("a lost status ends the wait, also when the same record returns", async ({ page }) => {
+  const { requests, state, selected } = await endAndWait(page);
+  state.record = null;
+  await expect(selected).toContainText(NORMAL, { timeout: 10_000 });
+  await expect(selected).not.toContainText(WAIT);
+  state.record = ENDED;
+  await expect(page.locator("[data-operation-state=RECOVERY]")).toBeVisible({ timeout: 10_000 });
+  await expect(selected).toContainText(NORMAL);
+  await expect(selected).not.toContainText(WAIT);
+  expect(requests).toHaveLength(1);
+});
+
+test("a refusal shows the PPU's reason and keeps RECOVERY", async ({ page }) => {
+  const { requests } = await openInterrupted(page, { answer: "refused" });
+  await page.getByRole("button", { name: CLEAR, exact: true }).click();
+  await page.getByRole("button", { name: `Confirm: ${CLEAR}` }).click();
+  await expect(platform(page).getByRole("alert").first()).toContainText("RECONCILE_COORDINATOR_PAST_VERIFICATION");
+  await expect(platform(page).getByRole("alert").first()).toContainText("staging");
+  await expect(page.locator("[data-operation-state=RECOVERY]")).toBeVisible();
+  expect(requests).toHaveLength(1);
+});
+
+test("a lost answer is not sent again: the status is read and decides", async ({ page }) => {
+  const { requests, state } = await openInterrupted(page, { answer: "lost" });
+  await page.getByRole("button", { name: CLEAR, exact: true }).click();
+  const reads = state.statusReads;
+  await page.getByRole("button", { name: `Confirm: ${CLEAR}` }).click();
+  await expect(platform(page)).toContainText("The request is not sent again");
+  expect(state.statusReads).toBeGreaterThan(reads);
+  await expect(page.getByRole("button", { name: CLEAR, exact: true })).toBeEnabled();
+  expect(requests).toHaveLength(1);
+});
+
+for (const [name, options, shown] of [
+  ["a restarted Bootstrap", { record: { ...interrupted, error_code: "interrupted_service_restart" } }, true],
+  ["an FPGA load", { record: { ...interrupted, fpga_load: true } }, false],
+  ["a Runtime update", { record: { ...interrupted, error_code: "interrupted_service_restart", fpga_load: undefined } }, false],
+  ["another error", { record: { ...interrupted, error_code: "coordinator_result_unreconciled" } }, false],
+  ["an ended installation", { record: { ...interrupted, state: "failed" } }, false],
+  ["a PPU that is IDLE", { state: "IDLE" }, false],
+  ["a PPU that is not paired", { paired: false }, false],
+] as Array<[string, Parameters<typeof openInterrupted>[1], boolean]>) {
+  test(`${shown ? "offered" : "not offered"}: ${name}`, async ({ page }) => {
+    await openInterrupted(page, options);
+    await expect(page.getByLabel("Selected PPU", { exact: true })).toContainText("Operation State");
+    await expect(page.getByRole("button", { name: CLEAR, exact: true })).toHaveCount(shown ? 1 : 0);
+  });
+}
