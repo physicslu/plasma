@@ -51,7 +51,7 @@ ppus:
 
 `poll_interval_s` controls background fleet observation cadence and defaults to 2 seconds. Client request frequency does not multiply outbound PPU polling.
 
-While a PPU has open work (a Run to finish or an ACK to send) and its last read was good, it is read every second, or every `poll_interval_s` if that is shorter. Such a read is one `GET /api/node`. Any bad answer, another PPU ID or another topology runs the full read at once; no answer at all is judged after one request timeout, as before. All other PPUs keep `poll_interval_s`; their rows then keep the time of their own last read (#2096).
+While a PPU has open work (a Run to finish or an ACK to send) and its last read was good, it is read every second, or every `poll_interval_s` if that is shorter. Such a read is one `GET /api/node`. Any bad answer, another PPU ID or another topology (facility, model, Site counts, Site IDs or which Sites are enabled) runs the full read at once. No answer at all is judged after one request timeout, as before. A bad answer that took longer than one second is judged by itself, so silence after it is not found later than `poll_interval_s` and one request timeout after the last good read. All other PPUs keep `poll_interval_s`; their rows then keep the time of their own last read (#2096).
 
 A round ends when its slowest PPU answered or timed out. Until then, a healthy PPU with open work is read again, one second (or a shorter `poll_interval_s`) after its last read ended, so a PPU that does not answer does not delay the Job results of the others (#2024 F7). There is never more than one read of a PPU at a time, and a PPU whose last read failed waits for the next round.
 

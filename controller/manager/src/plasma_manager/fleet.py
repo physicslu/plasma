@@ -19,6 +19,7 @@ PPU_FLEET_CONTRACT_VERSION = "1"
 #: A PPU with open work is read this often (never slower than configured): the
 #: end of a Job is learned only from these reads.
 OPEN_WORK_INTERVAL_S = 1.0
+_IDENTITY = ("ppu_id", "facility_id", "model", "site_count", "enabled_site_count")
 
 ClientFactory = Callable[[str, float], Any]
 RegistryProvider = Callable[[], tuple[PPURegistryEntry, ...]]
@@ -48,8 +49,9 @@ class FleetAggregator:
         # Whether this Manager still waits for a Run or owes an ACK there.
         # Not wired yet means not known, which is never IDLE.
         self.open_work: Callable[[str], bool] | None = None
-        #: PPU identity of each last good read: what one ``node`` read may follow.
-        self._good_rounds: dict[str, str] = {}
+        #: Identity and topology of each last good read: one ``node`` read may
+        #: follow only while they are the same.
+        self._good_rounds: dict[str, tuple] = {}
         #: Last row of each PPU: what an early round shows for those not due.
         self._rows: dict[str, tuple[float, dict[str, Any]]] = {}
         #: When the observer hook last ran: its ACK retries keep their pace.
@@ -279,7 +281,8 @@ class FleetAggregator:
                 if (not result["contract_compatible"] or result["errors"]
                         or not self._working(entry.endpoint)):
                     continue
-                left = ended + self._work_interval_s() - now
+                left = ended - now + (self._work_interval_s() if self._one_request(entry.endpoint)
+                                      else self.config.poll_interval_s)
                 if left <= 0:
                     latest[index] = executor.submit(read, entry)
                 else:
@@ -321,17 +324,23 @@ class FleetAggregator:
                 # After a good full round one ``node`` read says all a Job lane
                 # needs. Anything but a good answer runs the full round below, in
                 # this round; no answer at all is judged now, after one timeout.
+                # A bad answer that took so long that a silent full round would end
+                # later than ``poll_interval_s`` and one timeout is judged now too.
                 started_at = monotonic()
                 try:
                     _, node = client.node()
                     self._validate_node(node)
-                    if isinstance(node.get("sites"), list) and node["ppu"]["ppu_id"] == good:
-                        return self._good_round(entry, result, node, node, started_at)
+                    self._validate_status(node, node)
+                    if self._topology(node) != good:
+                        raise PPUHTTPError("PPU identity or topology changed")
+                    return self._good_round(entry, result, node, node, started_at)
                 except PPUTransportError:
                     result["transport_state"] = "unreachable"
                     raise
                 except PPUHTTPError:
-                    pass
+                    if (monotonic() - started_at
+                            > self.config.poll_interval_s - self._work_interval_s()):
+                        raise
             if known is not None and self.open_work is not None and not working:
                 try:
                     answer = client.readiness()
@@ -426,8 +435,15 @@ class FleetAggregator:
                       execution_state="ready", contract_compatible=True,
                       ppu=dict(node["ppu"]), sites=list(status["sites"]),
                       operation_state=status["ppu"].get("operation_state"))
-        self._good_rounds[entry.endpoint] = node["ppu"]["ppu_id"]
+        if status is node:      # an older PPU has no Sites in ``node``: always full rounds
+            self._good_rounds[entry.endpoint] = self._topology(node)
         return result
+
+    @staticmethod
+    def _topology(node: dict[str, Any]) -> tuple:
+        """What a validated ``node`` says the PPU is, without its moving state."""
+        return (*(node["ppu"][key] for key in _IDENTITY),
+                tuple((site["site_id"], site.get("enabled")) for site in node["sites"]))
 
     @staticmethod
     def _validate_node(node: dict[str, Any]) -> None:
@@ -466,7 +482,7 @@ class FleetAggregator:
         sites = status.get("sites")
         if not isinstance(ppu, dict) or not isinstance(sites, list):
             raise PPUHTTPError("/api/status is missing canonical PPU/Site topology")
-        for key in ("ppu_id", "facility_id", "model", "site_count", "enabled_site_count"):
+        for key in _IDENTITY:
             if ppu.get(key) != node["ppu"].get(key):
                 raise PPUHTTPError(f"/api/node and /api/status disagree on ppu.{key}")
         if len(sites) != node["ppu"]["site_count"]:

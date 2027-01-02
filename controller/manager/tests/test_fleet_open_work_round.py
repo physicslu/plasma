@@ -24,6 +24,7 @@ class PPUs:
     def __init__(self, count=1, *, interval=2.0, timeout=10.0, working=(0,)):
         self.paths = [[] for _ in range(count)]
         self.working, self.fail, self.ppu_id, self.sites = set(working), {}, "p", 1
+        self.says, self.rows, self.delay = {}, None, lambda path: None
         outer = self
 
         class Client:
@@ -32,6 +33,7 @@ class PPUs:
 
             def ask(self, path, answer):
                 outer.paths[self.n].append(path)
+                outer.delay(path)
                 failure = outer.fail.get((self.n, path), outer.fail.get(self.n))
                 if isinstance(failure, Exception):
                     raise failure
@@ -51,8 +53,8 @@ class PPUs:
                     "manager_required": False,
                     "ppu": {"ppu_id": f"{outer.ppu_id}{self.n}", "facility_id": "f", "model": "m",
                             "site_count": outer.sites, "enabled_site_count": 1,
-                            "operation_state": "IDLE", "revision": "r"},
-                    "sites": [{"site_id": 1, "enabled": True, "state": "idle"}]})
+                            "operation_state": "IDLE", "revision": "r", **outer.says},
+                    "sites": outer.rows or [{"site_id": 1, "enabled": True, "state": "idle"}]})
 
         self.source = FleetAggregator(ManagerConfig(
             poll_interval_s=interval, request_timeout_s=timeout,
@@ -122,6 +124,75 @@ def test_another_ppu_or_topology_behind_the_endpoint_is_never_taken_from_one_req
     assert seen == [["node", *FULL]] and "Site count disagrees" in item["errors"][0]
 
 
+def site(n, enabled=True):
+    return {"site_id": n, "enabled": enabled, "state": "idle"}
+
+
+@pytest.mark.parametrize("says, rows", [
+    ({"site_count": 2}, [site(1), site(2)]),
+    ({"site_count": 2, "enabled_site_count": 2}, [site(1), site(2)]),
+    ({"model": "other"}, None),
+    ({"facility_id": "other"}, None),
+    ({"enabled_site_count": 0}, [site(1, False)]),
+    ({}, [site(2)]),
+])
+def test_a_consistent_change_of_the_same_ppu_is_read_in_full(says, rows):
+    """Every answer is valid in itself and keeps the PPU ID; only the topology is another."""
+    ppus = PPUs()
+    ppus.round()
+    assert ppus.round()[1] == [["node"]]
+    ppus.says, ppus.rows = says, rows
+    [item], seen = ppus.round()
+    assert seen == [["node", *FULL]] and item["errors"] == []
+    assert item["sites"] == (rows or [site(1)]) and says.items() <= item["ppu"].items()
+    assert ppus.round() == ([item], [["node"]])  # the new topology is the known one now
+
+
+def test_a_moving_state_is_not_another_topology():
+    ppus = PPUs()
+    ppus.round()
+    ppus.says = {"operation_state": "PROGRAMMING", "revision": "s"}
+    ppus.rows = [{**site(1), "state": "program", "latest_job": {"job_id": "j"}}]
+    [item], seen = ppus.round()
+    assert seen == [["node"]] and item["operation_state"] == "PROGRAMMING"
+
+
+@pytest.mark.parametrize("bad", [PPUHTTPError("HTTP 503"), (200, {"ok": False}), "topology"])
+@pytest.mark.parametrize("took, seen, ends", [
+    (0.9, ["node", "live"], 10.9),               # quick: the full round, here without an answer
+    (1.1, ["node"], 1.1),                        # slow: judged by this answer, as a bad node is today
+    (9.9, ["node"], 9.9)])
+def test_a_slow_bad_answer_before_silence_keeps_the_12_s(monkeypatch, bad, took, seen, ends):
+    """Last good read, 1 s pause, this round: never later than 2 s + one timeout of 10 s."""
+    ppus, clock = PPUs(), [100.0]
+    monkeypatch.setattr("plasma_manager.fleet.monotonic", lambda: clock[0])
+    ppus.round()
+    pause = ppus.source.next_round_s()
+    if bad == "topology":
+        ppus.says = {"model": "other"}
+    else:
+        ppus.fail[0, "node"] = bad
+    ppus.fail[0, "live"] = PPUTransportError("timed out")
+    ppus.delay = lambda path: clock.__setitem__(0, clock[0] + {"node": took, "live": 10.0}[path])
+    start = clock[0]
+    [item], paths = ppus.round()
+    assert paths == [seen] and item["errors"] and item["contract_compatible"] is False
+    assert clock[0] - start == pytest.approx(ends) and pause + clock[0] - start <= 12.0
+    assert ppus.source.next_round_s() == 2.0     # no early round and no single request after it
+    ppus.delay = lambda path: None
+    assert ppus.round()[1] == [["live"]]
+
+
+def test_the_full_round_keeps_its_own_limits(monkeypatch):
+    """Not changed: a full round judges each request alone, so slow answers add up as before."""
+    ppus, clock = PPUs(working=()), [100.0]
+    monkeypatch.setattr("plasma_manager.fleet.monotonic", lambda: clock[0])
+    ppus.fail[0, "node"] = PPUTransportError("timed out")
+    ppus.delay = lambda path: clock.__setitem__(0, clock[0] + {"live": 9.0, "ready": 9.0, "node": 10.0}[path])
+    [item], seen = ppus.round()
+    assert seen == [FULL] and item["errors"] and clock[0] == pytest.approx(128.0)
+
+
 def test_only_working_ppus_are_read_earlier_and_the_others_keep_their_pace():
     ppus = PPUs(4, working=(1, 2))
     ppus.fail[2] = PPUTransportError("down")     # working, but its reads fail
@@ -150,7 +221,7 @@ def test_the_manager_as_it_is_wired_reads_sooner(tmp_path):
         ppus=(PPURegistryEntry(endpoint="http://ppu-0"),)), request)
     assert poller._pause_s() == 2.0
     request.aggregator.open_work = lambda _endpoint: True
-    request.aggregator._good_rounds["http://ppu-0"] = "p0"
+    request.aggregator._good_rounds["http://ppu-0"] = ("p0",)
     assert poller._pause_s() == OPEN_WORK_INTERVAL_S
 
 
