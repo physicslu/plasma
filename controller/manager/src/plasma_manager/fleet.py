@@ -240,7 +240,7 @@ class FleetAggregator:
         if (known is None or self._one_request(entry.endpoint)
                 or monotonic() - known[0] >= 0.75 * self.config.poll_interval_s):
             return None
-        return {**known[1], "alias": entry.alias, "errors": list(known[1]["errors"])}
+        return {**known[1], "alias": entry.alias, "errors": list(known[1]["errors"]), "not_read": True}
 
     def _poll_round(self, executor: ThreadPoolExecutor,
                     entries: tuple[PPURegistryEntry, ...]) -> list[dict[str, Any]]:

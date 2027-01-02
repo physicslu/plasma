@@ -13,7 +13,9 @@ import pytest
 from plasma_manager.client import PPUHTTPError, PPUTransportError
 from plasma_manager.config import ManagerConfig, PPURegistryEntry
 from plasma_manager.fleet import OPEN_WORK_INTERVAL_S, PPU_FLEET_CONTRACT_VERSION, FleetAggregator
+from plasma_manager.observation import FleetObservationStore
 from plasma_manager.poller import FleetPoller
+from plasma_manager.server import ManagerRequest, configure_manager_request
 
 FULL = ["live", "ready", "node"]
 
@@ -127,7 +129,8 @@ def test_only_working_ppus_are_read_earlier_and_the_others_keep_their_pace():
     first, _seen = ppus.round()
     assert ppus.source.next_round_s() == OPEN_WORK_INTERVAL_S == 1.0
     early, seen = ppus.round()
-    assert seen == [[], ["node"], [], []] and early == first
+    assert seen == [[], ["node"], [], []]
+    assert [item.pop("not_read", False) for item in early] == [True, False, True, True] and early == first
     now = time.monotonic() - 1.6
     ppus.source._rows = {key: (now, row) for key, (_at, row) in ppus.source._rows.items()}
     ppus.source.next_round_s()
@@ -137,6 +140,33 @@ def test_only_working_ppus_are_read_earlier_and_the_others_keep_their_pace():
     assert ppus.source.next_round_s() == 2.0
     assert ppus.round()[1][1] == FULL            # the work ended: full, then IDLE rounds
     assert ppus.round()[1][1] == ["ready"]
+
+
+def test_the_manager_as_it_is_wired_reads_sooner(tmp_path):
+    """The poller of the product asks the observation store, not the aggregator."""
+    request = type("Request", (ManagerRequest,), {})
+    poller = configure_manager_request(ManagerConfig(
+        poll_interval_s=2.0, registry_state_path=tmp_path / "registry.json",
+        ppus=(PPURegistryEntry(endpoint="http://ppu-0"),)), request)
+    assert poller._pause_s() == 2.0
+    request.aggregator.open_work = lambda _endpoint: True
+    request.aggregator._good_rounds["http://ppu-0"] = "p0"
+    assert poller._pause_s() == OPEN_WORK_INTERVAL_S
+
+
+def test_a_row_that_was_not_read_keeps_the_time_of_its_read():
+    ppus = PPUs(2, working=(0,))
+    store = FleetObservationStore(ppus.source)
+    def seen():
+        items = store.fleet_snapshot()["ppus"]
+        assert all("not_read" not in item and item["observation"]["state"] == "current" for item in items)
+        return [item["observation"]["last_success_at"] for item in items]
+    first = seen()
+    assert store.next_round_s() == OPEN_WORK_INTERVAL_S
+    early = seen()
+    assert early[0] > first[0] and early[1] == first[1]
+    later = seen()                               # a normal round reads everybody
+    assert later[1] > early[1]
 
 
 def test_a_configured_interval_below_the_work_interval_stays():
