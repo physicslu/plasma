@@ -18,6 +18,7 @@ import importlib.util
 import json
 import os
 import shutil
+import subprocess
 import sys
 import uuid
 from pathlib import Path
@@ -74,8 +75,8 @@ def _imports(path: Path) -> set[str]:
 
 
 def test_root_modules_import_only_stdlib_and_their_pinned_closure():
-    pinned = {rel[:-3].replace("/", ".") for rel in verifier.CODE_FILES if rel.startswith("pl/")}
-    for rel in sorted(r for r in verifier.CODE_FILES if r.startswith("pl/")):
+    pinned = {rel[:-3].replace("/", ".") for rel in verifier.CODE_SOURCES if rel.startswith("pl/")}
+    for rel in sorted(r for r in verifier.CODE_SOURCES if r.startswith("pl/")):
         for name in _imports(ROOT / rel):
             top = name.split(".")[0]
             assert top in sys.stdlib_module_names or name in pinned, (rel, name)
@@ -128,7 +129,7 @@ def test_runtime_deploy_installs_the_one_verifiable_root_tree(tmp_path, monkeypa
     stale.write_bytes(b"left by an earlier import")
     result = _coordinator(tmp_path, FullCopyInstaller()).execute(_request(tmp_path))
     assert result["result"] == "PASS"
-    assert not stale.parent.exists()
+    assert not stale.exists()
     assert _verify(code_root, monkeypatch)["status"] == "VERIFIED_NOT_EXECUTED"
     released = _released_root_code()
     assert json.loads((code_root / MANIFEST).read_text())["files"] == released
@@ -272,7 +273,8 @@ def _seed_pinned_old_closure(tmp_path) -> Path:
     for relative in sorted(verifier.CODE_FILES):
         target = code_root / relative
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes((ROOT / relative).read_bytes() + b"\n# previous release\n")
+        target.write_bytes((ROOT / relative).read_bytes() + b"\n# previous release\n"
+                           if relative in verifier.CODE_SOURCES else b"previous bytecode")
         target.chmod(0o644)
     for directory in (code_root, *(p for p in code_root.rglob("*") if p.is_dir())):
         directory.chmod(0o755)  # as a root-owned tree (test umask may be 002)
@@ -583,10 +585,8 @@ def test_b2_parser_refuses_an_unverified_root_tree_before_import(tmp_path, monke
         (tree / "pl/hil/sitecustomize.py").write_text("import os\n")
         (tree / "pl/hil/sitecustomize.py").chmod(0o644)
     elif case == "stale_bytecode":
-        (tree / "pl/hil/__pycache__").mkdir(mode=0o755)
-        (tree / "pl/hil/__pycache__").chmod(0o755)
-        (tree / "pl/hil/__pycache__/fpga_image_guard.cpython-312.pyc").write_bytes(b"stale")
-        (tree / "pl/hil/__pycache__/fpga_image_guard.cpython-312.pyc").chmod(0o644)
+        (tree / "pl/hil/__pycache__/fpga_image_guard.cpython-310.pyc").write_bytes(b"stale")
+        (tree / "pl/hil/__pycache__/fpga_image_guard.cpython-310.pyc").chmod(0o644)
     with pytest.raises(b2.FpgaQualificationDenied, match=f"FPGA_ROOT_CODE_UNVERIFIED:.*{code}"):
         b2.load_root_manifest_parser()
     assert "pl.hil.fpga_image_root" not in sys.modules
@@ -604,7 +604,7 @@ def test_b2_parser_is_never_a_cached_module_of_an_earlier_tree(tmp_path, monkeyp
     assert second is not first
     assert sys.modules["pl.hil.fpga_image_admission"].B2_RELEASE_MARK == 2
     assert Path(second.__file__) == tree / "pl/hil/fpga_image_root.py"
-    assert not list(tree.rglob("__pycache__"))
+    assert set(_tree(tree)) == verifier.CODE_FILES | {MANIFEST}
 
 
 def test_b2_parser_refuses_a_tree_replaced_while_it_was_imported(tmp_path, monkeypatch):
@@ -687,12 +687,99 @@ def test_root_refuses_stale_bytecode_in_its_tree(tmp_path, monkeypatch):
     code_root = _seed_pinned_old_closure(tmp_path)
     root = _root_module()
     _host_verifier(root, monkeypatch)
-    (code_root / "pl/hil/__pycache__").mkdir()
-    (code_root / "pl/hil/__pycache__").chmod(0o755)
-    (code_root / "pl/hil/__pycache__/fpga_image_guard.cpython-312.pyc").write_bytes(b"stale")
-    (code_root / "pl/hil/__pycache__/fpga_image_guard.cpython-312.pyc").chmod(0o644)
+    (code_root / "pl/hil/__pycache__/fpga_image_guard.cpython-310.pyc").write_bytes(b"stale")
+    (code_root / "pl/hil/__pycache__/fpga_image_guard.cpython-310.pyc").chmod(0o644)
     with pytest.raises(root.ImageDeploymentDenied, match="EXTRA_FILE_DENIED"):
         root.verify_code_closure(code_root)
+
+
+# ------------------------------------------ #2096 P1: release-built bytecode
+
+
+needs_python_312 = pytest.mark.skipif(sys.version_info[:2] != (3, 12), reason="the Root's Python")
+
+
+def _root_import(tree: Path) -> str:
+    """Import the Root modules as Site admission does; returns Python's own trace."""
+    probe = ("import sys; sys.path.insert(0, sys.argv[1]); sys.path.insert(1, sys.argv[1] + '/software/python');"
+             "from pl.hil import fpga_image_guard, fpga_image_root; import plasma_interfaces.linux_mmio")
+    done = subprocess.run([sys.executable, "-I", "-B", "-v", "-c", probe, str(tree)],
+                          capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr[-500:]
+    return done.stderr
+
+
+@needs_python_312
+def test_the_root_starts_from_the_pinned_bytecode_but_never_from_an_outdated_one(tmp_path, monkeypatch):
+    tree = tmp_path / "fpga-root"
+    shutil.copytree(real_control_plane()[1] / "root-code", tree)
+    pin_root_tree(tree)
+    before = _tree(tree)
+    trace = _root_import(tree)
+    for source in verifier.CODE_SOURCES:
+        assert f"code object from '{tree / verifier.bytecode_path(source)}'" in trace, source
+    assert _tree(tree) == before                       # -B: nothing is written
+    guard = tree / "pl/hil/fpga_image_guard.py"
+    times = guard.stat()
+    guard.write_bytes(guard.read_bytes().replace(b"import", b"import ", 1))
+    os.utime(guard, ns=(times.st_atime_ns, times.st_mtime_ns))
+    trace = _root_import(tree)                         # the source decides, not a time
+    assert f"code object from '{tree / verifier.bytecode_path('pl/hil/fpga_image_guard.py')}'" not in trace
+    with pytest.raises(verifier.PrivilegedSourceDenied, match="HASH_MISMATCH"):
+        _verify(tree, monkeypatch)
+
+
+@pytest.mark.parametrize(("change", "code"), [
+    ("changed", "HASH_MISMATCH"), ("missing", "INVENTORY_MISMATCH"), ("unpinned", "MANIFEST_INVALID")])
+def test_root_bytecode_is_pinned_like_its_source(tmp_path, monkeypatch, change, code):
+    tree = tmp_path / "fpga-root"
+    shutil.copytree(real_control_plane()[1] / "root-code", tree)
+    pin_root_tree(tree)
+    assert _verify(tree, monkeypatch)["code_files"] == 2 * len(verifier.CODE_SOURCES)
+    relative = verifier.bytecode_path("pl/hil/fpga_image_root.py")
+    if change == "changed":
+        (tree / relative).write_bytes((tree / relative).read_bytes()[:-1] + b"?")
+    elif change == "missing":
+        (tree / relative).unlink()
+    else:
+        manifest = json.loads((tree / MANIFEST).read_text())
+        del manifest["files"][relative]
+        (tree / MANIFEST).write_text(json.dumps(manifest))
+    with pytest.raises(verifier.PrivilegedSourceDenied, match=code):
+        _verify(tree, monkeypatch)
+
+
+@pytest.mark.parametrize("fails", [True, False])
+def test_an_older_release_without_bytecode_installs_and_rolls_back(tmp_path, monkeypatch, fails):
+    """The release before #2096 P1 pins only sources. A failed downgrade must
+    bring the pinned bytecode back, or the Root would refuse its own tree."""
+    from . import test_ppu_bootstrap_deployment as release_fixture
+    _seed_device(tmp_path)
+    code_root = _seed_pinned_old_closure(tmp_path)
+    before = _tree(code_root)
+    shipped, load = release_fixture.release_with_root_code, deployment._root_code_verifier
+
+    def without_bytecode(extract_to):
+        root = shipped(extract_to)
+        for cache in list((root / "runtime/root-code").rglob("__pycache__")):
+            shutil.rmtree(cache)
+        return root
+
+    def older_verifier(plane):
+        module = load(plane)
+        module.CODE_FILES = module.CODE_SOURCES
+        return module
+    monkeypatch.setattr(release_fixture, "release_with_root_code", without_bytecode)
+    monkeypatch.setattr(deployment, "_root_code_verifier", older_verifier)
+    coordinator = _coordinator(tmp_path, FullCopyInstaller(fail_install=fails))
+    if fails:
+        with pytest.raises(deployment.DeploymentError, match="restored"):
+            coordinator.execute(_request(tmp_path))
+        assert _tree(code_root) == before
+        assert _verify(code_root, monkeypatch)["status"] == "VERIFIED_NOT_EXECUTED"
+    else:
+        assert coordinator.execute(_request(tmp_path))["result"] == "PASS"
+        assert set(_tree(code_root)) == verifier.CODE_SOURCES | {MANIFEST}
 
 
 # ----------------------------- D-1: Root code changes reuse owner authorization

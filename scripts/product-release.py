@@ -64,6 +64,13 @@ FORBIDDEN_PATH_SEGMENTS = {
     "tests",
     "venv",
 }
+# The only bytecode a release may carry in ``__pycache__``: the pinned Root code
+# closure's, which ppu-runtime.py has proven against its sources. Exact payload paths.
+ROOT_CODE_BYTECODE = frozenset(
+    f"root-code/{folder}/__pycache__/{name}.cpython-312.pyc"
+    for folder, names in (("pl/hil", ("fpga_image_root", "fpga_image_guard", "fpga_image_admission")),
+                          ("software/python/plasma_interfaces", ("__init__", "linux_mmio")))
+    for name in names)
 FORBIDDEN_SECRET_BASENAMES = {
     ".env",
     "credentials.json",
@@ -212,6 +219,9 @@ def _validate_payload_relative_path(relative: Path) -> str:
     pure = _validate_relative_posix_path(relative_text)
     lowered_parts = {part.casefold() for part in pure.parts}
     forbidden = lowered_parts & FORBIDDEN_PATH_SEGMENTS
+    if relative_text in ROOT_CODE_BYTECODE or relative_text in {
+            path.rpartition("/")[0] for path in ROOT_CODE_BYTECODE}:
+        forbidden.discard("__pycache__")
     if forbidden:
         raise ReleaseError(
             f"payload path contains build/development-only segment {sorted(forbidden)[0]!r}: "

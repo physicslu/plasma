@@ -25,13 +25,16 @@ def fixture(tmp_path, monkeypatch):
     root.mkdir(mode=0o700)
     checksums = {}
     for rel in sorted(source.CODE_FILES):
-        src = ROOT / rel
+        src = ROOT / rel if rel in source.CODE_SOURCES else None
         target = root / rel
         directory = root
         for part in Path(rel).parts[:-1]:
             directory /= part
             directory.mkdir(mode=0o700, exist_ok=True)
-        shutil.copyfile(src, target)
+        if src is None:
+            target.write_bytes(b"release-built bytecode")
+        else:
+            shutil.copyfile(src, target)
         target.chmod(0o644)
         checksums[rel] = hashlib.sha256(target.read_bytes()).hexdigest()
     manifest = root / source.MANIFEST

@@ -93,3 +93,27 @@ def test_ppu_release_builds_and_verifies_linux_armv7l_artifact(tmp_path: Path) -
         with pytest.raises(consumer.AcceptanceError, match="requires archive"):
             consumer._build_release(ROOT, tmp_path / "incomplete", Path(sys.executable),
                                     git_sha, PRODUCT_VERSION, release_artifact=artifact)
+
+
+def test_a_release_carries_only_the_root_closures_proven_bytecode(tmp_path: Path) -> None:
+    runtime_dir = tmp_path / "runtime"
+    runtime.build_runtime(repo_root=ROOT, output_dir=runtime_dir)
+    verifier = _load(ROOT / "ps/root/ppu_privileged_source.py", "ppu_release_root_verifier")
+    assert product_release.ROOT_CODE_BYTECODE == {
+        "root-code/" + verifier.bytecode_path(name) for name in verifier.CODE_SOURCES}
+    root_code = runtime_dir / "root-code"
+    assert {p.relative_to(root_code).as_posix() for p in root_code.rglob("*") if p.is_file()} == verifier.CODE_FILES
+    for stray in ("root-code/pl/hil/__pycache__/other.cpython-312.pyc", "root-code/pl/__pycache__/x.pyc",
+                  "control-plane/__pycache__/ppu_asset_set.cpython-312.pyc", "ppu/__pycache__"):
+        with pytest.raises(product_release.ReleaseError, match="development-only segment"):
+            product_release._validate_payload_relative_path(Path(stray))
+    compiled = root_code / verifier.bytecode_path("pl/hil/fpga_image_root.py")
+    good = compiled.read_bytes()
+    for bad, message in ((good[:4] + b"\x01" + good[5:], "not checked-hash"),
+                         (good[:8] + bytes(8) + good[16:], "does not match its source")):
+        compiled.write_bytes(bad)
+        with pytest.raises(runtime.PPURuntimePackagingError, match=message):
+            runtime.validate_runtime(runtime_dir)
+    compiled.unlink()
+    with pytest.raises(runtime.PPURuntimePackagingError, match="does not exactly match"):
+        runtime.validate_runtime(runtime_dir)

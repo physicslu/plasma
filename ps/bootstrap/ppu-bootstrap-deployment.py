@@ -2949,10 +2949,15 @@ class DeploymentCoordinator:
                                                        0o600 if name == ROOT_CODE_MANIFEST else 0o644)
             }
             # A replacement can drop previously installed files. Retain their
-            # prior bytes too, excluding unpinned bytecode.
+            # prior bytes too, excluding bytecode its own manifest did not pin.
+            try:
+                pinned = set(json.loads((root_code / ROOT_CODE_MANIFEST).read_bytes())["files"])
+            except (OSError, ValueError, KeyError, TypeError):
+                pinned = set()
             code_entries = capture(root_code, target / "root-code",
                                    set(expected) | {name for name in present
-                                                    if "__pycache__" not in Path(name).parts},
+                                                    if "__pycache__" not in Path(name).parts
+                                                    or name in pinned},
                                    retained=expected if not root_changes else None)
             index = {"schema": CONTROL_PLANE_SNAPSHOT_SCHEMA, "transaction_id": transaction_id,
                      "install_root": str(install_root), "entries": entries,
@@ -3122,7 +3127,7 @@ class DeploymentCoordinator:
                 current.chmod(0o755)
             _write_private_atomic(target / relative, payload, 0o644)
         # Anything not in this closure goes: a file an earlier closure had
-        # (snapshotted) and bytecode, never pinned (the Root runs with -B).
+        # (snapshotted) and bytecode it does not pin (the Root runs with -B).
         for path in sorted(target.rglob("*"), reverse=True):
             relative = path.relative_to(target).as_posix()
             if path.is_dir() and not path.is_symlink():
@@ -3180,7 +3185,9 @@ class DeploymentCoordinator:
                         payload = (store / relative).read_bytes()
                         if hashlib.sha256(payload).hexdigest() != entry.get("sha256"):
                             raise DeploymentError("snapshot copy digest mismatch")
-                        path.parent.mkdir(parents=True, exist_ok=True)
+                        if not path.parent.is_dir():
+                            path.parent.mkdir(parents=True, exist_ok=True)
+                            path.parent.chmod(0o755)  # the Root refuses a group-writable one
                         _write_private_atomic(path, payload, int(entry["mode"]) & 0o7777)
                         if sys.platform != "win32":
                             info = path.lstat()

@@ -20,13 +20,23 @@ from pathlib import Path
 CODE_ROOT = Path("/opt/plasma/privileged/fpga-root")
 MANIFEST = ".plasma-privileged-code.json"
 SCHEMA = "plasma.ppu.privileged-code.v1"
-CODE_FILES = frozenset({
+CODE_SOURCES = frozenset({
     "pl/hil/fpga_image_root.py",
     "pl/hil/fpga_image_guard.py",
     "pl/hil/fpga_image_admission.py",
     "software/python/plasma_interfaces/__init__.py",
     "software/python/plasma_interfaces/linux_mmio.py",
 })
+
+
+def bytecode_path(relative: str) -> str:
+    """Where the Root's Python 3.12 looks for the bytecode of one source."""
+    folder, _, name = relative.rpartition("/")
+    return f"{folder}/__pycache__/{name[:-3]}.cpython-312.pyc"
+
+
+# Every source and its release-built, checked-hash bytecode, all pinned alike.
+CODE_FILES = CODE_SOURCES | {bytecode_path(relative) for relative in CODE_SOURCES}
 HEX64 = re.compile(r"[0-9a-f]{64}\Z")
 
 
