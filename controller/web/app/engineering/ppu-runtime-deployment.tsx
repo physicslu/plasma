@@ -115,10 +115,10 @@ export default function PpuRuntimeDeployment({
         if (identity.ppu_id) setPpuId(current => current || identity.ppu_id || alias);
         if (identity.facility_id) setFacilityId(current => current || identity.facility_id || "lab");
       } catch (reason) {
+        setAwaitingSelfTest(null);
         // Keep the last observed transaction for display only. A lost status
         // read is not a failed deployment, and never supplies write authority.
         setStatus(null);
-        setAwaitingSelfTest(null);
         if (isMissingBootstrapCapabilityRoute(reason)) {
           setPlatformCapability("unsupported");
           setStatusError(null);
