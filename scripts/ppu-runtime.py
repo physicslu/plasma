@@ -15,7 +15,9 @@ import ast
 import hashlib
 import importlib.metadata
 import importlib.util
+import io
 import json
+import marshal
 import os
 import py_compile
 import shutil
@@ -200,6 +202,48 @@ def _build_root_code(repo_root: Path, destination: Path) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
         target.chmod(0o644)
+    _compile_root_code(destination)
+
+
+def _root_bytecode_path(relative: str) -> str:
+    folder, _, name = relative.rpartition("/")
+    return f"{folder}/__pycache__/{name[:-3]}.cpython-312.pyc"
+
+
+def _compile_root_code(destination: Path) -> None:
+    """Checked-hash bytecode where the Root's own import looks for it: every
+    Root process is new and never writes any (-B), so without it each one
+    recompiles the closure (1.27 s -> 0.82 s on an idle Z2)."""
+    _require_bytecode_compiler("Root code")
+    for source in sorted(destination.rglob("*.py")):
+        relative = source.relative_to(destination).as_posix()
+        target = destination / _root_bytecode_path(relative)
+        py_compile.compile(str(source), cfile=str(target), dfile=relative, doraise=True,
+                           invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH)
+        target.chmod(0o644)
+
+
+def _validate_root_code(root_code: Path) -> None:
+    files = {path.relative_to(root_code).as_posix() for path in root_code.rglob("*")
+             if path.is_symlink() or not path.is_dir()}
+    sources = {name for name in files if name.endswith(".py")}
+    _require_bytecode_compiler("Root code")
+    if not sources or files != sources | {_root_bytecode_path(name) for name in sources}:
+        raise PPURuntimePackagingError("Root code bytecode does not exactly match its Python sources")
+    for name in sorted(sources):
+        compiled = _root_bytecode_path(name)
+        payload, source = (root_code / compiled).read_bytes(), (root_code / name).read_bytes()
+        _validate_bytecode_header(payload[:16], source, f"Root code bytecode: {compiled}")
+        # The header only says which source it claims. Compile that source again
+        # and compare all of it (marshal version 2: no reference counts inside).
+        expected = marshal.dumps(compile(source, name, "exec", dont_inherit=True), 2)
+        body = io.BytesIO(payload[16:])
+        try:
+            same = marshal.dumps(marshal.load(body), 2) == expected and not body.read()
+        except (EOFError, ValueError, TypeError):
+            same = False
+        if not same:
+            raise PPURuntimePackagingError(f"Root code bytecode is not its source's: {compiled}")
 
 
 def _read_json(path: Path) -> dict[str, object]:
@@ -317,6 +361,20 @@ def _copy_python_package(source: Path, package: str, destination: Path) -> None:
     )
 
 
+def _require_bytecode_compiler(what: str) -> None:
+    if sys.version_info[:2] != BYTECODE_PYTHON or importlib.util.MAGIC_NUMBER != BYTECODE_MAGIC:
+        raise PPURuntimePackagingError(
+            f"{what} bytecode must be compiled by the pinned Python {BYTECODE_PYTHON[0]}.{BYTECODE_PYTHON[1]}, "
+            f"not {sys.version_info[0]}.{sys.version_info[1]}")
+
+
+def _validate_bytecode_header(header: bytes, source: bytes, what: str) -> None:
+    if header[:4] != BYTECODE_MAGIC or int.from_bytes(header[4:8], "little") != BYTECODE_CHECKED_HASH_FLAGS:
+        raise PPURuntimePackagingError(f"{what} is not checked-hash CPython 3.12")
+    if importlib.util.MAGIC_NUMBER == BYTECODE_MAGIC and header[8:16] != importlib.util.source_hash(source):
+        raise PPURuntimePackagingError(f"{what} does not match its source")
+
+
 def _compile_bytecode(app_root: Path) -> None:
     """Legacy-location ``x.pyc`` next to every ``x.py`` (the layout zipimport reads).
 
@@ -324,10 +382,7 @@ def _compile_bytecode(app_root: Path) -> None:
     3.12 compiler, and zipimport recompiles from the shipped source if they
     ever disagree. ``dfile`` keeps the archive-relative name in code objects.
     """
-    if sys.version_info[:2] != BYTECODE_PYTHON or importlib.util.MAGIC_NUMBER != BYTECODE_MAGIC:
-        raise PPURuntimePackagingError(
-            f"PPU zipapp bytecode must be compiled by the pinned Python {BYTECODE_PYTHON[0]}.{BYTECODE_PYTHON[1]}, "
-            f"not {sys.version_info[0]}.{sys.version_info[1]}")
+    _require_bytecode_compiler("PPU zipapp")
     for source in sorted(app_root.rglob("*.py")):
         py_compile.compile(str(source), cfile=str(source.with_suffix(".pyc")),
                            dfile=source.relative_to(app_root).as_posix(), doraise=True,
@@ -339,13 +394,9 @@ def _validate_bytecode(archive: zipfile.ZipFile, names: set[str]) -> None:
     compiled = {name for name in names if name.endswith(".pyc")}
     if compiled != {name + "c" for name in sources}:
         raise PPURuntimePackagingError("PPU zipapp bytecode does not exactly match its Python sources")
-    same_compiler = importlib.util.MAGIC_NUMBER == BYTECODE_MAGIC
     for name in sorted(sources):
-        header = archive.read(name + "c")[:16]
-        if header[:4] != BYTECODE_MAGIC or int.from_bytes(header[4:8], "little") != BYTECODE_CHECKED_HASH_FLAGS:
-            raise PPURuntimePackagingError(f"PPU zipapp bytecode is not checked-hash CPython 3.12: {name}c")
-        if same_compiler and header[8:16] != importlib.util.source_hash(archive.read(name)):
-            raise PPURuntimePackagingError(f"PPU zipapp bytecode does not match its source: {name}c")
+        _validate_bytecode_header(archive.read(name + "c")[:16], archive.read(name),
+                                  f"PPU zipapp bytecode: {name}c")
 
 
 def _build_zipapp(repo_root: Path, destination: Path) -> tuple[str, str]:
@@ -605,6 +656,7 @@ def validate_runtime(runtime_dir: Path) -> dict[str, object]:
     if any(boundary.get(key) is not False for key in ("loads_fpga", "accesses_pl", "changes_target_power", "programs_real_ic")):
         raise PPURuntimePackagingError("PPU runtime must keep the PL/target hardware boundary closed")
     _validate_control_plane(runtime_dir, manifest, app)
+    _validate_root_code(runtime_dir / ROOT_CODE_DIR)
     for library in (runtime_dir / PIN_ROUTER_LIBRARY, runtime_dir / NATIVE_PROGRAMMER):
         if not (library.exists() or library.is_symlink()):
             continue

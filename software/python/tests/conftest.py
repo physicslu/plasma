@@ -30,13 +30,15 @@ sys.path.insert(0, str(staged_control_plane().parent / "privileged" / "fpga-root
 def _staged_root_tree_is_root_owned(monkeypatch):
     """Host confinement only: the staged protected Root tree is seen as
     root-owned, as on a PPU, so the real Root code verifier runs unchanged."""
-    import shutil
+    import json
     from .ppu_control_plane_fixture import root_owned_view
     tree = staged_control_plane().parent / "privileged" / "fpga-root"
     # On a PPU the Root runs with -B; this test process may have imported the
-    # staged tree with bytecode on, so drop it before the tree is verified.
-    for cache in list(tree.rglob("__pycache__")):
-        shutil.rmtree(cache, ignore_errors=True)
+    # staged tree with bytecode on, so drop what the release did not pin.
+    pinned = json.loads((tree / ".plasma-privileged-code.json").read_text())["files"]
+    for cached in list(tree.rglob("__pycache__/*")):
+        if cached.relative_to(tree).as_posix() not in pinned:
+            cached.unlink()
     root_owned_view(monkeypatch, tree)
 
 

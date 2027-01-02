@@ -61,6 +61,21 @@ def _script(name: str, module: str):
     return loaded
 
 
+def build_root_code(tool, repo: Path, destination: Path) -> None:
+    """The release's Root code. Its bytecode needs the pinned Python 3.12; in
+    the Python 3.10 test run, which never reads it, placeholders stand in."""
+    import sys
+    if sys.version_info[:2] != tool.BYTECODE_PYTHON:
+        def placeholders(tree):
+            for source in list(tree.rglob("*.py")):
+                target = tree / tool._root_bytecode_path(source.relative_to(tree).as_posix())
+                target.parent.mkdir(exist_ok=True)
+                target.write_bytes(b"not for this Python: " + source.name.encode())
+                target.chmod(0o644)
+        tool._compile_root_code = placeholders
+    tool._build_root_code(repo, destination)
+
+
 def real_control_plane():
     """(installer core, runtime dir, runtime manifest) for the repo's real
     same-commit control plane, built once by the release builder."""
@@ -76,7 +91,7 @@ def real_control_plane():
         umask = os.umask(0o022)
         try:
             protocol = runtime_tool._build_control_plane(root, runtime / "control-plane")
-            runtime_tool._build_root_code(root, runtime / "root-code")
+            build_root_code(runtime_tool, root, runtime / "root-code")
         finally:
             os.umask(umask)
         _REAL = (core, runtime, {"control_plane": {
@@ -143,7 +158,7 @@ def staged_control_plane() -> Path:
         # The protected Root code tree beside it, as on a device
         # (/opt/plasma/bootstrap -> /opt/plasma/privileged/fpga-root).
         tree = work / "privileged" / "fpga-root"
-        tool._build_root_code(repo, tree)
+        build_root_code(tool, repo, tree)
         pin_root_tree(tree)
     return _STAGED_CONTROL_PLANE
 

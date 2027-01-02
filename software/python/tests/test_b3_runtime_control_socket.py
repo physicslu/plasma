@@ -1,7 +1,7 @@
 """U10 D2: the B3 Deployment Engine borrows the Runtime Job-admission lease
 from the Bootstrap service's configured Runtime control socket.
 
-* production (default ServicePaths) argv is byte-for-byte unchanged;
+* production (default ServicePaths) starts exactly this command;
 * a configured socket reaches the Engine only through service configuration;
 * a REST deployment body can never name or influence the socket;
 * the Engine keeps the same trusted-socket lease (no idle authorization).
@@ -86,12 +86,21 @@ def test_production_default_socket_is_the_runtime_fixed_socket() -> None:
     assert engine.RUNTIME_CONTROL_SOCKET == PRODUCTION_SOCKET
 
 
+def _engine_start(paths) -> list[str]:
+    """The installed Engine, its code from standard input (#2096 P1)."""
+    return [sys.executable, "-c",
+            "import binascii,marshal,os,sys;del sys.argv[0];__file__=sys.argv[0];"
+            "sys.path[0]=os.path.dirname(__file__);"
+            "exec(marshal.loads(binascii.a2b_base64(sys.stdin.read())))",
+            str(paths.deployment_engine_script)]
+
+
 def test_default_argv_is_unchanged(tmp_path, monkeypatch) -> None:
     paths = _paths(tmp_path)
     argv = _capture_argv(monkeypatch, paths, _request())
     committed = service._upload_paths(paths, UPLOAD_ID).committed
     assert argv == [
-        sys.executable, str(paths.deployment_engine_script),
+        *_engine_start(paths),
         "--installer", str(paths.z2_installer_script),
         "--bootstrap-state-root", str(paths.state_root),
         "--product-root", str(paths.product_root),
@@ -112,7 +121,7 @@ def test_configured_socket_is_passed_to_the_engine(tmp_path, monkeypatch) -> Non
     assert argv[index + 1] == str(socket_path)
     # A top-level Engine option: before the subcommand, parsed by the Engine.
     assert index < argv.index("install-bundle")
-    parsed = engine._parser().parse_args(argv[2:])
+    parsed = engine._parser().parse_args(argv[len(_engine_start(paths)):])
     assert parsed.runtime_control_socket == socket_path
     assert parsed.command == "install-bundle"
 

@@ -352,6 +352,54 @@ def _recorded_runtime(product: Path) -> None:
         "tree": {"action": "repair_deferred", "damage": "SHA256SUMS missing"}}))
 
 
+def test_a_hanging_fpga_plan_never_holds_up_status_or_other_work(ppu, monkeypatch):
+    """#2096 R1 on the real server: status is served while a plan hangs inside
+    its time and after it, and the next change of the PPU is accepted."""
+    import time
+    from types import SimpleNamespace
+    server, _paths = ppu
+    hangs, release, outcome = threading.Event(), threading.Event(), []
+
+    def hang(requirement, *, target):
+        hangs.set()
+        release.wait(60)
+
+    def status_s():
+        started = time.monotonic()
+        assert _signed(server.server_port, "GET", "/v1/status", None)[0] == 200
+        return time.monotonic() - started
+    status_s()                                             # loads the engine
+    real = service._read_only_coordinator
+    monkeypatch.setattr(service, "_read_only_coordinator", lambda paths: SimpleNamespace(
+        plan_job_fpga=hang, platform_inventory=real(paths).platform_inventory))
+    monkeypatch.setattr(service, "_control_plane_digest", lambda paths: "a" * 64)
+    monkeypatch.setattr(service, "_trusted_package_target",
+                        lambda paths: {"platform": "p", "board": "b", "fpga_part": "f"})
+    monkeypatch.setattr(service, "_fpga_resolve_request", lambda paths, request: request["requirement"])
+    monkeypatch.setattr(service, "FPGA_PLAN_TIMEOUT_S", 2)
+    server.control_plane_digest = "a" * 64
+
+    def plan():
+        try:
+            server.plan_job_fpga({"kind": "fpga-resolve",
+                                  "requirement": {"site_ids": [1], "operations": ["verify"]}})
+        except service.BootstrapServiceError as exc:
+            outcome.append(str(exc))
+    asking = threading.Thread(target=plan)
+    asking.start()
+    try:
+        assert hangs.wait(5)
+        assert max(status_s() for _ in range(3)) < 1.5 and asking.is_alive()
+        asking.join(10)
+        assert outcome == ["FPGA_RESOLVE_PLAN_TIMEOUT"] and server.fpga_plan_thread.is_alive()
+        assert max(status_s() for _ in range(3)) < 1.5
+        assert _signed(server.server_port, "POST", "/v1/uploads", UPLOAD)[0] == 201
+    finally:
+        release.set()
+    server.fpga_plan_thread.join(10)
+    assert not server.fpga_plan_thread.is_alive()
+
+
 def test_status_never_walks_trees_and_is_not_held_by_upload_or_deployment(ppu, monkeypatch):
     """T08 regression: MACed status, uploads and a running deployment on one
     PPU. Status reads stay cheap, never re-hash a Runtime/CPython tree, report

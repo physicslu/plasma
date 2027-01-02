@@ -13,7 +13,9 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
+import sys
 from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
@@ -31,7 +33,7 @@ from .test_ppu_b3_z2_install_gate1 import (
 )
 from .test_ppu_bundle_v3_smoke_execution_gate1 import build_smoke
 from . import ppu_operation_state
-from .ppu_control_plane_fixture import staged_control_plane
+from .ppu_control_plane_fixture import real_control_plane, staged_control_plane
 
 assets = load("ppu_b3_fpga_load_asset_set_gate1", "ppu_asset_set.py")
 IMAGE_ID = "z2-custom-swd-v2"
@@ -1161,7 +1163,9 @@ def test_fpga_resolve_subprocess_argv_is_the_coordinator_cli(tmp_path, switch):
     with patch.object(bootstrap.subprocess, "run", fake_run):
         assert bootstrap.run_fpga_resolve_subprocess(paths, request) == {"decision": "reuse"}
     [argv] = seen
-    args = engine._parser().parse_args(argv[2:])
+    assert argv[:4] == [sys.executable, "-c", bootstrap._ENGINE_LAUNCH,
+                        str(plane / "ppu-bootstrap-deployment.py")]
+    args = engine._parser().parse_args(argv[4:])
     assert args.command == "resolve-fpga"
     assert args.site == [1, 2] and args.operation == REQUIREMENT["operations"]
     assert args.board == TARGET["board"] and args.fpga_part == TARGET["fpga_part"]
@@ -1169,6 +1173,247 @@ def test_fpga_resolve_subprocess_argv_is_the_coordinator_cli(tmp_path, switch):
     assert args.api_transaction_id == ("c" * 32 if switch else None)
     with pytest.raises(bootstrap.BootstrapServiceError, match="FPGA_RESOLVE_INTERNAL_REQUEST_DENIED"):
         bootstrap.run_fpga_resolve_subprocess(paths, {**request, "target": {**TARGET, "board": "x"}})
+
+
+def _planning_server(tmp_path, damage=lambda plane, manifest: None):
+    """The service with its own plan, on a proven installed control plane."""
+    import dataclasses
+    srv, paths, _calls = _b3_server(tmp_path)
+    plane = tmp_path / "installed"
+    _core, runtime, _manifest = real_control_plane()
+    shutil.copytree(runtime / "control-plane", plane)
+    manifest = paths.product_root / "current/runtime/control-plane/control-plane-manifest.json"
+    manifest.parent.mkdir(parents=True)
+    shutil.copyfile(plane / manifest.name, manifest)
+    (plane / "control-plane.json").write_text(json.dumps({
+        "schema": "plasma.ppu.control-plane-identity.v1",
+        "control_plane_manifest_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest()}))
+    damage(plane, manifest)
+    paths = dataclasses.replace(
+        paths, deployment_engine_script=plane / "ppu-bootstrap-deployment.py",
+        z2_installer_script=plane / "ppu-z2-installer.py")
+    srv.bootstrap_paths, srv.fpga_plan_thread = paths, None
+    srv.control_plane_digest = bootstrap._control_plane_digest(paths)
+    srv.engine = SimpleNamespace(boot_id="boot-1")
+    return srv, paths
+
+
+def _plan_body():
+    return {"kind": "fpga-resolve", "requirement": REQUIREMENT}
+
+
+def _count_cli_plans(monkeypatch):
+    runs = []
+    monkeypatch.setattr(bootstrap, "run_fpga_resolve_subprocess", lambda _paths, request: (
+        runs.append(request) or {"decision": "refuse", "code": "FROM_THE_CLI"}))
+    return runs
+
+
+def test_the_plan_in_this_process_equals_the_engine_clis_and_starts_no_process(tmp_path):
+    srv, paths = _planning_server(tmp_path)
+    assert srv.control_plane_digest is not None
+    request = {"requirement": REQUIREMENT, "target": bootstrap._trusted_package_target(paths)}
+    expected = bootstrap.run_fpga_resolve_subprocess(paths, request)
+    with patch.object(bootstrap.subprocess, "run", side_effect=AssertionError("a process was started")):
+        assert srv._run_fpga_plan(paths, request) == expected
+        plan = srv.start_deployment(_plan_body())["result"]["plan"]
+    assert (plan["decision"], plan["code"]) == (expected["decision"], expected["code"])
+    with pytest.raises(bootstrap.BootstrapServiceError, match="FPGA_RESOLVE_INTERNAL_REQUEST_DENIED"):
+        srv._run_fpga_plan(paths, {**request, "target": {**TARGET, "board": "x"}})
+
+
+def _plan_threads():
+    return [t for t in threading.enumerate() if t.name == "plasma-bootstrap-fpga-plan"]
+
+
+def test_a_plan_that_hangs_forever_blocks_nothing_else(tmp_path, monkeypatch):
+    """R1: the time limit, the late answer, one thread at most, other work goes on."""
+    assert bootstrap.FPGA_PLAN_TIMEOUT_S == 120            # what the subprocess was given
+    srv, paths = _planning_server(tmp_path)
+    release, asked, real = threading.Event(), [], bootstrap._read_only_coordinator
+
+    class Hanging:
+        def plan_job_fpga(self, requirement, *, target):
+            asked.append(requirement)
+            release.wait(60)
+            return {"decision": "switch", "code": "LATE", "asset_set_sha256": LIBRARY_SHA, "image_id": "late"}
+
+    monkeypatch.setattr(bootstrap, "_read_only_coordinator", lambda _paths: Hanging())
+    with monkeypatch.context() as short:
+        short.setattr(bootstrap, "FPGA_PLAN_TIMEOUT_S", 0.1)
+        with pytest.raises(bootstrap.BootstrapServiceError, match="FPGA_RESOLVE_PLAN_TIMEOUT"):
+            srv.start_deployment(_plan_body())
+    try:
+        assert len(_plan_threads()) == 1
+        # Neither lock is left behind, so status, deployments and recovery go on.
+        for lock in (srv.mutation_lock, bootstrap._SCRIPT_LOAD_LOCK):
+            free = []
+            other = threading.Thread(target=lambda lock=lock: free.append(lock.acquire(timeout=5)) or lock.release())
+            other.start()
+            other.join(10)
+            assert free == [True]
+        monkeypatch.setattr(bootstrap, "_read_only_coordinator", real)
+        assert bootstrap._platform_inventory(paths, None, None).get("state") != "UNAVAILABLE"
+        monkeypatch.setattr(bootstrap, "_read_only_coordinator", lambda _paths: Hanging())
+        # Every further plan is the separate process's: a real answer, no new thread.
+        for _ in range(3):
+            code = srv.start_deployment(_plan_body())["result"]["plan"]["code"]
+            assert code and code != "LATE"
+        assert len(asked) == len(_plan_threads()) == 1
+        record = bootstrap._deployment_api_record(paths)
+        assert record is None or record["kind"] != "fpga-resolve"
+    finally:
+        release.set()
+    srv.fpga_plan_thread.join(10)
+    record = bootstrap._deployment_api_record(paths)       # the late "switch" left nothing
+    assert record is None or record["kind"] != "fpga-resolve"
+    monkeypatch.setattr(bootstrap, "_read_only_coordinator", real)
+    with patch.object(bootstrap.subprocess, "run", side_effect=AssertionError("a process was started")):
+        assert srv.start_deployment(_plan_body())["result"]["plan"]["code"] != "LATE"
+    assert _plan_threads() == []
+
+
+def test_an_answer_finished_after_the_limit_is_refused_although_its_thread_ended(tmp_path, monkeypatch):
+    srv, _paths_ = _planning_server(tmp_path)
+    clock = iter([100.0, 100.0 + bootstrap.FPGA_PLAN_TIMEOUT_S + 0.001])
+    monkeypatch.setattr(bootstrap, "_read_only_coordinator", lambda _paths: SimpleNamespace(
+        plan_job_fpga=lambda requirement, target: {"decision": "refuse", "code": "LATE"}))
+    request = {"requirement": REQUIREMENT, "target": bootstrap._trusted_package_target(srv.bootstrap_paths)}
+    real, times = bootstrap.time, SimpleNamespace(monotonic=lambda: next(clock), time=bootstrap.time.time)
+    monkeypatch.setattr(bootstrap, "time", times)
+    try:
+        with pytest.raises(bootstrap.BootstrapServiceError, match="FPGA_RESOLVE_PLAN_TIMEOUT"):
+            srv._run_fpga_plan(srv.bootstrap_paths, request)
+    finally:
+        monkeypatch.setattr(bootstrap, "time", real)
+
+
+@pytest.mark.parametrize("answer", ["error", "not a plan"])
+def test_a_plan_without_an_answer_is_refused(tmp_path, monkeypatch, answer):
+    srv, _paths_ = _planning_server(tmp_path)
+
+    def coordinator(_paths):
+        if answer == "error":
+            raise OSError("unreadable")
+        return SimpleNamespace(plan_job_fpga=lambda requirement, target: answer)
+    monkeypatch.setattr(bootstrap, "_read_only_coordinator", coordinator)
+    with pytest.raises(bootstrap.BootstrapServiceError, match="FPGA_RESOLVE_PLAN_FAILED"):
+        srv.start_deployment(_plan_body())
+
+
+def _identity(**changes):
+    def damage(plane, manifest):
+        path = plane / "control-plane.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), **changes}))
+    return damage
+
+
+def _append(name):
+    return lambda plane, manifest: (plane / name).write_bytes((plane / name).read_bytes() + b"\n")
+
+
+def _symlink(plane, manifest):
+    (plane / "ppu_asset_set.py").rename(plane / "elsewhere.py")
+    (plane / "ppu_asset_set.py").symlink_to(plane / "elsewhere.py")
+
+
+CONTROL_PLANE_DAMAGE = {
+    "identity missing": lambda plane, manifest: (plane / "control-plane.json").unlink(),
+    "identity damaged": lambda plane, manifest: (plane / "control-plane.json").write_text('{"schema":'),
+    "identity no object": lambda plane, manifest: (plane / "control-plane.json").write_text("[]"),
+    "schema unknown": _identity(schema="other"),
+    "digest null": _identity(control_plane_manifest_sha256=None),
+    "digest empty": _identity(control_plane_manifest_sha256=""),
+    "digest no hex": _identity(control_plane_manifest_sha256="unreadable"),
+    "digest upper case": _identity(control_plane_manifest_sha256="A" * 64),
+    "digest of another release": _identity(control_plane_manifest_sha256="a" * 64),
+    "manifest missing": lambda plane, manifest: manifest.unlink(),
+    "manifest changed": lambda plane, manifest: manifest.write_bytes(manifest.read_bytes() + b"\n"),
+    "engine changed": _append("ppu-bootstrap-deployment.py"),
+    "helper changed": _append("ppu_asset_set.py"),
+    "helper missing": lambda plane, manifest: (plane / "ppu_site_engine.py").unlink(),
+    "helper symlink": _symlink,
+}
+
+
+@pytest.mark.parametrize("damage", CONTROL_PLANE_DAMAGE.values(), ids=CONTROL_PLANE_DAMAGE)
+@pytest.mark.parametrize("when", ["at start", "while running"])
+def test_an_unproven_control_plane_never_plans_in_this_process(tmp_path, monkeypatch, damage, when):
+    """R2: missing, damaged, invalid or different: the separate process, every time."""
+    srv, paths = _planning_server(tmp_path, *([damage] if when == "at start" else []))
+    if when == "while running":
+        assert srv.control_plane_digest is not None
+        damage(paths.deployment_engine_script.parent,
+               paths.product_root / "current/runtime/control-plane/control-plane-manifest.json")
+    else:
+        assert srv.control_plane_digest is None
+    monkeypatch.setattr(bootstrap, "_read_only_coordinator", lambda _paths: pytest.fail("planned in this process"))
+    runs = _count_cli_plans(monkeypatch)
+    for count in (1, 2):
+        assert srv.start_deployment(_plan_body())["result"]["plan"]["code"] == "FROM_THE_CLI"
+        assert len(runs) == count
+
+
+def test_a_control_plane_repaired_after_the_start_still_needs_a_restart(tmp_path, monkeypatch):
+    srv, paths = _planning_server(tmp_path, CONTROL_PLANE_DAMAGE["helper changed"])
+    helper = paths.deployment_engine_script.with_name("ppu_asset_set.py")
+    helper.write_bytes(helper.read_bytes()[:-1])
+    assert bootstrap._control_plane_digest(paths) is not None and srv.control_plane_digest is None
+    runs = _count_cli_plans(monkeypatch)
+    srv.start_deployment(_plan_body())
+    assert len(runs) == 1
+
+
+def test_an_answer_from_a_control_plane_replaced_meanwhile_is_refused(tmp_path, monkeypatch):
+    srv, paths = _planning_server(tmp_path)
+
+    def plan(requirement, target):
+        CONTROL_PLANE_DAMAGE["helper changed"](paths.deployment_engine_script.parent, None)
+        return {"decision": "refuse", "code": "STALE"}
+    monkeypatch.setattr(bootstrap, "_read_only_coordinator", lambda _paths: SimpleNamespace(plan_job_fpga=plan))
+    with pytest.raises(bootstrap.BootstrapServiceError, match="FPGA_RESOLVE_CONTROL_PLANE_CHANGED"):
+        srv.start_deployment(_plan_body())
+
+
+def test_the_engine_runs_exactly_its_present_source_and_no_bytecode_file(tmp_path):
+    """R3: the compiled Engine exists in memory only; a planted file is never read."""
+    script = tmp_path / bootstrap.ENGINE_SCRIPT_NAME
+    script.write_text("import sys\nprint(1, __name__, __file__, sys.argv, sys.path[0], sys.stdin.read() == '')\n")
+    cached = Path(bootstrap.importlib.util.cache_from_source(str(script)))
+
+    def run():
+        command, code = bootstrap._engine_command(script)
+        done = subprocess.run([*command, "a b"], input=code, capture_output=True, text=True, timeout=30)
+        assert done.returncode == 0, done.stderr
+        return command[1], done.stdout.strip()
+
+    expected = f"1 __main__ {script} {[str(script), 'a b']} {tmp_path} True"
+    assert run() == ("-c", expected)
+    assert not cached.exists()
+    # Bytecode of other code whose header names the real source: Python itself would run it.
+    evil = tmp_path / "evil.py"
+    evil.write_text("raise SystemExit('planted')\n")
+    cached.parent.mkdir()
+    header = (bootstrap.importlib.util.MAGIC_NUMBER + (0b11).to_bytes(4, "little")
+              + bootstrap.importlib.util.source_hash(script.read_bytes()))
+    cached.write_bytes(header + bootstrap.marshal.dumps(compile(evil.read_bytes(), str(evil), "exec")))
+    planted = cached.read_bytes()
+    assert run() == ("-c", expected)
+    marked = tmp_path / "loaded"
+    times = script.stat()                                # same size, same time, other code
+    script.write_text(script.read_text().replace("print(1", "print(2"))
+    os.utime(script, ns=(times.st_atime_ns, times.st_mtime_ns))
+    assert run()[1].startswith("2 ")
+    script.write_text(f"MARK = 3\nopen({str(marked)!r}, 'w').close()\n")
+    assert bootstrap._load_script(script, "plasma_engine_probe").MARK == 3 and marked.exists()
+    assert cached.read_bytes() == planted
+    script.write_text("raise SystemExit(7)\n")           # the exit code is the Engine's own
+    command, code = bootstrap._engine_command(script)
+    assert subprocess.run(command, input=code, text=True, timeout=30).returncode == 7
+    assert subprocess.run(command, input=code[:len(code) // 2], text=True, timeout=30,
+                          capture_output=True).returncode not in (0, 7)   # half an Engine never runs
+    script.write_text("is not python")                      # as before: its own process fails
+    assert bootstrap._engine_command(script) == ([sys.executable, str(script)], "")
 
 
 def test_fpga_resolve_maps_to_the_existing_fpga_load_operation_class():

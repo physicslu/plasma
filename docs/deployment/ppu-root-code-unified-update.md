@@ -17,12 +17,13 @@ Runtime update installs it in the same Deployment Coordinator transaction as
 the Runtime and the Bootstrap control plane:
 
 1. The transaction snapshot covers the Bootstrap control-plane files **and**
-   the Root tree's `CODE_FILES` plus `.plasma-privileged-code.json`.
+   the Root tree's `CODE_FILES` plus `.plasma-privileged-code.json`, and any
+   bytecode the installed manifest pins (an older release may not ship it).
 2. Under the Root lock (`/run/plasma-z2-swd05/supervisor.lock`) and the PPU
    reload fence (`/run/lock/plasma-mmio.lock`), the Coordinator requires the
    release's `runtime/root-code` to be exactly the verifier's `CODE_FILES`
    (`ROOT_CODE_RELEASE_INVALID` otherwise), removes the manifest, writes each
-   file atomically (0644, directories 0755, no symlinks, no bytecode), then
+   file atomically (0644, directories 0755, no symlinks, no unpinned bytecode), then
    writes the root-private manifest **last** (0600) and checks it pins the
    release bytes (`ROOT_CODE_MANIFEST_NOT_RELEASE` otherwise). A busy fence
    refuses the update before any change.
@@ -33,7 +34,7 @@ the Runtime and the Bootstrap control plane:
    the existing Force / device-local repair runs a new full transaction.
 4. Every consumer verifies the tree with the one existing verifier
    (`ppu_privileged_source.verify_source`, the Bootstrap's copy): manifest
-   present, every pinned SHA256, no other file (no `__pycache__`).
+   present, every pinned SHA256, no other file.
    - Root entry: every operation (`trusted_local()` → `verify_code_closure`,
      `ROOT_CODE_CLOSURE_UNVERIFIED`), fresh `python -B -m` process.
    - Site admission (engine, unchanged): root-owned tree and root-private
@@ -53,6 +54,27 @@ the Runtime and the Bootstrap control plane:
 
 Software deployment never reads the FPGA journal, its Boot ID, the FPGA image
 identity or Programming readiness, and never writes the PL.
+
+## Release-built bytecode (#2096 P1)
+
+Every Root process is new and runs with `-B`, so it used to compile the whole
+closure at each start. The release therefore ships one bytecode file per source,
+`__pycache__/<module>.cpython-312.pyc`, built by the pinned Python 3.12 like the
+bytecode inside `ppu.pyz`. They are part of `CODE_FILES`: pinned, verified,
+snapshotted and restored exactly like the sources. They are checked-hash, so
+Python compares them with the source at every import and compiles the source if
+they differ. `product-release.py` admits exactly these five `__pycache__` paths
+in a payload and no other.
+
+The header of a bytecode file only names a source, so it proves nothing about
+the rest. The release build and its validation (`ppu-runtime.py`) therefore
+compile every source again and require the same code, byte for byte after
+normalisation; they refuse to run on any Python but the pinned 3.12.
+
+The Bootstrap's Deployment Engine has no bytecode file at all. The system Python
+differs from the one that builds a release, so the service compiles the installed
+source itself, keeps the code in memory and hands it to each Engine process
+through standard input.
 
 ## Retired
 
