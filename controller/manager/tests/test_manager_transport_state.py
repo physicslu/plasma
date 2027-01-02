@@ -10,6 +10,9 @@ class ResponseErrorClient:
         self.endpoint = endpoint
         self.timeout_s = timeout_s
 
+    def node(self):
+        raise PPUHTTPError("/api/node returned invalid JSON")
+
     def liveness(self):
         raise PPUHTTPError("/api/health/live returned invalid JSON")
 
@@ -18,6 +21,9 @@ class TransportErrorClient:
     def __init__(self, endpoint: str, timeout_s: float) -> None:
         self.endpoint = endpoint
         self.timeout_s = timeout_s
+
+    def node(self):
+        raise PPUTransportError("/api/node request failed: timed out") from TimeoutError()
 
     def liveness(self):
         raise PPUTransportError("/api/health/live request failed: timed out")
