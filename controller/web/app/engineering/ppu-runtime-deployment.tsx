@@ -76,7 +76,9 @@ export default function PpuRuntimeDeployment({
   const [pendingSubmission, setPendingSubmission] = useState<PendingSubmission | null>(null);
   // The transaction a person was asked about; another one asks again.
   const [reconcileCandidate, setReconcileCandidate] = useState<string | null>(null);
-  const [awaitingSelfTest, setAwaitingSelfTest] = useState(false);
+  // The ended transaction whose self-test is awaited. Any status other than
+  // RECOVERY with this same transaction ends the wait, a lost one too.
+  const [awaitingSelfTest, setAwaitingSelfTest] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [checkedAt, setCheckedAt] = useState<string | null>(null);
@@ -104,6 +106,8 @@ export default function PpuRuntimeDeployment({
         const next = await getManagerPpuBootstrap(alias);
         setStatus(next);
         setLastDeployment(next.bootstrap.deployment);
+        setAwaitingSelfTest(current => next.bootstrap.operation?.operation_state === "RECOVERY"
+          && next.bootstrap.deployment?.transaction_id === current ? current : null);
         setCheckedAt(new Date().toLocaleTimeString());
         setPlatformCapability("supported");
         setStatusError(null);
@@ -114,6 +118,7 @@ export default function PpuRuntimeDeployment({
         // Keep the last observed transaction for display only. A lost status
         // read is not a failed deployment, and never supplies write authority.
         setStatus(null);
+        setAwaitingSelfTest(null);
         if (isMissingBootstrapCapabilityRoute(reason)) {
           setPlatformCapability("unsupported");
           setStatusError(null);
@@ -174,15 +179,15 @@ export default function PpuRuntimeDeployment({
   // settled PPU is read on open, after an operation and when statusKey changes only.
   const unsettled = statusError !== null || pendingSubmission !== null || deploymentInFlight
     || operationState === "DEPLOYMENT" || operationState === "BOOTING"
-    || (awaitingSelfTest && operationState === "RECOVERY");
+    || (awaitingSelfTest !== null && operationState === "RECOVERY");
   useEffect(() => {
     if (!unsettled || busy === "deploy" || busy === "bundle") return;
     const timer = window.setInterval(() => { void refresh(); }, 3000);
     return () => window.clearInterval(timer);
   }, [refresh, busy, unsettled]);
   useEffect(() => {
-    if (!awaitingSelfTest) return;
-    const timer = window.setTimeout(() => setAwaitingSelfTest(false), SELF_TEST_WAIT_MS);
+    if (awaitingSelfTest === null) return;
+    const timer = window.setTimeout(() => setAwaitingSelfTest(null), SELF_TEST_WAIT_MS);
     return () => window.clearTimeout(timer);
   }, [awaitingSelfTest]);
   const forceDeployment = operationState === "RECOVERY";
@@ -418,7 +423,7 @@ export default function PpuRuntimeDeployment({
     setNotice(null);
     try {
       await endInterruptedBundleInstall(alias, interruptedInstall);
-      setAwaitingSelfTest(true);
+      setAwaitingSelfTest(interruptedInstall);
       setNotice("The interrupted installation was ended as failed; it had changed nothing. The PPU checks itself before it returns to IDLE. Nothing was installed again and no Job was sent.");
     } catch (reason) {
       const text = reason instanceof Error ? reason.message : t("no response");
@@ -485,9 +490,9 @@ export default function PpuRuntimeDeployment({
       {connectivity.tone !== "healthy" ? <p className="ppuRegistryMessage warning" role="status">{t(connectivity.reason)}</p>
         : interruptedInstall ? <p className="ppuRegistryMessage warning" role="status">{t("A Bundle installation was interrupted. See Interrupted Bundle Installation below.")}</p>
         // The Fleet still tells RECOVERY for a while: Force Deployment is not the next step here.
-        : awaitingSelfTest && fleet?.operation_state === "RECOVERY" ? operationState === "RECOVERY"
-          && <p className="ppuRegistryMessage warning" role="status">{t("The PPU checks itself now. Wait until it is IDLE; a Force Deployment is not needed for this.")}</p>
-        : health.tone !== "healthy" && <p className="ppuRegistryMessage warning" role="status">{t(health.reason)}</p>}
+        : awaitingSelfTest !== null && operationState === "RECOVERY"
+          ? <p className="ppuRegistryMessage warning" role="status">{t("The PPU checks itself now. Wait until it is IDLE; a Force Deployment is not needed for this.")}</p>
+          : health.tone !== "healthy" && <p className="ppuRegistryMessage warning" role="status">{t(health.reason)}</p>}
       {storage && <p className={`ppuRegistryMessage ${storage.tone === "danger" ? "error" : "warning"}`} role={storage.tone === "danger" ? "alert" : "status"}>{t(storage.reason)}</p>}
     </section>
 
